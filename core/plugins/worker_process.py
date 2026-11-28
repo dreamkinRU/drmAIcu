@@ -114,11 +114,24 @@ class PluginWorker:
         }
         if os.name != 'nt':
             kwargs['start_new_session'] = True
+        cmd = [sys.executable, '-I', script, self.plugin_id, self.plugin_dir, self.entry_point]
+        sandbox_spec = None
         try:
-            self.process = subprocess.Popen(
-                [sys.executable, '-I', script, self.plugin_id, self.plugin_dir, self.entry_point],
-                **kwargs
-            )
+            # Lane5 SANDBOX (issue #116, R-060/R-061): запуск worker в OS-sandbox по политике плагина
+            # (data/sandbox/policy.json workers[plugin_id].enabled=true). Fail closed: SandboxBlocked.
+            from core import sandbox as _sandbox
+            kwargs, sandbox_spec = _sandbox.prepare_worker_launch(self.plugin_id, cmd, kwargs)
+        except Exception as e:
+            self.state = 'failed'
+            self._release_governor_worker()
+            raise PluginWorkerError(str(e))
+        sandbox_launch = kwargs.pop('sandbox_launch', None)
+        try:
+            if sandbox_launch is not None:
+                from core.sandbox import windows as _sandbox_win
+                self.process = _sandbox_win.launch(sandbox_launch[0], sandbox_launch[1], **kwargs)
+            else:
+                self.process = subprocess.Popen(cmd, **kwargs)
         except Exception:
             self.state = 'failed'
             self._release_governor_worker()

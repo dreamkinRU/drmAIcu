@@ -767,3 +767,15 @@
 
 
 
+
+## Lane5 SANDBOX (issue #116, R-060/R-061) — draft, без bump версии (релиз v3.19.19 — владелец lane5)
+
+**Lane5 SANDBOX (R-060/R-061) — DONE** — OS-sandbox сторонних Python-плагинов и MCP-servers:
+- **R-060 SANDBOX-01 (Windows, P1)**: `core/sandbox/windows.py` — AppContainer (`CreateAppContainerToken` + `CreateProcessWithTokenW`, без internetClient при deny-сети) / restricted token (`DISABLE_MAX_PRIVILEGES`);
+- **R-061 SANDBOX-02 (Linux, P2)**: `core/sandbox/linux.py` — namespaces (`unshare` user/mount/pid/uts/ipc + net при deny-сети) + seccomp BPF denylist через `prctl(PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP)`;
+- **Контракт lane8** (`core/sandbox/__init__.py`): `verify_package(path) -> {ok, reason, signer, hash}` — fail closed при любой ошибке; `SandboxPolicy` (allowlist сети/файлов default-deny, `data/sandbox/policy.json` envelope STORAGE_CONTRACT §8.1); `check_runtime()` — какой sandbox доступен на текущей ОС;
+- **Метрика**: `sandbox_violations_blocked` (OBS-01) + journal `data/sandbox/violations.jsonl` (redaction SEC-02, cap 5 МБ) — `core/sandbox/violations.py`;
+- **REST**: `api/routes_sandbox.py` (+1 строка `ALL_ROUTERS`) — read-only `/api/sandbox/{status,policy,violations,metrics}`, mutating POST `/api/sandbox/{verify,check,policy/allow}` (origin-guard SEC-01; CRITICAL policy/allow — single-use confirmation token TTL 15 мин, R-018);
+- **UI**: `SandboxTab.tsx` + TabId `sandbox` + App.tsx + Header.tsx (🛡️);
+- **Интеграция**: `core/plugins/worker_process.py` (worker в sandbox по `policy.workers[plugin_id].enabled`, fail closed) + `core/plugins/permissions.py` (`sandbox.net.<host>`/`sandbox.fs.<path>` → allowlist);
+- **Файлы**: `core/sandbox/{__init__,policy,windows,linux,violations}.py`, `data/sandbox/README.md` + .gitignore runtime, `docs/SANDBOX.md`, `tests/test_sandbox_{core,windows,linux,api,ui}.py`; ROADMAP_CONSOLIDATED §6 R-060/R-061 → DONE + §13 LANE5-SANDBOX.
