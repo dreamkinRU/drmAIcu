@@ -115,6 +115,9 @@
 | R-014 | SEC-01 | Карта доверия: аудит всех mutating API, origin/host guard, SSRF, redaction секретов, защита MD-endpoints | P1 | DONE | Lane C: guard централизован в api/shared.py + middleware в main.py (require_origin=True для mutating /api/*), /api/security/audit карта доверия, SSRF validate_url, защита MD-endpoints; ветка vibe/lane-c-sec-df2011 |
 | R-015 | SEC-02 | Продолжение линии SEC-01 (по kimi): redaction секретов, журнал, аудит | P1 | DONE | Lane C: redact_text в log() и audit-журнале, секреты только в OS credential store, SSRF-gate покрыт тестами; ветка vibe/lane-c-sec-df2011 |
 | R-016 | PLUG-01 | Приёмка Plugin System v1.0: registry, loader, permissions, confirmations, Resource Governor | P1 | AUDIT | worker не OS-sandbox |
+| R-014 | SEC-01 | Карта доверия: аудит всех mutating API, origin/host guard, SSRF, redaction секретов, защита MD-endpoints | P1 | AUDIT | hardening-commits в main |
+| R-015 | SEC-02 | Продолжение линии SEC-01 (по kimi): redaction секретов, журнал, аудит | P1 | OPEN | |
+| R-016 | PLUG-01 | Приёмка Plugin System v1.0: registry, loader, permissions, confirmations, Resource Governor | P1 | DONE | Lane A PLUG-01 (ветка `vibe/lane-a-plug01-df2011`): аудит-покрытие `tests/test_plugins_v1_audit.py`; worker не OS-sandbox (R-060/R-061 — отдельно) |
 | R-017 | PLUG-02 | Диагностика и расширяемость плагинов: self-check, health, версионирование манифестов | P2 | AUDIT | |
 
 ### 3.4 AI Engine и агентная работа
@@ -626,6 +629,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE-C-STORE-FILE | 28.11.2026 | R-012/R-013 AUDIT→DONE: STORAGE_CONTRACT §8.1 (полная инвентаризация хранилищ, envelope owner+schema_version, atomic replace, fail closed на unknown schema), FILE-01 symlink/reparse (категория link, отказ в delete/archive/restore) + restore_conflict с backup; guards.py (atomic_write_json/load_json_storage/storage_write_guard/is_link_or_reparse), api/routes_project.py, ProjectTab.tsx, tests/test_persist_degrade.py + tests/test_architecture_hardening.py; ветка vibe/lane-c-store-file-df2011 |
 | LANE-C-GIT-SYNC | 28.11.2026 | R-007 AUDIT→DONE: branch/upstream identity в repo_sync (fail closed на detached HEAD и без upstream), шаг push_verified (upstream == HEAD после push), identity_after_pull; advisory locks и snapshot race подтверждены новыми тестами tests/test_sync_reliability.py; plugins/repos/repos_service.py + RepositoriesTab.tsx; ветка vibe/lane-c-git-sync-df2011 |
 | LANE-C-SEC | 28.11.2026 | R-014/R-015 → DONE: api/shared.py (check_local_browser_request, local_origin_guard middleware require_origin=True, redact_text в log()+audit, audit_mutating_routes) + main.py (только подключение middleware) + api/routes_system.py (MD-endpoints: origin guard, symlink/reparse, atomic write; GET /api/security/audit); tests/test_security_guard.py (13 тестов); ветка vibe/lane-c-sec-df2011 |
+| LANE-A-PLUG-01 | 28.11.2026 | R-016 (PLUG-01) AUDIT→DONE: Plugin System v1.0 принята — `core/plugins/` (registry, loader, permissions, confirmations single-use token TTL 15 мин + params-hash, Resource Governor), `docs/PLUGIN_SYSTEM.md` + `docs/PLUGIN_API_CONTRACT.md`, `PluginsTab.tsx`, `tests/test_plugins*`; аудит-тест `tests/test_plugins_v1_audit.py` |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 

@@ -23,6 +23,7 @@
 - История обновлений: если HEAD продвинут вручную вне мастера, `history()` добавляет manual-запись (`manual: true`) с актуальной версией — блок «Последнее успешное обновление» больше не показывает устаревшую версию. Тест: `tests/test_update_history_manual.py`.
 
 - Lane A / CI-00 (R-026): зелёный baseline CI — `.gitattributes` `docs/CHANGELOG.md text eol=crlf` (LF в git-объекте, CRLF в checkout) + `.github/workflows/ci.yml` (pytest на Ubuntu и Windows, typecheck + build); guard-тесты baseline в `tests/test_docs_hygiene.py`; падение run 46043319757 на Ubuntu (`test_changelog_is_crlf`) закрыто commit d3b51df. ROADMAP_CONSOLIDATED §3.6: R-026 → DONE.
+- Lane A / PLUG-01 (R-016): приёмка Plugin System v1.0 (AUDIT→DONE) — `core/plugins/` (registry, loader, permissions, confirmations single-use token TTL 15 мин + params-hash, Resource Governor), Capability Gateway (READ auto / WRITE confirm / CRITICAL critical), `docs/PLUGIN_SYSTEM.md` + `docs/PLUGIN_API_CONTRACT.md`, `PluginsTab.tsx`; аудит-покрытие `tests/test_plugins_v1_audit.py` (9 тестов). ROADMAP_CONSOLIDATED §3.3: R-016 → DONE.
 
 ## v.3.19.11 Model (Текущая) — 28.11.2026
 
