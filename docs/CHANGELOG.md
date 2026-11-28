@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v3.19.13 Model (Текущая) — 28.11.2026 — Lane C: GIT-01 (R-007), ветка vibe/lane-c-git-sync-df2011; version.py не тронут (запретная зона issue #83)
+
+- GIT-01 (R-007, AUDIT→DONE): branch/upstream identity в Sync — fail closed на detached HEAD и при отсутствии upstream (ясное сообщение вместо тихого push не туда); шаг identity/identity_after_pull в steps; верификация push (push_verified: upstream == HEAD после push); race preview/staging и advisory locks уже покрыты тестами, добавлен tests/test_sync_reliability.py (detached HEAD, no upstream, identity+push_verified, advisory lock через run_git в чужом процессе, snapshot race).
+- UI RepositoriesTab: в результате Sync показывается upstream и «push подтверждён (upstream = HEAD)», при snapshot_changed — предупреждение «обновите статус и подтвердите Sync заново».
+- Git CLI по-прежнему только через allowlist GIT_COMMANDS, argv-список, shell=False, таймауты; force push/reset --hard нет.
+
 ## v.3.19.12 Model (Текущая) — 28.11.2026
 
 - Откат UPD-06 («намеренные локальные удаления», PR #76–#78): удалены реестр, API `/api/updates/intentional-deletions` и UI-кнопки — skip-worktree ломал стандартный git/Sync (удаления не попадали в `git add -A` и оставались в репо на GitHub).

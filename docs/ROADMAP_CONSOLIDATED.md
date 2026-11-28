@@ -95,7 +95,7 @@
 | R-004 | UPD-04 | Доп. улучшение Update Manager (по mistral) | P2 | OPEN | |
 | R-005 | UPD-05 | Постоянные отчёты Update Manager | P1 | DONE | v3.19.6, в main через PR #75 (из #71) |
 | R-006 | UPD-06 | Намеренные локальные удаления vs сохраняемые изменения | P2 | REVERTED | PR #76/#77/#78 смержены, полный откат в PR #79 (v3.19.12, draft); git/Sync пушит удаления как раньше |
-| R-007 | GIT-01 | Достоверность Sync и планов (race preview/staging, advisory locks, rebase recovery) | P1 | AUDIT | |
+| R-007 | GIT-01 | Достоверность Sync и планов (race preview/staging, advisory locks, rebase recovery) | P1 | DONE | Lane C: identity (detached HEAD / no upstream — fail closed), push_verified (upstream==HEAD), race preview/staging + advisory locks подтверждены тестами; ветка vibe/lane-c-git-sync-df2011 |
 | R-008 | GIT-UX-01 | UX improvement Sync (по mistral) | P2 | AUDIT | |
 
 ### 3.2 PATCHMASTER и хранилища
@@ -618,6 +618,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | UPD-06 saga | 28.11.2026 | PR #76 (реестр намеренных удалений + skip-worktree) → #77 (staged-deletions `D ` + restore-fallback) → #78 (убран постоянный skip-worktree, stash с `:(exclude)`) → **PR #79: полный откат UPD-06** (v3.19.12, draft) + сохранены restore-fallback и manual-запись в истории обновлений (фикс «Последнее успешное обновление»). Решение владельца: git/Sync пушит удаления как раньше, никакого журнала намеренных удалений |
 | VISION-3.0-INIT | 28.11.2026 | Принят umbrella Vision 4.x (ROADMAP_z.md ред. 3.0): фазы B–E, ADR-09..16, 10 KPI |
 | CONSOLIDATION-001 | 28.11.2026 | Этот документ: консолидация 6 источников roadmap + backlog Phase A в единый план R-001..R-161; ADR-01..16 сохранены; `docs/ROADMAP.md` не изменён; `docs/roadmap/` удаляется отдельным шагом после merge этого PR |
+| LANE-C-GIT-SYNC | 28.11.2026 | R-007 AUDIT→DONE: branch/upstream identity в repo_sync (fail closed на detached HEAD и без upstream), шаг push_verified (upstream == HEAD после push), identity_after_pull; advisory locks и snapshot race подтверждены новыми тестами tests/test_sync_reliability.py; plugins/repos/repos_service.py + RepositoriesTab.tsx; ветка vibe/lane-c-git-sync-df2011 |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 

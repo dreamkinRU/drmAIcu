@@ -353,6 +353,10 @@ export interface RepoSyncResult {
   error?: string;
   rebase_conflict?: boolean;
   push_rejected?: boolean;
+  /** Branch/upstream identity (R-007/GIT-01): sync fail-closed на detached HEAD и без upstream. */
+  branch?: string;
+  upstream?: string;
+  snapshot_changed?: boolean;
   pulled?: Array<{ sha: string; subject: string }>;
   pulled_count?: number;
   /** Файлы, пришедшие с remote в pulled-коммитах (для честных подсказок после Sync). */
