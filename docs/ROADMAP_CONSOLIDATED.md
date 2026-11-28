@@ -232,13 +232,15 @@
 - **Суть:** распознавание текста с экрана для визуально «тяжёлых» UI; fallback-цепочка OCR.
 - **Поля:** зависимости: R-046; приёмка: точность на RU/EN текстах, журнал.
 
-#### R-048 · SCREEN-03 — OS automation layer (pyautogui + pyperclip + win32api/xdotool) — P1, PROPOSED
+#### R-048 · SCREEN-03 — OS automation layer (pyautogui + pyperclip + win32api/xdotool) — P1, DONE (lane4 SCREEN-AUTO, issue #107)
 - **Суть:** гибрид UIA-first + vision-fallback: клики/ввод текста/горячие клавиши под управлением локального LLM; каждое действие = WRITE-подтверждение (capability через Gateway, R-018).
 - **Поля:** зависимости: R-046, R-018; приёмка: batch-цепочки не выполняются без подтверждения, автономный режим нет.
+- **Реализация (lane4):** `core/screen/automation.py` — UIA-first (comtypes, Windows) → vision-fallback (capture+vision, контракт SCREEN-CAP issue #106) → raw coordinates (pyautogui/pyperclip, lazy); каждое действие — capability `screen.*` через Capability Gateway R-018 (WRITE→confirm, `screen.delete` CRITICAL→token), batch = WRITE (fail-fast, abort-flag), autonomous отклоняется; `api/routes_screen_auto.py` (+1 строка в `api/__init__.py` ALL_ROUTERS), AutoTab + TabId `auto` + кнопка в Header; метрики `screen.action.*` в OBS, журнал `data/screen/automation.jsonl` (redaction, без содержимого ввода); тесты `tests/test_screen_auto_*.py`.
 
-#### R-049 · SCREEN-04 — CRITICAL-step visual validation gate — P1, PROPOSED
+#### R-049 · SCREEN-04 — CRITICAL-step visual validation gate — P1, DONE (lane4 SCREEN-AUTO, issue #107)
 - **Суть:** VLM pre-check перед CRITICAL-шагами (удаление, необратимые операции, системные изменения): модель видит экран, валидирует цель, только потом — отдельное подтверждение владельца (ADR-13).
 - **Поля:** зависимости: R-046, R-048; метрики: computer_use_success_rate ≥ 60% (Phase C); приёмка: wrong-element блокируется, журнал попыток.
+- **Реализация (lane4):** `core/screen/gate.py` — VLM pre-check перед CRITICAL (capture→vision, fail-closed при недоступном vision), match по name/role/bbox, wrong-element → blocked; gauge `screen.computer_use_success_rate` + counters `screen.gate.check:*` в OBS; POST /api/screen-auto/gate/check; CRITICAL-действия в automation проходят gate до выполнения; `docs/SCREEN_AUTOMATION.md`; тесты `tests/test_screen_auto_gate.py`.
 
 ### 5.2 Роутер моделей (LLM-ROUTER)
 
@@ -650,6 +652,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE3-SKILL | 28.11.2026 | R-038..R-041 DONE (ветка `vibe/lane3-skill-phase-b-df2011`, draft PR, issue #100): markdown-first skills — `core/skills/**` (формат skill.md + tool.schema.json, loader/cache/hot-reload, exec `<skill>.<cap>` только через Capability Gateway), `api/routes_skills.py` (один роутер в ALL_ROUTERS), SkillsTab + TabId `skills`, seed `data/skills/repo-status/`, локальный индекс `data/skills/index.json` + импорт (diff rev/validate + sha256, injection отключён, ADR-07), `docs/SKILLS.md`; ROADMAP_CONSOLIDATED §4.2 → DONE; тесты `tests/test_skills_*.py` (35) |
 | RELEASE-3.19.16 | 28.11.2026 | Phase B закрыт: R-033..R-045 все DONE; PR #103–#105 (lane3 VOICE/MCP/SKILL) смержены; релиз v3.19.16; далее Phase C (R-046..R-056): SCREEN/LLM-ROUTER/VIBE |
 | HOTFIX-3.19.17 | 28.11.2026 | UI: header nav flex-wrap вместо overflow-x-auto — кнопки табов не уходят за край (после +3 табов Phase B) |
+| LANE4-SCREEN-AUTO | 28.11.2026 | Issue #107, ветка `vibe/lane4-screen-auto-phase-c-df2011` (draft PR): R-048/R-049 PROPOSED→DONE — `core/screen/automation.py` (SCREEN-03: UIA-first + vision-fallback, capabilities `screen.*` через Gateway R-018, WRITE→confirm / CRITICAL→token, batch fail-fast + abort, autonomous off) + `core/screen/gate.py` (SCREEN-04: VLM pre-check CRITICAL, wrong-element blocked, gauge computer_use_success_rate ≥ 60%), `api/routes_screen_auto.py` (+1 строка ALL_ROUTERS), `src/components/tabs/AutoTab.tsx` + TabId `auto` + Header, `data/screen/` runtime в .gitignore, `docs/SCREEN_AUTOMATION.md`, `tests/test_screen_auto_*.py` (56, моки UIA/vision); ROADMAP §5.1 R-048/R-049 → DONE; CHANGELOG append (CRLF); CI green (pytest 682 passed, 1 skipped + typecheck/build) |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

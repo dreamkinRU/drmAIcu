@@ -1,0 +1,237 @@
+# -*- coding: utf-8 -*-
+"""api.routes_screen_auto — lane4 SCREEN-AUTO Phase C (issue #107): R-048/SCREEN-03 + R-049/SCREEN-04.
+
+Read-only: GET /api/screen-auto/status, /api/screen-auto/capabilities, /api/screen-auto/metrics,
+/api/screen-auto/journal.
+Mutating (POST, guard: глобальный local_origin_guard в main.py + локальная проверка как в routes_voice):
+/api/screen-auto/action и /api/screen-auto/batch — ТОЛЬКО через Capability Gateway (R-018) как capabilities
+screen.* (WRITE → confirmation_required, CRITICAL screen.delete → confirmation token); /api/screen-auto/gate/check —
+VLM pre-check (R-049, без выполнения действия); /api/screen-auto/abort — fail-safe abort batch.
+Все ответы — JSONResponse({'success': ...}); метрики screen.* — в core/obs (OBS-01), correlation ID — X-Correlation-ID.
+"""
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+from core import obs as _obs
+from core.screen import automation as _automation
+from core.screen import gate as _gate_mod
+from .shared import GuardRejected, check_local_browser_request
+
+router = APIRouter()
+
+
+def _guard(request):
+    """Локальная проверка mutating-запроса (как routes_voice.s_md_post); глобальный middleware — в main.py."""
+    if request is not None:
+        try:
+            check_local_browser_request(request, require_origin=True)
+        except GuardRejected as e:
+            return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    return None
+
+
+def _cid(request):
+    cid = _obs.correlation_from_request(request)
+    _obs.bind_correlation_id(cid)
+    return cid
+
+
+def _auto():
+    return _automation.get_automation()
+
+
+def _gate():
+    return _gate_mod.get_gate()
+
+
+def _engine():
+    from .shared import get_engine
+    return get_engine()
+
+
+def _exec(capability_id, params, confirmation_token=None):
+    """Выполнение через Capability Gateway (R-018): screen.* capabilities регистрируются runtime (idempotent)."""
+    engine = _engine()
+    if engine is None:
+        return {'success': False, 'code': 'engine_unavailable', 'error': 'Engine not loaded'}
+    gw = getattr(engine, 'gateway', None)
+    if gw is not None:
+        _auto().register_capabilities(gw)
+    return engine.execute_capability(capability_id, params=params, confirmation_token=confirmation_token)
+
+
+def _unwrap(r, cid):
+    """Gateway возвращает {'success': True, 'status': 'done', 'result': {...}} — result наружу + correlation_id."""
+    r = dict(r) if isinstance(r, dict) else {'success': False, 'code': 'capability_failed', 'error': str(r)[:200]}
+    if r.get('status') == 'done' and isinstance(r.get('result'), dict):
+        inner = dict(r['result'])
+        inner.setdefault('capability', r.get('capability'))
+        inner['correlation_id'] = cid
+        return inner
+    r['correlation_id'] = cid
+    return r
+
+
+def _static_capabilities():
+    """screen.* capabilities без engine (статический реестр automation.ACTION_SPECS)."""
+    out = []
+    for name, spec in _automation.ACTION_SPECS.items():
+        level = 'critical' if spec['permission'] == 'screen.delete' else 'write'
+        out.append({
+            'id': 'screen.' + name,
+            'permission': spec['permission'],
+            'level': level,
+            'policy': 'critical' if level == 'critical' else 'confirm',
+            'schema': _automation.capability_schema(name),
+            'description': spec['description'],
+            'source': 'builtin:screen-auto',
+        })
+    return out
+
+
+def _engine_screen_caps():
+    engine = _engine()
+    if engine is None:
+        return None
+    gw = getattr(engine, 'gateway', None)
+    if gw is None:
+        return None
+    try:
+        _auto().register_capabilities(gw)
+        return [c for c in gw.list_capabilities() if str(c.get('id') or '').startswith('screen.')]
+    except Exception:
+        return None
+
+
+@router.get('/api/screen-auto/status')
+def s_screen_auto_status(request: Request):
+    """Read-only: backends (lazy-probe), autonomous всегда False, abort flag, screen size, capabilities, gate, ресурсы."""
+    cid = _cid(request)
+    auto = _auto()
+    caps = _engine_screen_caps() or _static_capabilities()
+    _obs.emit('api.screen-auto.status', 'read screen-auto status', correlation_id=cid, path='/api/screen-auto/status')
+    return JSONResponse({
+        'success': True,
+        'correlation_id': cid,
+        'backends': auto.backend_info(),
+        'autonomous': False,
+        'abort_set': auto.abort_set(),
+        'screen': auto.screen_size_safe(),
+        'capabilities': caps,
+        'gate': {'available': _gate().available(), 'target_success_rate_min': _gate_mod.GATE_TARGET_SUCCESS_RATE},
+        'limits': {'max_text_len': _automation.MAX_TEXT_LEN,
+                   'max_clipboard_len': _automation.MAX_CLIPBOARD_LEN,
+                   'max_batch_steps': _automation.MAX_BATCH_STEPS},
+        'resources': _obs.sample_resources(),
+    })
+
+
+@router.get('/api/screen-auto/capabilities')
+def s_screen_auto_capabilities(request: Request):
+    """Read-only: список capabilities screen.* (из gateway engine, если доступен, иначе статический реестр)."""
+    cid = _cid(request)
+    caps = _engine_screen_caps() or _static_capabilities()
+    _obs.emit('api.screen-auto.capabilities', 'read screen capabilities', correlation_id=cid, count=len(caps))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'capabilities': caps})
+
+
+@router.get('/api/screen-auto/metrics')
+def s_screen_auto_metrics(request: Request, limit: int = 100):
+    """Read-only: screen.* counters/gauges из OBS-01 + gate stats (computer_use_success_rate) + ресурсы RAM/VRAM."""
+    cid = _cid(request)
+    snap = _obs.snapshot_metrics()
+    counters = {k: v for k, v in snap.get('counters', {}).items() if k.startswith('screen.')}
+    gauges = {k: v for k, v in snap.get('gauges', {}).items() if k.startswith('screen.')}
+    events = _obs.query(limit=limit, search='screen')
+    _obs.emit('api.screen-auto.metrics', 'read screen-auto metrics', correlation_id=cid, path='/api/screen-auto/metrics')
+    return JSONResponse({
+        'success': True,
+        'correlation_id': cid,
+        'counters': counters,
+        'gauges': gauges,
+        'events': events,
+        'resources': snap.get('resources'),
+        'gate': _gate().gate_stats(),
+        'targets': {'computer_use_success_rate_min': _gate_mod.GATE_TARGET_SUCCESS_RATE,
+                    'max_batch_steps': _automation.MAX_BATCH_STEPS,
+                    'max_text_len': _automation.MAX_TEXT_LEN},
+    })
+
+
+@router.get('/api/screen-auto/journal')
+def s_screen_auto_journal(request: Request, limit: int = 50):
+    """Read-only: journal data/screen/automation.jsonl (уже redacted при записи, SEC-02; без содержимого ввода)."""
+    cid = _cid(request)
+    _obs.emit('api.screen-auto.journal', 'read screen-auto journal', correlation_id=cid, path='/api/screen-auto/journal')
+    return JSONResponse({'success': True, 'correlation_id': cid, 'journal': _auto().journal_read(limit=limit)})
+
+
+@router.post('/api/screen-auto/action')
+def s_screen_auto_action(payload: dict, request: Request = None):
+    """R-048: одно OS-действие через Gateway как capability screen.<action> (WRITE→confirm, CRITICAL→token)."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    action = str(payload.get('action') or '').strip().lower()
+    if action not in _automation.ACTION_SPECS:
+        return JSONResponse({'success': False, 'code': 'invalid_action', 'correlation_id': cid,
+                             'error': 'unknown action: %r' % (payload.get('action'),),
+                             'known': sorted('screen.' + n for n in _automation.ACTION_SPECS)}, status_code=400)
+    params = payload.get('params')
+    params = params if isinstance(params, dict) else {}
+    token = payload.get('confirmation_token') or None
+    r = _unwrap(_exec('screen.' + action, params, token), cid)
+    _obs.emit('api.screen-auto.action', 'screen action via api', correlation_id=cid,
+              action=action, status=r.get('status'), code=r.get('code'))
+    return JSONResponse(r)
+
+
+@router.post('/api/screen-auto/batch')
+def s_screen_auto_batch(payload: dict, request: Request = None):
+    """R-048: batch-цепочка через capability screen.batch — выполняется ТОЛЬКО после подтверждения (WRITE)."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    steps = payload.get('steps')
+    if not isinstance(steps, list) or not (1 <= len(steps) <= _automation.MAX_BATCH_STEPS):
+        return JSONResponse({'success': False, 'code': 'invalid_params', 'correlation_id': cid,
+                             'error': 'steps required (array 1..%d)' % _automation.MAX_BATCH_STEPS}, status_code=400)
+    token = payload.get('confirmation_token') or None
+    r = _unwrap(_exec('screen.batch', {'steps': steps}, token), cid)
+    _obs.emit('api.screen-auto.batch', 'screen batch via api', correlation_id=cid,
+              steps=len(steps), status=r.get('status'), code=r.get('code'))
+    return JSONResponse(r)
+
+
+@router.post('/api/screen-auto/gate/check')
+def s_screen_auto_gate_check(payload: dict, request: Request = None):
+    """R-049: VLM pre-check шага БЕЗ выполнения действия (capture + vision → verdict allowed/blocked)."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    step = payload.get('step')
+    if not isinstance(step, dict) or not str(step.get('action') or '').strip():
+        return JSONResponse({'success': False, 'code': 'invalid_params', 'correlation_id': cid,
+                             'error': 'step required: {"action": "...", "target": "...", "critical": bool}'},
+                            status_code=400)
+    verdict = _gate().precheck(step)
+    verdict['correlation_id'] = cid
+    _obs.emit('api.screen-auto.gate.check', 'gate precheck via api', correlation_id=cid,
+              action=step.get('action'), allowed=verdict.get('allowed'), reason=verdict.get('reason'))
+    return JSONResponse({'success': True, 'verdict': verdict})
+
+
+@router.post('/api/screen-auto/abort')
+def s_screen_auto_abort(payload: dict, request: Request = None):
+    """Fail-safe: установить abort-флаг — batch остановится между шагами, новые действия отклоняются."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    _auto().abort()
+    _obs.inc('screen.abort', amount=1)
+    _obs.emit('api.screen-auto.abort', 'screen automation abort requested', level='warning', correlation_id=cid)
+    return JSONResponse({'success': True, 'correlation_id': cid, 'aborted': True})

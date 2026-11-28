@@ -69,3 +69,7 @@ data/voice/consent.json
 data/skills/index.json
 data/skills/.staging/
 data/skills/.backups/
+
+# === Screen runtime (lane4 SCREEN-AUTO, R-048/R-049): журнал/скриншоты не коммитим ===
+data/screen/automation.jsonl
+data/screen/shots/

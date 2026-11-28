@@ -1,0 +1,73 @@
+# SCREEN_AUTOMATION — OS-автоматизация drmAIcu (lane4 SCREEN-AUTO, Phase C)
+
+Версия 1.0 · 28.11.2026 · issue #107 · R-048 (SCREEN-03) + R-049 (SCREEN-04) · ветка `vibe/lane4-screen-auto-phase-c-df2011` (draft PR).
+
+UIA-first + vision-fallback OS-автоматизация поверх локального VLM: drmAIcu видит экран и действует в ОС, но **каждое действие — только через Capability Gateway (R-018) с явным подтверждением**, CRITICAL — с single-use confirmation token, а CRITICAL-шаги дополнительно проходят VLM pre-check (visual gate). Автономный режим выключен. ADR-13.
+
+## 1. Архитектура
+
+```
+UI (AutoTab) / agent / REST ──► api/routes_screen_auto.py ──► Capability Gateway (R-018, agent_engine.py)
+                                                        │  screen.* capabilities (runtime-регистрация)
+                                                        ▼
+                                          core/screen/automation.py (R-048)
+                                          ├─ resolve target: UIA (comtypes, Windows) → vision (capture+vision) → coords
+                                          ├─ CRITICAL → core/screen/gate.py precheck (R-049, fail-closed)
+                                          └─ input: pyautogui / pyperclip (lazy, FAILSAFE)
+                                          метрики screen.* → core/obs (OBS-01); журнал → data/screen/automation.jsonl
+```
+
+Зависимости SCREEN-CAP (issue #106, владелец — другая lane; здесь только чтение контрактов, lazy import): `core/screen/capture.py` — `capture(monitor=0) -> {"png": bytes, "width", "height", "at"}`; `core/screen/vision.py` — `describe(image_png, prompt, model=None) -> {"text", "elements", "model", "vram_mb"}`. Все тяжёлые зависимости (pyautogui/pyperclip/comtypes/win32api) — lazy import; модули `core/screen/{automation,gate}.py` импортируются stdlib-only.
+
+## 2. Capabilities `screen.*` (R-018)
+
+Регистрируются runtime в gateway (`OSAutomation.register_capabilities`, idempotent) и исполняются только через `engine.execute_capability`:
+
+| Capability | Permission | Policy | Действие |
+|---|---|---|---|
+| `screen.click` / `screen.double_click` / `screen.move` / `screen.drag` | `screen.write` | confirm | мышь по x/y или target |
+| `screen.scroll` | `screen.write` | confirm | скролл amount |
+| `screen.type` | `screen.write` | confirm | ввод текста (max 2000 симв., не логируется) |
+| `screen.hotkey` / `screen.press` | `screen.write` | confirm | клавиши из allowlist |
+| `screen.clipboard_set` / `screen.clipboard_get` | `screen.write` | confirm | буфер обмена (max 10000, чтение — тоже WRITE: буфер может содержать секреты) |
+| `screen.delete` | `screen.delete` | **critical** | удаление в UI — VLM pre-check + confirmation token |
+| `screen.batch` | `screen.write` | confirm | цепочка шагов (1..50), fail-fast, abort между шагами |
+
+WRITE → `confirmation_required` (pending, approve → single-use token); CRITICAL → token обязателен (TTL 15 мин, привязка к params-hash). Повторное использование token → `confirmation_invalid`. `params.autonomous=true` → `autonomous_disabled` (автономного режима нет).
+
+## 3. Резолв цели (UIA-first → vision-fallback → coords)
+
+1. `x/y` в params — сразу (с bounds-check по размеру экрана).
+2. `target` — UIA (comtypes `UIAutomationClient`, BFS по дереву с лимитом глубины/узлов, совпадение по Name/AutomationId) на Windows.
+3. vision-fallback — `capture()` → `vision.describe(png, LOCATE_PROMPT)` → `match_element` (нормализованное совпадение name/label/role, score ≥ 0.5 с учётом confidence) → центр bbox.
+4. Не резолвится → `target_not_resolved`, действие не выполняется.
+
+## 4. Visual gate (R-049, SCREEN-04)
+
+`core/screen/gate.py` — VLM pre-check перед CRITICAL (и перед любым target-действием): capture → vision (`PRECHECK_PROMPT`: target_found / wrong_element / elements) → verdict.
+
+- `allowed=true` → координаты цели, действие выполняется (после confirmation).
+- wrong-element / target не найден → `allowed=false`, действие **блокируется** (`gate_blocked`), counter `screen.gate.check:result=blocked`.
+- CRITICAL + vision/capture недоступен → **fail-closed** (`vision_failed`/`capture_failed` → blocked). Non-critical — best-effort (allowed с пометкой).
+- Метрика: gauge `screen.computer_use_success_rate` = passed/(passed+blocked), цель Phase C ≥ 60%; `gate_stats()` в `/api/screen-auto/metrics`.
+
+## 5. REST API (`api/routes_screen_auto.py`, +1 строка в `api/__init__.py` ALL_ROUTERS)
+
+Read-only: `GET /api/screen-auto/status` (backends, autonomous=false, screen size, capabilities, ресурсы RAM/VRAM), `GET /api/screen-auto/capabilities`, `GET /api/screen-auto/metrics` (screen.* counters/gauges + gate stats + targets), `GET /api/screen-auto/journal` (redacted).
+
+Mutating (POST, origin-guard SEC-01 как все /api/*): `POST /api/screen-auto/action` {action, params, confirmation_token?}; `POST /api/screen-auto/batch` {steps[], confirmation_token?} — только после подтверждения; `POST /api/screen-auto/gate/check` {step} — pre-check без выполнения; `POST /api/screen-auto/abort` — fail-safe abort (batch остановится, новые действия → `aborted`).
+
+## 6. Безопасность
+
+- Любое действие вне окна drmAIcu — только после явного confirmation (CRITICAL — token); автономный режим запрещён.
+- Журнал `data/screen/automation.jsonl` — redaction (SEC-02), никогда не пишется содержимое ввода (type/clipboard — только длины); скриншоты — только в памяти процесса VLM (в пределах экрана, без системных данных вне него), на диск не сохраняются (`data/screen/shots/` в .gitignore на случай debug).
+- Координаты валидируются в пределах экрана; pyautogui FAILSAFE (угол экрана — abort); throttle между действиями; abort-flag останавливает batch.
+- Origin/host guard (SEC-01) на всех mutating /api/screen-auto/*; correlation ID — X-Correlation-ID; метрики — core/obs.
+
+## 7. UI
+
+Tab «🖱️ Авто» (TabId `auto`): `src/components/tabs/AutoTab.tsx` — статус backends, success-rate gauge vs цель 60%, список capabilities screen.*, форма действия (action + params JSON + confirmation token), batch, gate pre-check, abort, журнал. Регистрация: `src/App.tsx`, кнопка в `src/components/layout/Header.tsx`, типы в `src/types/index.ts`.
+
+## 8. Тесты
+
+`tests/test_screen_auto_gate.py`, `tests/test_screen_auto_automation.py`, `tests/test_screen_auto_api.py` (56) — моки input/UIA/capture/vision, без экрана и моделей; e2e REST через TestClient со slim-app (как main.py: local_origin_guard + ALL_ROUTERS); confirmation-flow прогоняется на настоящем `CapabilityGateway` (WRITE→confirmation_required→token→done, CRITICAL→token, single-use, autonomous_disabled, batch).

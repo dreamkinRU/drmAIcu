@@ -184,6 +184,13 @@ export default function Header(props: HeaderProps) {
               </button>
             </Tooltip>
 
+            <Tooltip text="OS-автоматизация (SCREEN-03/04): UIA-first + vision-fallback; каждое действие — capability screen.* через Gateway, CRITICAL — confirmation token, автономный режим выключен" position="bottom">
+              <button onClick={() => setActiveTab('auto')} className={navBtnClass('auto')}>
+                <span>🖱️</span>
+                <span>Авто</span>
+              </button>
+            </Tooltip>
+
             <div className="flex items-center gap-1 shrink-0">
               <Tooltip text="Открыть мастер обновления" position="bottom">
                 <button onClick={() => setActiveTab('updates')} className={navBtnClass('updates')}>
