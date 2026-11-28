@@ -264,15 +264,15 @@
 
 ### 5.3 Vibe-кодинг (VIBE)
 
-#### R-054 · VIBE-01 — Vibe-coding loop (voice → skill match → code gen → PATCHMASTER apply) — P1, PROPOSED
+#### R-054 · VIBE-01 — Vibe-coding loop (voice → skill match → code gen → PATCHMASTER apply) — P1, DONE (lane4 VIBE, issue #110)
 - **Суть:** полный цикл «сказал → понял → сгенерировал патч → проверил (tsc/pytest по затронутой области) → согласовал → применил в PATCHMASTER»; смена модели/провайдера на любом шаге прозрачна и логируется.
 - **Поля:** зависимости: R-036, R-038, R-009/R-010; метрики: vibe_first_iteration_success ≥ 40% (Phase C, цель E — ≥ 75%); приёмка: превью diff обязателен, apply — только после подтверждения.
 
-#### R-055 · VIBE-02 — Multi-model orchestration for long tasks — P2, PROPOSED
+#### R-055 · VIBE-02 — Multi-model orchestration for long tasks — P2, DONE (lane4 VIBE, issue #110)
 - **Суть:** для длинных задач — оркестрация нескольких моделей (генерация → self-check → judge, не дублируя AI-03/R-020).
 - **Поля:** зависимости: R-020, R-050, R-051; приёмка: маршрутизация моделей внутри одной задачи видна в UI и журнале.
 
-#### R-056 · VIBE-03 — Self-healing on test failure — P2, PROPOSED
+#### R-056 · VIBE-03 — Self-healing on test failure — P2, DONE (lane4 VIBE, issue #110)
 - **Суть:** авто-retry при падении тестов с другой моделью/промптом; escalation на [tool_call_invalid_x2, self_check_failed, user_thumbs_down] (вариант claude).
 - **Поля:** зависимости: R-054, R-055; приёмка: не более N подряд ретраев без участия пользователя.
 
@@ -659,6 +659,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE4-SCREEN-AUTO | 28.11.2026 | Issue #107, ветка `vibe/lane4-screen-auto-phase-c-df2011` (draft PR): R-048/R-049 PROPOSED→DONE — `core/screen/automation.py` (SCREEN-03: UIA-first + vision-fallback, capabilities `screen.*` через Gateway R-018, WRITE→confirm / CRITICAL→token, batch fail-fast + abort, autonomous off) + `core/screen/gate.py` (SCREEN-04: VLM pre-check CRITICAL, wrong-element blocked, gauge computer_use_success_rate ≥ 60%), `api/routes_screen_auto.py` (+1 строка ALL_ROUTERS), `src/components/tabs/AutoTab.tsx` + TabId `auto` + Header, `data/screen/` runtime в .gitignore, `docs/SCREEN_AUTOMATION.md`, `tests/test_screen_auto_*.py` (56, моки UIA/vision); ROADMAP §5.1 R-048/R-049 → DONE; CHANGELOG append (CRLF); CI green (pytest 682 passed, 1 skipped + typecheck/build) |
 | LANE4-ROUTER | 28.11.2026 | Issue #108, ветка `vibe/lane4-router-phase-c-df2011` (draft PR): R-050/R-051 PROPOSED→DONE — `core/router/` (matrix.py: lookup ≤ 5 мс, local-first ADR-12, VRAM-fit, record_result auto-update success-rate; quota.py: per-provider free-tier лимиты Groq 30k tok/h + 14.4k req/day и др., hard-stop по daily cost cap, ADR-16 headers, без silent paid-fallback), REST `api/routes_router.py` + ALL_ROUTERS, UI `RouterTab.tsx` + TabId `router` + кнопка в Header, `data/router/` (matrix.json + quota.json, envelope STORAGE_CONTRACT §8.1, .gitignore + README), `docs/ROUTER.md`, тесты `tests/test_router_*.py` (44, fake-server без реальных облачных вызовов); R-052/R-053 (failover.py/triggers.py) — отдельная lane4 FAILOVER |
 | LANE4-FAILOVER | 28.11.2026 | Issue #109, ветка `vibe/lane4-failover-phase-c-df2011` (draft PR): R-052/R-053 PROPOSED→DONE — `core/router/{__init__,triggers,failover}.py` (failover-цепочка local → cloud free → cloud paid opt-in, триггер ТОЛЬКО quota 429 per ADR-12 §12.1, circuit breaker cooldown 60 с / max_hops 3, журнал data/router/journal.jsonl + OBS router.* с correlation IDs; matrix/quota от lane4 ROUTER #108 — ленивый опциональный import), `api/routes_failover.py` (+1 строка ALL_ROUTERS; read-only status/explain/metrics/journal + guarded POST simulate/run/paid-consent/reset-breakers), `src/components/tabs/FailoverTab.tsx` + TabId `failover` + кнопка в Header + типы в types/index.ts, seed `data/router/{README.md,providers.json}` (runtime config/consent/journal/keys — в .gitignore), `docs/FAILOVER.md`, `tests/test_failover_{triggers,chain,api,ui}.py` (fake-провайдеры 429/timeout/abort/5xx); SSRF validate_url на все исходящие URL, ключи только env/OS credential store, redaction SEC-02; ROADMAP §5.2 R-052/R-053 → DONE; CHANGELOG append; version bump — владелец релиза (v3.19.18 после 5 lanes Phase C) |
+| LANE4-VIBE | 28.11.2026 | Issue #110, ветка `vibe/lane4-vibe-phase-c-df2011` (draft PR): R-054..R-056 PROPOSED→DONE — `core/vibe/` (`__init__` state/journal/confirmations, `loop.py` VIBE-01 vibe-coding loop с checkpoint/resume, `orchestrator.py` VIBE-02 multi-model + judge, `healing.py` VIBE-03 self-healing/escalation), `api/routes_vibe.py` (+1 роутер в ALL_ROUTERS), VibeTab + TabId 'vibe' + кнопка в Header, `data/vibe/` (README; state/journal/confirmations в .gitignore), `docs/VIBE.md`, `tests/test_vibe_*.py` (42, все внешние вызовы — моки); PATCHMASTER — единственный путь apply, CRITICAL — single-use confirmation token (TTL 15 мин, params-hash); ROADMAP §5.3 R-054..R-056 → DONE; CHANGELOG append |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

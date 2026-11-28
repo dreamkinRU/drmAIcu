@@ -211,6 +211,13 @@ export default function Header(props: HeaderProps) {
               </button>
             </Tooltip>
 
+            <Tooltip text="Vibe: vibe-coding цикл (задача → skill match → генерация патча → preview/self-check → PATCHMASTER apply; CRITICAL — с confirmation), multi-model orchestration + self-healing (R-054..R-056)" position="bottom">
+              <button onClick={() => setActiveTab('vibe')} className={navBtnClass('vibe')}>
+                <span>⌁</span>
+                <span>Vibe</span>
+              </button>
+            </Tooltip>
+
             <div className="flex items-center gap-1 shrink-0">
               <Tooltip text="Открыть мастер обновления" position="bottom">
                 <button onClick={() => setActiveTab('updates')} className={navBtnClass('updates')}>

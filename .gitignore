@@ -87,3 +87,7 @@ data/router/config.json
 data/router/consent.json
 data/router/journal.jsonl
 data/router/keys/
+# === Vibe runtime (lane4 VIBE, issue #110, R-054..R-056): state/journal/confirmations — только README в git ===
+data/vibe/state.json
+data/vibe/journal.jsonl
+data/vibe/confirmations.json

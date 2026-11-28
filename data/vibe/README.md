@@ -1,0 +1,13 @@
+# data/vibe — runtime-данные vibe-coding цикла (lane4 VIBE, issue #110, R-054..R-056)
+
+В git лежит только этот README. Runtime-файлы создаются автоматически и НЕ коммитятся (см. `.gitignore`: `data/vibe/state.json`, `data/vibe/journal.jsonl`, `data/vibe/confirmations.json`).
+
+## Runtime-файлы
+
+- `state.json` — STORAGE_CONTRACT §8.1 envelope `{owner: "core/vibe", schema_version: 1, data: {runs, counters}}`: checkpoint каждого vibe-run после каждого шага (kill -9 → `POST /api/vibe/runs/{id}/resume`). Atomic replace (tmp O_EXCL|O_NOFOLLOW → fsync → os.replace → fsync dir), fail closed на unknown schema_version (no downgrade).
+- `journal.jsonl` — append-only journal событий (vibe.run/step/apply/confirm/feedback/resume/cancel), redaction (SEC-02), cap 5 МБ (ротация).
+- `confirmations.json` — pending single-use confirmation tokens для CRITICAL apply (`core/plugins/confirmations.py`: TTL 15 мин, params-hash = run_id + patch_id + targets, replay → ошибка).
+
+Секреты — только OS credential store, никогда не попадают в state/journal (redaction).
+
+См. `docs/VIBE.md` (архитектура, REST, метрики) и `core/vibe/` (`loop.py` VIBE-01, `orchestrator.py` VIBE-02, `healing.py` VIBE-03). В тестах модули НЕ скачивают ничего — моки/fixtures (`tests/test_vibe_*.py`).
