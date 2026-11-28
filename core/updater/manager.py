@@ -227,6 +227,13 @@ def _history():
     return sorted(records, key=lambda item: str(item.get("updated_at") or ""), reverse=True)[:50]
 
 
+def _version_tuple(value):
+    try:
+        return tuple(int(part) for part in str(value).split("."))
+    except (ValueError, AttributeError):
+        return ()
+
+
 def _version_or_none(head):
     try:
         return _target_version(head)
@@ -300,20 +307,8 @@ def _status():
     return _git_ok(["status", "--porcelain=v2", "--branch", "--untracked-files=all"])
 
 
-def _worktree_status(ignore=()):
-    """porcelain v1 -z; пути из ignore (активные намеренные удаления) исключаются из результата."""
-    raw = _git_ok(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
-    if not ignore:
-        return raw
-    ignore_set = set(ignore)
-    kept = []
-    for entry in raw.split("\0"):
-        if not entry:
-            continue
-        if entry[3:] in ignore_set:
-            continue
-        kept.append(entry)
-    return "\0".join(kept) + ("\0" if kept else "")
+def _worktree_status():
+    return _git_ok(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
 
 
 def _status_fingerprint():
@@ -370,6 +365,23 @@ def _find_stash_oid(message):
         if separator and message and (subject == message or subject.endswith(": " + message)) and re.fullmatch(r"[0-9a-f]{40,64}", sha):
             return sha
     return None
+
+
+def _validate_repo_path(rel):
+    if not isinstance(rel, str) or not rel.strip():
+        raise UpdateError("Некорректный путь файла.", "invalid_path", 422)
+    norm = rel.strip().replace("\\", "/")
+    if os.path.isabs(rel) or norm.startswith("/") or any(part in ("", ".", "..") for part in norm.split("/")):
+        raise UpdateError("Небезопасный путь: только относительный путь внутри репозитория.", "unsafe_path", 422)
+    root = os.path.realpath(BASE)
+    full = os.path.join(root, *norm.split("/"))
+    try:
+        real_parent = os.path.realpath(os.path.dirname(full))
+        if os.path.commonpath([root, real_parent]) != root:
+            raise UpdateError("Путь выходит за пределы репозитория.", "unsafe_path", 422)
+    except ValueError:
+        raise UpdateError("Путь выходит за пределы репозитория.", "unsafe_path", 422)
+    return norm
 
 
 def _stash_file_lists(backup_ref):
@@ -437,7 +449,6 @@ def _restore_local_changes(backup_ref, old_head, new_head):
         return {"ok": False, "error": str(exc)[:3000], "conflicts": sorted(conflicts)}
     return {"ok": True, "mode": "checkout-fallback", "conflicts": sorted(conflicts)}
 
-
 def _git_operation_in_progress():
     active = []
     for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
@@ -480,10 +491,8 @@ def _validate_official_remote(remote):
         )
 
 
-def _split_local_changes(status_text):
-    """v2 porcelain -> (все изменённые пути, пути, удалённые в worktree)."""
+def _changed_files(status_text):
     files = []
-    deleted = []
     for line in status_text.splitlines():
         if not line or line.startswith("#"):
             continue
@@ -491,8 +500,6 @@ def _split_local_changes(status_text):
             parts = line.split(" ", 8)
             if len(parts) == 9:
                 files.append(parts[8])
-                if "D" in parts[1]:
-                    deleted.append(parts[8])
         elif line.startswith("2 "):
             parts = line.split(" ", 9)
             if len(parts) == 10:
@@ -503,89 +510,7 @@ def _split_local_changes(status_text):
             parts = line.split(" ", 10)
             if len(parts) == 11:
                 files.append(parts[10])
-    return sorted(set(files)), sorted(set(deleted))
-
-
-def _intentional_path():
-    return os.path.join(_JOURNAL_DIR, "intentional_deletions.json")
-
-
-def _validate_repo_path(rel):
-    if not isinstance(rel, str) or not rel.strip():
-        raise UpdateError("Некорректный путь файла.", "invalid_path", 422)
-    norm = rel.strip().replace("\\", "/")
-    if os.path.isabs(rel) or norm.startswith("/") or any(part in ("", ".", "..") for part in norm.split("/")):
-        raise UpdateError("Небезопасный путь: только относительный путь внутри репозитория.", "unsafe_path", 422)
-    root = os.path.realpath(BASE)
-    full = os.path.join(root, *norm.split("/"))
-    try:
-        real_parent = os.path.realpath(os.path.dirname(full))
-        if os.path.commonpath([root, real_parent]) != root:
-            raise UpdateError("Путь выходит за пределы репозитория.", "unsafe_path", 422)
-    except ValueError:
-        raise UpdateError("Путь выходит за пределы репозитория.", "unsafe_path", 422)
-    return norm
-
-
-def _load_intentional_deletions():
-    path = _intentional_path()
-    if os.path.exists(path + ".tmp"):
-        raise UpdateError(
-            "Обнаружен незавершённый реестр намеренных удалений. Файл сохранения данных для диагностики; повторите операцию после завершения автоматической записи.",
-            "intentional_temp_orphan", 423,
-        )
-    try:
-        with open(path, "r", encoding="utf-8") as stream:
-            data = json.load(stream)
-        if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("paths"), list):
-            raise ValueError("unknown schema")
-        return sorted({item for item in data["paths"] if isinstance(item, str) and item})
-    except FileNotFoundError:
-        return []
-    except Exception as exc:
-        raise UpdateError(
-            "Реестр намеренных удалений повреждён; автоматическое восстановление запрещено: %s" % exc,
-            "intentional_corrupt", 423,
-        )
-
-
-def _save_intentional_deletions(paths):
-    os.makedirs(_JOURNAL_DIR, exist_ok=True)
-    temp = _intentional_path() + ".tmp"
-    with open(temp, "w", encoding="utf-8", newline="\n") as stream:
-        json.dump({"schema": 1, "paths": sorted(paths)}, stream, ensure_ascii=False, indent=2)
-        stream.flush()
-        os.fsync(stream.fileno())
-    _replace_journal(temp, _intentional_path())
-
-
-def _is_tracked(rel):
-    """Файл отслеживается, если он есть в index или в HEAD (staged-удаление убирает из index)."""
-    if _run_git(["ls-files", "--error-unmatch", "--", rel]).get("ok"):
-        return True
-    return bool(_git_ok(["ls-tree", "HEAD", "--name-only", "--", rel]).strip())
-
-
-def _ensure_skip_worktree(rel):
-    """Ставит skip-worktree на отслеживаемый файл. Для staged-удаления (файл выпал из index)
-    сначала возвращает запись в index из HEAD через path-reset — worktree при этом не трогается."""
-    if not _run_git(["ls-files", "--error-unmatch", "--", rel]).get("ok"):
-        if not _git_ok(["ls-tree", "HEAD", "--name-only", "--", rel]).strip():
-            return False
-        _git_ok(["reset", "-q", "HEAD", "--", rel])
-    _git_ok(["update-index", "--skip-worktree", "--", rel])
-    return True
-
-
-def _active_intentional_deletions():
-    """Пути из реестра, которых сейчас нет в worktree (фактически удалены)."""
-    root = os.path.realpath(BASE)
-    active = []
-    for rel in _load_intentional_deletions():
-        full = os.path.join(root, *rel.replace("\\", "/").split("/"))
-        if not os.path.lexists(full):
-            active.append(rel)
-    return sorted(active)
+    return sorted(set(files))
 
 
 def _target_version(head):
@@ -658,6 +583,20 @@ class UpdateManager:
                 head = record.get(head_key)
                 if not record.get(key) and isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40,64}", head):
                     record[key] = _version_or_none(head)
+        head = _git_ok(["rev-parse", "HEAD"])
+        installed = _version_or_none(head)
+        if installed:
+            last = next((r for r in records if r.get("state") == "COMPLETED"), None)
+            last_target = (last or {}).get("target_version")
+            if (last_target and _version_tuple(installed) > _version_tuple(last_target)) or not records:
+                records.insert(0, {
+                    "state": "COMPLETED",
+                    "manual": True,
+                    "current_version": last_target,
+                    "target_version": installed,
+                    "new_head": head,
+                    "note": "Версия HEAD продвинута вручную вне мастера обновлений (ручной git fetch/merge).",
+                })
         return {"success": True, "history": records}
 
     def progress(self):
@@ -689,43 +628,6 @@ class UpdateManager:
             "cached_remote": read_ref("refs/remotes/origin/main"),
         }}
 
-    def intentional_deletions(self):
-        with _LOCK, _process_lock():
-            return {"success": True, "paths": _load_intentional_deletions(), "active": _active_intentional_deletions()}
-
-    def mark_intentional_deletion(self, path):
-        """Регистрирует намеренное локальное удаление: файл исключается из политики
-        сохранения Update Manager (не показывается как изменение и не попадает в backup).
-        Git продолжает видеть удаление обычным образом — Sync запушит его на GitHub."""
-        with _LOCK, _process_lock(), _repo_lock():
-            rel = _validate_repo_path(path)
-            if not _is_tracked(rel):
-                raise UpdateError(
-                    "Файл не отслеживается Git: %s. Намеренное удаление применимо только к отслеживаемым файлам; untracked-файлы закрываются через .gitignore." % rel,
-                    "not_tracked", 422,
-                )
-            full = os.path.join(os.path.realpath(BASE), *rel.split("/"))
-            if os.path.lexists(full):
-                raise UpdateError("Файл существует в рабочей директории: %s. Сначала удалите его локально." % rel, "file_exists", 422)
-            paths = set(_load_intentional_deletions())
-            paths.add(rel)
-            _save_intentional_deletions(paths)
-            return {"success": True, "paths": sorted(paths), "active": _active_intentional_deletions()}
-
-    def unmark_intentional_deletion(self, path):
-        """Снимает отметку (отмена удаления) и восстанавливает файл из HEAD, если он там ещё есть."""
-        with _LOCK, _process_lock(), _repo_lock():
-            rel = _validate_repo_path(path)
-            paths = set(_load_intentional_deletions())
-            if rel not in paths:
-                raise UpdateError("Путь не в реестре намеренных удалений: %s" % rel, "not_found", 404)
-            paths.discard(rel)
-            _save_intentional_deletions(paths)
-            full = os.path.join(os.path.realpath(BASE), *rel.split("/"))
-            if not os.path.lexists(full) and _git_ok(["ls-tree", "HEAD", "--name-only", "--", rel]).strip():
-                _run_git(["checkout", "HEAD", "--", rel])
-            return {"success": True, "paths": sorted(paths), "active": _active_intentional_deletions()}
-
     def state(self):
         with _LOCK, _process_lock():
             journal = _load_journal()
@@ -744,15 +646,7 @@ class UpdateManager:
                 journal["restart_verified_at"] = _now()
                 _save_journal(journal)
                 _archive_terminal(journal)
-            result = {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"]))}
-            if result.get("state") == "CHECKED":
-                active = _active_intentional_deletions()
-                if active:
-                    active_set = set(active)
-                    result["local_files"] = [name for name in (result.get("local_files") or []) if name not in active_set]
-                    result["local_changes"] = bool(result["local_files"])
-                    result["intentional_deletions"] = active
-            return {"success": True, "journal": result}
+            return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }}
 
     def request_restart(self, operation_id):
         with _LOCK, _process_lock():
@@ -793,20 +687,6 @@ class UpdateManager:
                 for line in raw.splitlines():
                     sha, sep, subject = line.partition("\x1f")
                     incoming.append({"sha": sha, "subject": subject if sep else ""})
-            registry = _load_intentional_deletions()
-            root = os.path.realpath(BASE)
-            kept = []
-            for rel in registry:
-                full = os.path.join(root, *rel.replace("\\", "/").split("/"))
-                if not os.path.lexists(full) and not _git_ok(["ls-tree", "HEAD", "--name-only", "--", rel]).strip():
-                    continue
-                kept.append(rel)
-            if kept != registry:
-                _save_intentional_deletions(kept)
-            all_files, deleted_files = _split_local_changes(before_status)
-            active_intentional = _active_intentional_deletions()
-            intentional_set = set(active_intentional)
-            local_files = [name for name in all_files if name not in intentional_set]
             plan = {
                 "schema": 1,
                 "id": uuid.uuid4().hex,
@@ -820,10 +700,8 @@ class UpdateManager:
                 "remote_head": remote_head,
                 "ahead": ahead,
                 "behind": behind,
-                "local_changes": bool(local_files),
-                "local_files": local_files,
-                "deleted_files": deleted_files,
-                "intentional_deletions": active_intentional,
+                "local_changes": bool(_changed_files(before_status)),
+                "local_files": _changed_files(before_status),
                 "status_fingerprint": fingerprint,
                 "incoming_commits": incoming,
                 "blockers": [],
@@ -901,16 +779,7 @@ class UpdateManager:
             journal["active_step"] = "backup" if journal.get("local_changes") else "merge"
             journal["backup_ref"] = None
             _save_journal(journal)
-            intentional = _active_intentional_deletions()
-            update_files = set((journal.get("change_summary") or {}).get("files") or [])
-            conflicting = [rel for rel in intentional if rel in update_files]
             try:
-                for rel in conflicting:
-                    if _is_tracked(rel):
-                        _ensure_skip_worktree(rel)
-                if intentional:
-                    journal["intentional_deletions"] = intentional
-                    _save_journal(journal)
                 if journal.get("local_changes"):
                     backup_id = journal["id"]
                     message = "drmAIcu-update-backup:" + backup_id
@@ -920,9 +789,7 @@ class UpdateManager:
                     journal["backup_message"] = message
                     journal["previous_stash_oid"] = previous_stash["stdout"].strip() if previous_stash.get("ok") else None
                     _save_journal(journal)
-                    stash_args = ["stash", "push", "--include-untracked", "--message", message, "--", "."]
-                    stash_args += [":(exclude)" + rel for rel in intentional]
-                    _git_ok(stash_args, _TIMEOUT)
+                    _git_ok(["stash", "push", "--include-untracked", "--message", message], _TIMEOUT)
                     stash_oid = _git_ok(["rev-parse", "--verify", "refs/stash"])
                     if journal.get("previous_stash_oid") == stash_oid:
                         raise UpdateError("Git не создал новую резервную копию локальных изменений", "backup_missing")
@@ -932,7 +799,7 @@ class UpdateManager:
                     _git_ok(["cat-file", "-e", backup_ref + "^{commit}"])
                     journal["backup_bundle"] = _create_backup_bundle(backup_id, backup_ref, stash_oid)
                     _save_journal(journal)
-                    if _worktree_status(set(intentional)):
+                    if _worktree_status():
                         raise UpdateError("После резервирования рабочее дерево не стало чистым", "backup_incomplete")
                     journal["backup_verified"] = True
                     _save_journal(journal)
@@ -943,22 +810,12 @@ class UpdateManager:
                 if new_head != journal["remote_head"]:
                     raise UpdateError("HEAD после fast-forward не совпал с целевой версией", "head_mismatch")
                 journal["new_head"] = new_head
-                for rel in conflicting:
-                    _run_git(["update-index", "--no-skip-worktree", "--", rel])
-                for rel in intentional:
-                    full = os.path.join(os.path.realpath(BASE), *rel.replace("\\", "/").split("/"))
-                    if os.path.lexists(full):
-                        info = os.lstat(full)
-                        if stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
-                            os.remove(full)
                 journal["change_summary"] = journal.get("change_summary") or _read_update_diff(journal["old_head"], new_head)
                 journal["state"] = "CODE_UPDATED"
                 journal.pop("active_step", None)
                 _save_journal(journal)
                 return {"success": True, "journal": journal}
             except Exception as exc:
-                for rel in conflicting:
-                    _run_git(["update-index", "--no-skip-worktree", "--", rel])
                 # A failed command can still have changed HEAD or the worktree.
                 # Preserve the intent and let recover inspect the actual repository.
                 journal["state"] = "RECOVERY_REQUIRED"
@@ -980,7 +837,7 @@ class UpdateManager:
             _save_journal(journal)
             try:
                 if journal.get("backup_ref") and not journal.get("local_changes_restored"):
-                    if _worktree_status(set(_active_intentional_deletions())):
+                    if _worktree_status():
                         raise UpdateError(
                             "После обновления появились новые локальные изменения. "
                             "Автоматическое восстановление остановлено, резервная копия сохранена.",
@@ -1137,7 +994,7 @@ class UpdateManager:
                 journal["local_changes_restored"] = True
                 journal["manual_recovery_ack"] = True
             elif not journal.get("local_changes_restored"):
-                if _worktree_status(set(_active_intentional_deletions())):
+                if _worktree_status():
                     raise UpdateError(
                         "Рабочее дерево содержит конфликт или новые изменения. Разрешите конфликт вручную, "
                         "затем подтвердите ручное восстановление отдельной кнопкой. Backup сохранён.",

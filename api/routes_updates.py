@@ -76,41 +76,6 @@ def update_versions(request: Request):
         return _error(exc)
 
 
-@router.get("/api/updates/intentional-deletions")
-def update_intentional_list(request: Request):
-    try:
-        _check_local_browser_request(request, require_origin=False)
-        return JSONResponse(manager.intentional_deletions(), headers={"Cache-Control": "no-store"})
-    except Exception as exc:
-        return _error(exc)
-
-
-@router.post("/api/updates/intentional-deletions")
-async def update_intentional_add(request: Request):
-    try:
-        _check_local_browser_request(request)
-        body = await request.json()
-        path = body.get("path") if isinstance(body, dict) else None
-        if not isinstance(path, str) or not path.strip():
-            raise UpdateError("Некорректный путь файла.", "invalid_path", 422)
-        return JSONResponse(await run_in_threadpool(manager.mark_intentional_deletion, path.strip()))
-    except Exception as exc:
-        return _error(exc)
-
-
-@router.delete("/api/updates/intentional-deletions")
-async def update_intentional_remove(request: Request):
-    try:
-        _check_local_browser_request(request)
-        body = await request.json()
-        path = body.get("path") if isinstance(body, dict) else None
-        if not isinstance(path, str) or not path.strip():
-            raise UpdateError("Некорректный путь файла.", "invalid_path", 422)
-        return JSONResponse(await run_in_threadpool(manager.unmark_intentional_deletion, path.strip()))
-    except Exception as exc:
-        return _error(exc)
-
-
 @router.get("/api/updates/state")
 def update_state(request: Request):
     try:
