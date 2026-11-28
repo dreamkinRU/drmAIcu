@@ -1,9 +1,63 @@
 # drmAIcu — История изменений
 
-## v3.19.17 Model (Текущая) — 28.11.2026 — hotfix(ui): навигация header больше не уходит за край экрана
+## v3.19.18 Model (Текущая) — 28.11.2026 — Phase C (lane4), PR #111–#115: SCREEN + ROUTER/FAILOVER + VIBE
 
-- `Header.tsx`: nav вместо `overflow-x-auto` теперь `flex-wrap` — все 15 кнопок табов видны сразу (после Phase B добавились Голос/MCP/Навыки), «Провайдеры» и «Файлы» снова на виду.
+**Lane4 SCREEN-CAP (PR #111, issue #106): R-046/R-047 → DONE**
 
+**Lane4 SCREEN-CAP (R-046/R-047) → DONE** — захват экрана + локальная vision + OCR, local-first, облако — нет:
+- **R-046 SCREEN-01 (capture + local VLM)**: `core/screen/capture.py` — `capture(monitor=0) -> {png, width, height, at}`, цепочка mss→PIL.ImageGrab→pyautogui (lazy), stdlib-PNG энкодер (zlib), кэш `data/screen/shots/` (retention MAX_SHOTS=20); `core/screen/vision.py` — `describe(image_png, prompt, model=None) -> {text, elements[bbox 0..1], model, vram_mb}`, VLM tiers small/large (qwen2-vl-2b/7b-instruct, альтернатива llava-next) через локальный Ollama, VRAM-aware `pick_tier` + eviction/unload (`keep_alive=0`) при VRAM ≥ 85%, gauge `screen.vram.utilization` (приёмка: vram_budget_utilization < 85% sustained), модель грузится лениво при первом вызове.
+- **R-047 SCREEN-02 (OCR)**: `core/screen/ocr.py` — `ocr(image_png) -> {text, engine, boxes}`, цепочка Tesseract CLI (`-l rus+eng`, TSV→боксы) → PaddleOCR (lazy), `cer()` для приёмки RU/EN, counters `screen.ocr.runs`.
+- **REST**: `api/routes_screen.py` (+1 строка `ALL_ROUTERS` в `api/__init__.py`) — read-only `/api/screen/{status,models,metrics,journal,shots,shot}` (shot — image/png), mutating POST `/api/screen/{capture,describe,ocr}` под origin-guard SEC-01; метрики RAM/VRAM + screen.* в OBS-01, correlation IDs.
+- **UI**: `src/components/tabs/ScreenTab.tsx` + `TabId 'screen'` в `src/types/index.ts` + таб в `src/App.tsx` + кнопка «Экран» в `Header.tsx` + typed-контракты.
+- **Данные/доки**: `data/screen/{README.md,models.json}` (каталог; shots/models/journal/config — в `.gitignore`), `docs/SCREEN.md`, `docs/ROADMAP_CONSOLIDATED.md` §5.1 R-046/R-047 → DONE + запись в §13.
+- **Тесты**: `tests/test_screen_{capture,vision,ocr,api}.py` (34) — моки/fixtures (shot_factory, http_post/get, runner/paddle_factory), e2e REST в slim-окружении без nicegui, без скачивания моделей; полный suite: 658 passed, 3 skipped; `npm run typecheck` + `npm run build` зелёные. Версия НЕ повышена (запрещённая зона lane4).
+
+
+**Lane4 SCREEN-AUTO (PR #114, issue #107): R-048/R-049 → DONE**
+
+**Lane4 SCREEN-AUTO (R-048/R-049) → DONE** — OS-автоматизация UIA-first + vision-fallback + CRITICAL visual gate.
+- **R-048 SCREEN-03 (OS automation layer)**: `core/screen/automation.py` — UIA-first (comtypes UIAutomationClient, Windows) → vision-fallback (`core.screen.capture`+`core.screen.vision`, контракт SCREEN-CAP issue #106) → raw coordinates (pyautogui/pyperclip, lazy, FAILSAFE); каждое действие — capability `screen.*` через Capability Gateway R-018 (WRITE→confirmation_required, `screen.delete` CRITICAL→single-use token TTL 15 мин); batch-цепочка = WRITE (только после подтверждения, fail-fast, abort-flag), автономный режим отклоняется (`autonomous_disabled`); bounds-check координат, throttle, журнал `data/screen/automation.jsonl` (redaction SEC-02, без содержимого ввода), метрики `screen.action.*` в core/obs.
+- **R-049 SCREEN-04 (visual validation gate)**: `core/screen/gate.py` — VLM pre-check перед CRITICAL (capture→vision, fail-closed при недоступном vision), сопоставление цели по name/role/bbox, wrong-element → blocked; gauge `screen.computer_use_success_rate` + counters `screen.gate.check:*` (цель Phase C ≥ 60%).
+- **Состав**: `core/screen/{automation,gate}.py` (новые; `capture/vision/ocr/__init__` — владелец lane4 SCREEN-CAP issue #106, не тронуты), `api/routes_screen_auto.py` (+1 строка в `api/__init__.py` ALL_ROUTERS), `src/components/tabs/AutoTab.tsx` + TabId `auto` в `src/types/index.ts` + `App.tsx` + кнопка в `Header.tsx`, `data/screen/` runtime в `.gitignore`, `docs/SCREEN_AUTOMATION.md`, `tests/test_screen_auto_{gate,automation,api}.py` (56, моки UIA/vision/input, настоящий CapabilityGateway для confirmation-flow).
+- ROADMAP_CONSOLIDATED §5.1: R-048/R-049 → DONE + журнал §13 LANE4-SCREEN-AUTO. Безопасность: любое действие вне окна drmAIcu — только после явного confirmation (CRITICAL — token); логи с redaction; координаты из vision валидируются в пределах экрана.
+- **Проверка**: `python -m pytest tests -q` (682 passed, 1 skipped), `npm run typecheck`, `npm run build`; CI зелёный (pytest ubuntu+windows + typecheck/build).
+
+
+**Lane4 ROUTER (PR #112, issue #108): R-050/R-051 → DONE**
+
+- R-050 (LLM-ROUTER-01) DONE — capability matrix `core/router/matrix.py`: `lookup(task)` ≤ 5 мс (in-memory), local-first (ADR-12), фильтры capability/context/VRAM/cloud-quota, `record_result` auto-update success-rate; matrix cache `data/router/matrix.json` (envelope STORAGE_CONTRACT §8.1, atomic replace, fail closed).
+- R-051 (LLM-ROUTER-02) DONE — cloud quota tracker `core/router/quota.py`: per-provider free-tier лимиты (Groq 30k tok/h + 14.4k req/day, OpenRouter/Gemini/HF free, Together), hard-stop по daily cost cap без silent paid-fallback, auto-refresh из rate-limit headers (ADR-16); state `data/router/quota.json` (envelope); секреты — только OS credential store (SEC-02), в файлах/логах их нет.
+- REST `api/routes_router.py` (`/api/router/status|matrix|lookup|result|sync|quota|quota/{provider}|quota/consume|quota/headers|quota/reset`) + одна строка в `api/__init__.py` ALL_ROUTERS; mutating POST под глобальным local_origin_guard (SEC-01).
+- UI: `src/components/tabs/RouterTab.tsx` + TabId `router` + кнопка «Роутер» в Header; типы в `src/types/index.ts`.
+- Метрики core/obs: router.lookup, router.lookup_ms.last, router.result, router.local_model_utilization_rate, router.quota.consume, router.quota.hard_stop, router.quota.burn_tokens_per_hour.<provider>.
+- Тесты `tests/test_router_matrix.py` + `test_router_quota.py` + `test_router_api.py` (44): fake-server (норма/пустой/битый JSON/таймаут/SSRF), без реальных облачных вызовов; guard-тесты origin_required.
+- Документация: `docs/ROUTER.md`, `data/router/README.md`, ROADMAP_CONSOLIDATED §5.2 R-050/R-051 → DONE + §13 LANE4-ROUTER.
+- R-052/R-053 (failover chain, триггер 429-only) — отдельная lane4 FAILOVER (core/router/failover.py, triggers.py), вне этого PR.
+
+
+**Lane4 FAILOVER (PR #115, issue #109): R-052/R-053 → DONE**
+
+**Lane4 FAILOVER (R-052/R-053) → DONE** — failover-цепочка local → cloud free → cloud paid, триггер переключения ТОЛЬКО cloud quota 429 (ADR-12 §12.1, вариант A; никаких эвристик, никакого YAML-fallback-списка):
+- **R-052 LLM-ROUTER-03 (failover chain)**: `core/router/failover.py` — цепочка local → cloud free → cloud paid (paid ТОЛЬКО при явном opt-in consent, по умолчанию ВЫКЛ, нет silent fallback), circuit breaker per hop (cooldown 60 с, max_hops 3), видимый журнал переключений `data/router/journal.jsonl` (redaction SEC-02) + события/counters `router.*` в core/obs с correlation IDs (OBS-01); поверх контрактов lane4 ROUTER #108 (`matrix.lookup/record_result`, `quota.remaining/consume` — ленивый опциональный import, matrix.py/quota.py не тронуты).
+- **R-053 LLM-ROUTER-04 (429-only)**: `core/router/triggers.py` — `classify_error()` → `quota_429` только при HTTP 429; timeout/abort/5xx/context_overflow/текст без статуса — переключения НЕТ; rate-limit headers (retry-after, x-ratelimit-*) в журнале; приёмка `router explain` = `GET /api/failover/explain` (куда и почему уйдёт запрос).
+- REST `api/routes_failover.py` (+1 строка `ALL_ROUTERS` в api/__init__.py; main.py не меняется): read-only GET /api/failover/{status,explain,metrics,journal}; mutating POST /api/failover/{simulate,run,paid-consent,reset-breakers} под origin-guard SEC-01 (403 без Origin; видны в /api/security/audit).
+- UI: вкладка «Роутер» (`src/components/tabs/FailoverTab.tsx`, TabId `failover` в types/index.ts, таб в App.tsx, кнопка в Header.tsx) — цепочка hops с tier/breaker/reason, политика 429-only, consent на paid, симуляция (429→switch, timeout/500→no switch, все 429→exhausted), метрики router.*, журнал.
+- Файлы: `core/router/{__init__,triggers,failover}.py`, `api/routes_failover.py`, `src/components/tabs/FailoverTab.tsx`, seed `data/router/{README.md,providers.json}` (runtime config/consent/journal/keys — в .gitignore), `docs/FAILOVER.md`, `tests/test_failover_{triggers,chain,api,ui}.py` (fake-провайдеры: 429/timeout/abort/5xx; e2e REST slim без nicegui).
+- Безопасность: все исходящие URL — через `guards.validate_url` (SSRF SEC-01); ключи — только env `DRMAICU_<PROVIDER>_API_KEY` / OS credential store, не в git/journal/obs (SEC-02).
+- ROADMAP_CONSOLIDATED §5.2: R-052/R-053 → DONE + §12.1 примечание о реализации + §13 append LANE4-FAILOVER. Версия не наращивается (владелец релиза: v3.19.18 после 5 lanes Phase C).
+- Проверено локально: `python -m pytest tests -q`, `npm run typecheck`, `npm run build`; CI — green.
+
+
+**Lane4 VIBE (PR #113, issue #110): R-054/R-055/R-056 → DONE**
+
+- **R-054 VIBE-01 DONE**: vibe-coding loop `core/vibe/loop.py` — «задача → skill match (ленивая подгрузка) → route (core/router/matrix.py lazy) → генерация патча → preview → self-check (tsc/pytest на overlay через patch_engine) → apply ТОЛЬКО после подтверждения через PATCHMASTER» → checkpoint/resume (kill -9 → resume, state envelope STORAGE_CONTRACT §8.1); метрика vibe_first_iteration_success (цель ≥ 40%).
+- **R-055 VIBE-02 DONE**: `core/vibe/orchestrator.py` — multi-model orchestration для длинных задач: план → генерация несколькими моделями → self-check → judge (#N, R-020) → merge; маршрутизация моделей внутри одной задачи.
+- **R-056 VIBE-03 DONE**: `core/vibe/healing.py` — self-healing: auto-retry при падении тестов с другой моделью/промптом (сигналы self_check_failed / tool_call_invalid_x2 / user_thumbs_down), escalation после N подряд без участия пользователя.
+- REST `api/routes_vibe.py` (+1 роутер в ALL_ROUTERS): GET /api/vibe{,/status,/runs,/runs/{id},/journal,/metrics}; POST /api/vibe/run, /runs/{id}/{resume,cancel,apply,confirm,feedback} — mutating под origin-guard SEC-01; CRITICAL apply — single-use confirmation token (TTL 15 мин, params-hash, replay → confirmation_invalid).
+- UI: таб «Vibe» (`src/components/tabs/VibeTab.tsx`, TabId 'vibe', кнопка в Header.tsx, рендер в App.tsx); `data/vibe/` (в git только README, runtime в .gitignore); `docs/VIBE.md`; тесты `tests/test_vibe_*.py` (42, все внешние вызовы — моки).
+- Проверено локально: pytest (vibe: 42 passed), `npm run typecheck`, `npm run build`. Версия НЕ bumpнута (владелец релиза). ROADMAP_CONSOLIDATED §5.3 R-054..R-056 → DONE + §13 LANE4-VIBE.
+
+## v.3.19.17 Model — 28.11.2026 — hotfix(ui): навигация header больше не уходит за край экрана
 ## v.3.19.16 Model — 28.11.2026 — Phase B (lane3), PR #103–#105: VOICE + SKILL + MCP
 
 
@@ -713,53 +767,3 @@
 
 
 
-## Unreleased — Lane4 SCREEN-CAP (Phase C), issue #106 — R-046/R-047 (ветка vibe/lane4-screen-cap-phase-c-df2011, draft PR)
-
-**Lane4 SCREEN-CAP (R-046/R-047) → DONE** — захват экрана + локальная vision + OCR, local-first, облако — нет:
-- **R-046 SCREEN-01 (capture + local VLM)**: `core/screen/capture.py` — `capture(monitor=0) -> {png, width, height, at}`, цепочка mss→PIL.ImageGrab→pyautogui (lazy), stdlib-PNG энкодер (zlib), кэш `data/screen/shots/` (retention MAX_SHOTS=20); `core/screen/vision.py` — `describe(image_png, prompt, model=None) -> {text, elements[bbox 0..1], model, vram_mb}`, VLM tiers small/large (qwen2-vl-2b/7b-instruct, альтернатива llava-next) через локальный Ollama, VRAM-aware `pick_tier` + eviction/unload (`keep_alive=0`) при VRAM ≥ 85%, gauge `screen.vram.utilization` (приёмка: vram_budget_utilization < 85% sustained), модель грузится лениво при первом вызове.
-- **R-047 SCREEN-02 (OCR)**: `core/screen/ocr.py` — `ocr(image_png) -> {text, engine, boxes}`, цепочка Tesseract CLI (`-l rus+eng`, TSV→боксы) → PaddleOCR (lazy), `cer()` для приёмки RU/EN, counters `screen.ocr.runs`.
-- **REST**: `api/routes_screen.py` (+1 строка `ALL_ROUTERS` в `api/__init__.py`) — read-only `/api/screen/{status,models,metrics,journal,shots,shot}` (shot — image/png), mutating POST `/api/screen/{capture,describe,ocr}` под origin-guard SEC-01; метрики RAM/VRAM + screen.* в OBS-01, correlation IDs.
-- **UI**: `src/components/tabs/ScreenTab.tsx` + `TabId 'screen'` в `src/types/index.ts` + таб в `src/App.tsx` + кнопка «Экран» в `Header.tsx` + typed-контракты.
-- **Данные/доки**: `data/screen/{README.md,models.json}` (каталог; shots/models/journal/config — в `.gitignore`), `docs/SCREEN.md`, `docs/ROADMAP_CONSOLIDATED.md` §5.1 R-046/R-047 → DONE + запись в §13.
-- **Тесты**: `tests/test_screen_{capture,vision,ocr,api}.py` (34) — моки/fixtures (shot_factory, http_post/get, runner/paddle_factory), e2e REST в slim-окружении без nicegui, без скачивания моделей; полный suite: 658 passed, 3 skipped; `npm run typecheck` + `npm run build` зелёные. Версия НЕ повышена (запрещённая зона lane4).
-
-## v3.19.17+ lane4 SCREEN-AUTO (Phase C, issue #107, draft PR, ветка vibe/lane4-screen-auto-phase-c-df2011)
-
-**Lane4 SCREEN-AUTO (R-048/R-049) → DONE** — OS-автоматизация UIA-first + vision-fallback + CRITICAL visual gate.
-- **R-048 SCREEN-03 (OS automation layer)**: `core/screen/automation.py` — UIA-first (comtypes UIAutomationClient, Windows) → vision-fallback (`core.screen.capture`+`core.screen.vision`, контракт SCREEN-CAP issue #106) → raw coordinates (pyautogui/pyperclip, lazy, FAILSAFE); каждое действие — capability `screen.*` через Capability Gateway R-018 (WRITE→confirmation_required, `screen.delete` CRITICAL→single-use token TTL 15 мин); batch-цепочка = WRITE (только после подтверждения, fail-fast, abort-flag), автономный режим отклоняется (`autonomous_disabled`); bounds-check координат, throttle, журнал `data/screen/automation.jsonl` (redaction SEC-02, без содержимого ввода), метрики `screen.action.*` в core/obs.
-- **R-049 SCREEN-04 (visual validation gate)**: `core/screen/gate.py` — VLM pre-check перед CRITICAL (capture→vision, fail-closed при недоступном vision), сопоставление цели по name/role/bbox, wrong-element → blocked; gauge `screen.computer_use_success_rate` + counters `screen.gate.check:*` (цель Phase C ≥ 60%).
-- **Состав**: `core/screen/{automation,gate}.py` (новые; `capture/vision/ocr/__init__` — владелец lane4 SCREEN-CAP issue #106, не тронуты), `api/routes_screen_auto.py` (+1 строка в `api/__init__.py` ALL_ROUTERS), `src/components/tabs/AutoTab.tsx` + TabId `auto` в `src/types/index.ts` + `App.tsx` + кнопка в `Header.tsx`, `data/screen/` runtime в `.gitignore`, `docs/SCREEN_AUTOMATION.md`, `tests/test_screen_auto_{gate,automation,api}.py` (56, моки UIA/vision/input, настоящий CapabilityGateway для confirmation-flow).
-- ROADMAP_CONSOLIDATED §5.1: R-048/R-049 → DONE + журнал §13 LANE4-SCREEN-AUTO. Безопасность: любое действие вне окна drmAIcu — только после явного confirmation (CRITICAL — token); логи с redaction; координаты из vision валидируются в пределах экрана.
-- **Проверка**: `python -m pytest tests -q` (682 passed, 1 skipped), `npm run typecheck`, `npm run build`; CI зелёный (pytest ubuntu+windows + typecheck/build).
-
-## Lane4 ROUTER Phase C (issue #108) — 28.11.2026 — draft PR (ветка vibe/lane4-router-phase-c-df2011)
-
-- R-050 (LLM-ROUTER-01) DONE — capability matrix `core/router/matrix.py`: `lookup(task)` ≤ 5 мс (in-memory), local-first (ADR-12), фильтры capability/context/VRAM/cloud-quota, `record_result` auto-update success-rate; matrix cache `data/router/matrix.json` (envelope STORAGE_CONTRACT §8.1, atomic replace, fail closed).
-- R-051 (LLM-ROUTER-02) DONE — cloud quota tracker `core/router/quota.py`: per-provider free-tier лимиты (Groq 30k tok/h + 14.4k req/day, OpenRouter/Gemini/HF free, Together), hard-stop по daily cost cap без silent paid-fallback, auto-refresh из rate-limit headers (ADR-16); state `data/router/quota.json` (envelope); секреты — только OS credential store (SEC-02), в файлах/логах их нет.
-- REST `api/routes_router.py` (`/api/router/status|matrix|lookup|result|sync|quota|quota/{provider}|quota/consume|quota/headers|quota/reset`) + одна строка в `api/__init__.py` ALL_ROUTERS; mutating POST под глобальным local_origin_guard (SEC-01).
-- UI: `src/components/tabs/RouterTab.tsx` + TabId `router` + кнопка «Роутер» в Header; типы в `src/types/index.ts`.
-- Метрики core/obs: router.lookup, router.lookup_ms.last, router.result, router.local_model_utilization_rate, router.quota.consume, router.quota.hard_stop, router.quota.burn_tokens_per_hour.<provider>.
-- Тесты `tests/test_router_matrix.py` + `test_router_quota.py` + `test_router_api.py` (44): fake-server (норма/пустой/битый JSON/таймаут/SSRF), без реальных облачных вызовов; guard-тесты origin_required.
-- Документация: `docs/ROUTER.md`, `data/router/README.md`, ROADMAP_CONSOLIDATED §5.2 R-050/R-051 → DONE + §13 LANE4-ROUTER.
-- R-052/R-053 (failover chain, триггер 429-only) — отдельная lane4 FAILOVER (core/router/failover.py, triggers.py), вне этого PR.
-
-## v3.19.17 Model — 28.11.2026 — lane4 FAILOVER (Phase C, issue #109, draft PR, ветка vibe/lane4-failover-phase-c-df2011)
-
-**Lane4 FAILOVER (R-052/R-053) → DONE** — failover-цепочка local → cloud free → cloud paid, триггер переключения ТОЛЬКО cloud quota 429 (ADR-12 §12.1, вариант A; никаких эвристик, никакого YAML-fallback-списка):
-- **R-052 LLM-ROUTER-03 (failover chain)**: `core/router/failover.py` — цепочка local → cloud free → cloud paid (paid ТОЛЬКО при явном opt-in consent, по умолчанию ВЫКЛ, нет silent fallback), circuit breaker per hop (cooldown 60 с, max_hops 3), видимый журнал переключений `data/router/journal.jsonl` (redaction SEC-02) + события/counters `router.*` в core/obs с correlation IDs (OBS-01); поверх контрактов lane4 ROUTER #108 (`matrix.lookup/record_result`, `quota.remaining/consume` — ленивый опциональный import, matrix.py/quota.py не тронуты).
-- **R-053 LLM-ROUTER-04 (429-only)**: `core/router/triggers.py` — `classify_error()` → `quota_429` только при HTTP 429; timeout/abort/5xx/context_overflow/текст без статуса — переключения НЕТ; rate-limit headers (retry-after, x-ratelimit-*) в журнале; приёмка `router explain` = `GET /api/failover/explain` (куда и почему уйдёт запрос).
-- REST `api/routes_failover.py` (+1 строка `ALL_ROUTERS` в api/__init__.py; main.py не меняется): read-only GET /api/failover/{status,explain,metrics,journal}; mutating POST /api/failover/{simulate,run,paid-consent,reset-breakers} под origin-guard SEC-01 (403 без Origin; видны в /api/security/audit).
-- UI: вкладка «Роутер» (`src/components/tabs/FailoverTab.tsx`, TabId `failover` в types/index.ts, таб в App.tsx, кнопка в Header.tsx) — цепочка hops с tier/breaker/reason, политика 429-only, consent на paid, симуляция (429→switch, timeout/500→no switch, все 429→exhausted), метрики router.*, журнал.
-- Файлы: `core/router/{__init__,triggers,failover}.py`, `api/routes_failover.py`, `src/components/tabs/FailoverTab.tsx`, seed `data/router/{README.md,providers.json}` (runtime config/consent/journal/keys — в .gitignore), `docs/FAILOVER.md`, `tests/test_failover_{triggers,chain,api,ui}.py` (fake-провайдеры: 429/timeout/abort/5xx; e2e REST slim без nicegui).
-- Безопасность: все исходящие URL — через `guards.validate_url` (SSRF SEC-01); ключи — только env `DRMAICU_<PROVIDER>_API_KEY` / OS credential store, не в git/journal/obs (SEC-02).
-- ROADMAP_CONSOLIDATED §5.2: R-052/R-053 → DONE + §12.1 примечание о реализации + §13 append LANE4-FAILOVER. Версия не наращивается (владелец релиза: v3.19.18 после 5 lanes Phase C).
-- Проверено локально: `python -m pytest tests -q`, `npm run typecheck`, `npm run build`; CI — green.
-
-## Lane4 VIBE (Phase C, issue #110, draft PR, ветка vibe/lane4-vibe-phase-c-df2011) — R-054..R-056 DONE
-
-- **R-054 VIBE-01 DONE**: vibe-coding loop `core/vibe/loop.py` — «задача → skill match (ленивая подгрузка) → route (core/router/matrix.py lazy) → генерация патча → preview → self-check (tsc/pytest на overlay через patch_engine) → apply ТОЛЬКО после подтверждения через PATCHMASTER» → checkpoint/resume (kill -9 → resume, state envelope STORAGE_CONTRACT §8.1); метрика vibe_first_iteration_success (цель ≥ 40%).
-- **R-055 VIBE-02 DONE**: `core/vibe/orchestrator.py` — multi-model orchestration для длинных задач: план → генерация несколькими моделями → self-check → judge (#N, R-020) → merge; маршрутизация моделей внутри одной задачи.
-- **R-056 VIBE-03 DONE**: `core/vibe/healing.py` — self-healing: auto-retry при падении тестов с другой моделью/промптом (сигналы self_check_failed / tool_call_invalid_x2 / user_thumbs_down), escalation после N подряд без участия пользователя.
-- REST `api/routes_vibe.py` (+1 роутер в ALL_ROUTERS): GET /api/vibe{,/status,/runs,/runs/{id},/journal,/metrics}; POST /api/vibe/run, /runs/{id}/{resume,cancel,apply,confirm,feedback} — mutating под origin-guard SEC-01; CRITICAL apply — single-use confirmation token (TTL 15 мин, params-hash, replay → confirmation_invalid).
-- UI: таб «Vibe» (`src/components/tabs/VibeTab.tsx`, TabId 'vibe', кнопка в Header.tsx, рендер в App.tsx); `data/vibe/` (в git только README, runtime в .gitignore); `docs/VIBE.md`; тесты `tests/test_vibe_*.py` (42, все внешние вызовы — моки).
-- Проверено локально: pytest (vibe: 42 passed), `npm run typecheck`, `npm run build`. Версия НЕ bumpнута (владелец релиза). ROADMAP_CONSOLIDATED §5.3 R-054..R-056 → DONE + §13 LANE4-VIBE.

@@ -40,6 +40,9 @@ def _isolate(tmp_path, monkeypatch):
 
 
 def make_router(now=None):
+    # Детерминированный chain: без matrix-lookup (он зависит от локального окружения/каталога)
+    _fo._matrix_lookup = lambda task=None: None
+    _fo._matrix_record_result = lambda *a, **k: None
     return _fo.FailoverRouter(config={'cooldown_sec': 60, 'max_hops': 3}, catalog=TEST_CATALOG, now=now)
 
 
