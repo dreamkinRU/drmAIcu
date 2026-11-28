@@ -11,6 +11,15 @@ import type {
   VibeStatusResponse,
 } from '../../types';
 
+type VibeCheckpoint = {
+  run_id: string;
+  step?: string;
+  saved_at?: string;
+  error?: string;
+  state?: { run?: { status?: string; step?: string } };
+};
+type VibeRunDetail = VibeRunDetailResponse & { checkpoint?: VibeCheckpoint | null };
+
 async function getJson<T>(url: string): Promise<T | null> {
   try {
     const res = await fetch(url, { cache: 'no-store' });
@@ -62,7 +71,7 @@ export default function VibeTab() {
   const [runs, setRuns] = useState<VibeRun[]>([]);
   const [journal, setJournal] = useState<VibeJournalEntry[]>([]);
   const [metrics, setMetrics] = useState<VibeMetricsResponse | null>(null);
-  const [selected, setSelected] = useState<VibeRunDetailResponse | null>(null);
+  const [selected, setSelected] = useState<VibeRunDetail | null>(null);
   const [text, setText] = useState('');
   const [mode, setMode] = useState<VibeMode>('single');
   const [apply, setApply] = useState(false);
@@ -91,7 +100,7 @@ export default function VibeTab() {
 
   const selectRun = useCallback(async (runId: string) => {
     const d = await getJson<VibeRunDetailResponse>(`/api/vibe/runs/${encodeURIComponent(runId)}`);
-    if (d && d.success) setSelected(d);
+    if (d && d.success) setSelected(d as VibeRunDetail);
   }, []);
 
   const say = (ok: boolean, text: string) => setNotice({ kind: ok ? 'ok' : 'err', text });
@@ -173,7 +182,7 @@ export default function VibeTab() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 flex-wrap">
-        <h2 className="text-lg font-bold">Vibe — vibe-coding цикл (VIBE-01/02/03, R-054..R-056)</h2>
+        <h2 className="text-lg font-bold">Vibe — vibe-coding цикл (VIBE-01/02/03, R-054..R-056) · checkpoint/resume R-058</h2>
         {status && (
           <>
             <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">
@@ -305,6 +314,22 @@ export default function VibeTab() {
                 <div className="flex items-center gap-2 flex-wrap">
                   {statusChip(selected.run.status)}
                   <span className="text-gray-400">step: {selected.run.step}</span>
+                  {selected.checkpoint && !selected.checkpoint.error && (
+                    <span
+                      className="text-[11px] px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300"
+                      title="per-run checkpoint (data/vibe/checkpoints/<run_id>.json, atomic write, fail closed) — kill -9 → resume читает его с диска"
+                    >
+                      ckpt: {selected.checkpoint.step} · {selected.checkpoint.saved_at}
+                    </span>
+                  )}
+                  {selected.checkpoint && selected.checkpoint.error && (
+                    <span
+                      className="text-[11px] px-1.5 py-0.5 rounded bg-red-500/10 border border-red-500/40 text-red-300"
+                      title="checkpoint fail closed (unknown schema_version / corrupt) — резюме отклонено"
+                    >
+                      ckpt: {selected.checkpoint.error}
+                    </span>
+                  )}
                   {selected.run.route && (
                     <span className="text-gray-400 font-mono">{selected.run.route.provider}/{selected.run.route.model} — {selected.run.route.reason}</span>
                   )}

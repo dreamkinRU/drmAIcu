@@ -767,3 +767,11 @@
 
 
 
+## v3.19.19-dev (в работе, lane7 LOOPS Phase D, issue #118, draft PR) — 28.11.2026
+
+**Lane7 LOOPS (R-058 AGENT-02) → DONE (draft)** — checkpoint/resume для long-running agent loops: kill -9 → resume продолжает с последней контрольной точки, а не с начала:
+- **R-058 DONE**: `core/vibe/checkpoint.py` — `save_checkpoint(run_id, step, state)` / `load_checkpoint(run_id) -> dict | None` / `list_checkpoints()`; per-run checkpoint-файлы `data/vibe/checkpoints/<run_id>.json` (в `.gitignore`): STORAGE_CONTRACT §8.1 envelope `{owner, schema_version, data}`, atomic write (tmp O_EXCL|O_NOFOLLOW → fsync → os.replace → fsync dir), fail closed на unknown schema_version (no downgrade), path traversal в run_id → отказ.
+- `core/vibe/loop.py` — checkpoint после каждого шага (state.json + per-run checkpoint); `resume()` читает последний checkpoint с диска и восстанавливает run даже при потере state.json; `POST /api/vibe/runs/{id}/resume` принимает опциональный `confirmation_token` (CRITICAL apply по-прежнему требует свежий single-use token — семантика Capability Gateway сохранена).
+- REST `api/routes_vibe.py`: read-only `GET /api/vibe/checkpoints`, run detail + `checkpoint`; UI `src/components/tabs/VibeTab.tsx` — статус run, кнопка Resume, ckpt-чип в деталях run.
+- Тесты `tests/test_vibe_checkpoint.py` (16): kill -9 → resume (эмуляция падения: checkpoint на диске → новый «процесс» → resume, в т.ч. с потерянным state.json), checkpoint после каждого шага, atomic write (fsync, tmp не остаётся), envelope fail closed, CRITICAL resume со свежим token, e2e REST. Full suite: 868 passed, 3 skipped.
+- Docs: ROADMAP_CONSOLIDATED §6 R-058 → DONE + §13 LANE7-LOOPS; `docs/VIBE.md` §5/§6/§9; `data/vibe/README.md`. Версия НЕ повышена (запрещённая зона lane7; релиз v3.19.19 — после merge lane6 council + lane8).
