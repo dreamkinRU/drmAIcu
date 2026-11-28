@@ -105,8 +105,8 @@
 | R-009 | PATCH-01 | Проверка итогового состояния: multi-file snapshot вместо check_ts_full по отдельным файлам | P1 | AUDIT | |
 | R-010 | PATCH-02 | Stale preview, транзакции, UX: expected_sha из UI, TX_LOCK, восстановление journal/backup | P1 | AUDIT | |
 | R-011 | PATCH-03 | JSON-патчи (patch 173 и др.): diff rev/validate, подпись/хеш в манифесте | P2 | DONE | PR #68 (docs/patches/173.json) |
-| R-012 | STORE-01 | Долговечность данных: инвентаризация всех хранилищ, STORAGE_CONTRACT, fsync, retention, backup | P1 | AUDIT | |
-| R-013 | FILE-01 | Безопасность управления файлами: классификация мусора, symlink/reparse, restore при конфликте | P1 | AUDIT | |
+| R-012 | STORE-01 | Долговечность данных: инвентаризация всех хранилищ, STORAGE_CONTRACT, fsync, retention, backup | P1 | DONE | Lane C: STORAGE_CONTRACT §8.1 инвентаризация (owner+schema, atomic replace, fail closed на unknown schema), ветка vibe/lane-c-store-file-df2011 |
+| R-013 | FILE-01 | Безопасность управления файлами: классификация мусора, symlink/reparse, restore при конфликте | P1 | DONE | Lane C: категория link (keep), symlink/reparse отклоняются в delete/archive/restore, restore_conflict с backup, ветка vibe/lane-c-store-file-df2011 |
 
 ### 3.3 Безопасность и плагины
 
@@ -618,6 +618,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | UPD-06 saga | 28.11.2026 | PR #76 (реестр намеренных удалений + skip-worktree) → #77 (staged-deletions `D ` + restore-fallback) → #78 (убран постоянный skip-worktree, stash с `:(exclude)`) → **PR #79: полный откат UPD-06** (v3.19.12, draft) + сохранены restore-fallback и manual-запись в истории обновлений (фикс «Последнее успешное обновление»). Решение владельца: git/Sync пушит удаления как раньше, никакого журнала намеренных удалений |
 | VISION-3.0-INIT | 28.11.2026 | Принят umbrella Vision 4.x (ROADMAP_z.md ред. 3.0): фазы B–E, ADR-09..16, 10 KPI |
 | CONSOLIDATION-001 | 28.11.2026 | Этот документ: консолидация 6 источников roadmap + backlog Phase A в единый план R-001..R-161; ADR-01..16 сохранены; `docs/ROADMAP.md` не изменён; `docs/roadmap/` удаляется отдельным шагом после merge этого PR |
+| LANE-C-STORE-FILE | 28.11.2026 | R-012/R-013 AUDIT→DONE: STORAGE_CONTRACT §8.1 (полная инвентаризация хранилищ, envelope owner+schema_version, atomic replace, fail closed на unknown schema), FILE-01 symlink/reparse (категория link, отказ в delete/archive/restore) + restore_conflict с backup; guards.py (atomic_write_json/load_json_storage/storage_write_guard/is_link_or_reparse), api/routes_project.py, ProjectTab.tsx, tests/test_persist_degrade.py + tests/test_architecture_hardening.py; ветка vibe/lane-c-store-file-df2011 |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 

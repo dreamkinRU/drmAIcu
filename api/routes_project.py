@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """api.routes_project — аналитика проекта, очистка, архив, история и восстановление."""
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -11,10 +10,21 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from patch_engine import backup, safe_path, read_text
-from guards import is_critical_rel
+from guards import (
+    is_critical_rel, is_link_or_reparse, atomic_write_json, load_json_storage,
+    storage_envelope, storage_write_guard, STORAGE_SCHEMA_VERSION,
+)
 from .shared import BASE, PROJ_ARCHIVE, IMPORTANT, SKIP, log, human
 
 router = APIRouter()
+
+STORAGE_OWNER = 'project'
+
+
+def _link_error(p):
+    if is_link_or_reparse(p):
+        return 'symlink/reparse point запрещён (FILE-01): ' + str(p)
+    return None
 
 
 @router.post('/api/project/smart-cleanup')
@@ -28,12 +38,16 @@ def s_smart_cleanup():
 
 
 def important_set():
-    if os.path.exists(IMPORTANT):
-        try:
-            with open(IMPORTANT, 'r', encoding='utf-8') as f:
-                return set(json.load(f).get('important', []))
-        except Exception:
-            pass
+    res = load_json_storage(IMPORTANT, STORAGE_SCHEMA_VERSION)
+    if res['state'] == 'OK' and isinstance(res['data'], dict):
+        items = res['data'].get('important', [])
+        if isinstance(items, list):
+            return set(str(x) for x in items)
+        return set()
+    if res['state'] == 'UNKNOWN_SCHEMA':
+        log('STORAGE_CONTRACT fail-closed: unknown schema_version в .project-important.json — файл не тронут, не понижаем версию', 'ERROR')
+    elif res['state'] == 'CORRUPT':
+        log('STORAGE_CONTRACT: .project-important.json повреждён: ' + res['error'], 'ERROR')
     return set()
 
 
@@ -50,13 +64,17 @@ def _archive_rel_entry(archive_full):
     return None
 
 
-def classify_file(name, rel, size):
+def classify_file(name, rel, size, is_link=False):
     r = rel.replace('\\', '/').lower()
     n = name.lower()
     # Критическое ядро
     if is_critical_rel(rel):
         return {'category': 'critical', 'risk': 'critical', 'icon': 'lock',
                 'reason': 'Критическое ядро системы. Удаление сломает приложение.', 'action': 'keep'}
+    # Symlink/reparse point — никогда не auto-delete (ссылка может указывать куда угодно)
+    if is_link:
+        return {'category': 'link', 'risk': 'medium', 'icon': 'link',
+                'reason': 'Символическая ссылка/reparse point. Удаление — только вручную после проверки цели.', 'action': 'keep'}
     # Одноразовые скрипты миграции/фиксов — мусор
     if re.match(r'^(apply|fix|emergency|clean|restore|patch)_.*\.py$', n):
         return {'category': 'trash', 'risk': 'low', 'icon': 'trash',
@@ -99,26 +117,24 @@ def classify_file(name, rel, size):
             'reason': 'Неизвестный тип файла.', 'action': 'keep'}
 
 
-def category(name, rel, size):
-    return classify_file(name, rel, size)['category']
+def category(name, rel, size, is_link=False):
+    return classify_file(name, rel, size, is_link=is_link)['category']
 
 
 def load_important():
-    if os.path.exists(IMPORTANT):
-        try:
-            with open(IMPORTANT, 'r', encoding='utf-8') as f:
-                return set(json.load(f).get('important', []))
-        except Exception:
-            pass
-    return set()
+    return important_set()
 
 
 def save_important(items):
+    guard_err = storage_write_guard(IMPORTANT, STORAGE_SCHEMA_VERSION)
+    if guard_err:
+        log('STORAGE_CONTRACT fail-closed: запись .project-important.json отклонена: ' + guard_err, 'ERROR')
+        return False
     try:
-        with open(IMPORTANT, 'w', encoding='utf-8') as f:
-            json.dump({'important': sorted(list(items))}, f, ensure_ascii=False, indent=2)
+        atomic_write_json(IMPORTANT, storage_envelope(STORAGE_OWNER, {'important': sorted(str(x) for x in items)}))
         return True
-    except Exception:
+    except Exception as e:
+        log('STORAGE_CONTRACT: запись .project-important.json отклонена: ' + str(e), 'ERROR')
         return False
 
 
@@ -132,13 +148,14 @@ def smart_cleanup_scan():
             rel = os.path.relpath(fp, BASE).replace('\\', '/')
             if rel in important:
                 continue
+            is_link = is_link_or_reparse(fp)
             try:
-                size = os.path.getsize(fp)
+                size = 0 if is_link else os.path.getsize(fp)
             except Exception:
                 size = 0
-            info = classify_file(fn, rel, size)
+            info = classify_file(fn, rel, size, is_link=is_link)
             if info['action'] == 'delete':
-                result.append({'target_file': rel, 'size': size, **info})
+                result.append({'target_file': rel, 'size': size, 'is_link': is_link, **info})
     return result
 
 
@@ -197,19 +214,22 @@ def scan_project():
             p = os.path.join(root, n)
             rel = os.path.relpath(p, BASE).replace('\\', '/')
             try:
-                stt = os.stat(p)
+                stt = os.lstat(p)
+                is_link = is_link_or_reparse(p)
                 h = ''
-                try:
-                    with open(p, 'rb') as f:
-                        h = hashlib.md5(f.read()).hexdigest()
-                except Exception:
-                    pass
-                cat = category(n, rel, stt.st_size)
+                if not is_link:
+                    try:
+                        with open(p, 'rb') as f:
+                            h = hashlib.md5(f.read()).hexdigest()
+                    except Exception:
+                        pass
+                cat = category(n, rel, stt.st_size, is_link=is_link)
                 files.append({'path': rel, 'filename': n, 'size': stt.st_size,
                               'size_human': human(stt.st_size),
                               'modified': datetime.fromtimestamp(stt.st_mtime).isoformat(),
                               'category': cat, 'hash': h,
                               'is_critical': cat == 'critical', 'is_important': rel in imp,
+                              'is_link': is_link,
                               'extension': os.path.splitext(n)[1].lower(),
                               'icon': ICONS.get(os.path.splitext(n)[1].lower(), 'FILE'),
                               'is_duplicate': False, 'duplicates': []})
@@ -233,6 +253,7 @@ def scan_project():
           'important_count': len([f for f in files if f['is_important']]),
           'trash_count': len([f for f in files if f['category'] == 'trash']),
           'backup_count': len([f for f in files if f['category'] == 'backup']),
+          'link_count': len([f for f in files if f.get('is_link')]),
           'cleanup_delete_count': len([f for f in files if f['cleanup']['action'] == 'delete']),
           'cleanup_review_count': len([f for f in files if f['cleanup']['action'] == 'review'])}
     for f in files:
@@ -251,41 +272,40 @@ PROJECT_HISTORY = []
 
 
 def _load_project_history():
-    try:
-        if os.path.exists(PROJECT_HISTORY_FILE):
-            with open(PROJECT_HISTORY_FILE, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-        else:
-            data = []
-    except Exception as e:
-        log('History load error: ' + str(e), 'ERROR')
-        data = []
+    res = load_json_storage(PROJECT_HISTORY_FILE, STORAGE_SCHEMA_VERSION)
+    if res['state'] == 'UNKNOWN_SCHEMA':
+        log('STORAGE_CONTRACT fail-closed: unknown schema_version в .project-history.json — история не обнуляется принудительно, файл не тронут', 'ERROR')
+        return []
+    if res['state'] == 'CORRUPT':
+        log('History load error: ' + res['error'], 'ERROR')
+        return []
+    data = res['data']
+    if isinstance(data, dict):
+        data = data.get('history', [])
     if not isinstance(data, list):
         data = []
     return [h for h in data if isinstance(h, dict) and h.get('action') and isinstance(h.get('paths'), list)]
 
 
 def _save_project_history():
+    guard_err = storage_write_guard(PROJECT_HISTORY_FILE, STORAGE_SCHEMA_VERSION)
+    if guard_err:
+        log('STORAGE_CONTRACT fail-closed: запись .project-history.json отклонена: ' + guard_err, 'ERROR')
+        return
     try:
-        tmp = PROJECT_HISTORY_FILE + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(PROJECT_HISTORY, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, PROJECT_HISTORY_FILE)
+        atomic_write_json(PROJECT_HISTORY_FILE, storage_envelope(STORAGE_OWNER, {'history': PROJECT_HISTORY}))
     except Exception as e:
         log('History save error: ' + str(e), 'ERROR')
 
 
 def _load_state_snapshot(path):
-    try:
-        if not os.path.exists(path):
-            return {'exists': False, 'important': []}
-        with open(path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        items = data.get('important', []) if isinstance(data, dict) else []
-        return {'exists': True, 'important': [str(x) for x in items]}
-    except Exception as e:
-        log('Important load error: ' + str(e), 'ERROR')
-        return {'exists': False, 'important': []}
+    res = load_json_storage(path, STORAGE_SCHEMA_VERSION)
+    if res['state'] != 'OK' or not isinstance(res['data'], dict):
+        return {'exists': os.path.exists(path), 'important': []}
+    items = res['data'].get('important', [])
+    if not isinstance(items, list):
+        items = []
+    return {'exists': True, 'important': [str(x) for x in items]}
 
 
 def _parse_state_snapshot(snap):
@@ -350,6 +370,9 @@ def s_proj_arch(payload: dict):
         return JSONResponse({'success': False, 'error': 'not found'})
     if is_critical_rel(rel):
         return JSONResponse({'success': False, 'error': 'Критичный файл'})
+    link_err = _link_error(p)
+    if link_err:
+        return JSONResponse({'success': False, 'error': link_err})
     folder = datetime.now().strftime('%Y%m%d_%H%M%S')
     archive_dir = os.path.join(PROJ_ARCHIVE, folder)
     dst = _archive_paths(archive_dir, rel)
@@ -378,6 +401,9 @@ def s_proj_del(payload: dict):
         return JSONResponse({'success': False, 'error': 'not found'})
     if is_critical_rel(rel):
         return JSONResponse({'success': False, 'error': 'Критичный файл'})
+    link_err = _link_error(p)
+    if link_err:
+        return JSONResponse({'success': False, 'error': link_err})
     b = backup(p)
     if not b:
         return JSONResponse({'success': False, 'error': 'Не удалось создать резервную копию — удаление запрещено'})
@@ -393,9 +419,9 @@ def s_proj_imp(payload: dict):
         s.discard(path)
     else:
         s.add(path)
-    with open(IMPORTANT, 'w', encoding='utf-8') as f:
-        json.dump({'important': list(s)}, f, indent=2)
-    return JSONResponse({'success': True, 'important': list(s)})
+    if not save_important(s):
+        return JSONResponse({'success': False, 'error': 'STORAGE_CONTRACT: запись отклонена (atomic replace не удался)'})
+    return JSONResponse({'success': True, 'important': sorted(s)})
 
 
 @router.post('/api/project/bulk')
@@ -419,6 +445,9 @@ def s_project_bulk(payload: dict):
         if not full_path or not os.path.exists(full_path):
             continue
         if action in ('archive', 'delete') and is_critical_rel(rel_path):
+            skipped.append(rel_path)
+            continue
+        if action in ('archive', 'delete') and _link_error(full_path):
             skipped.append(rel_path)
             continue
         if action == 'archive':
@@ -461,6 +490,9 @@ def s_project_restore(payload: dict):
     archive_full = safe_path(archive_path)
     if not archive_full or not os.path.exists(archive_full):
         return JSONResponse({'success': False, 'error': 'Файл не найден в архиве'})
+    link_err = _link_error(archive_full)
+    if link_err:
+        return JSONResponse({'success': False, 'error': 'архив: ' + link_err})
     if not archive_path.replace(chr(92), '/').startswith('project_archive/'):
         return JSONResponse({'success': False, 'error': 'Файл не из project_archive'})
     entry = _archive_rel_entry(archive_full)
@@ -475,7 +507,16 @@ def s_project_restore(payload: dict):
     if target is None:
         return JSONResponse({'success': False, 'error': 'Восстановление в критичный путь запрещено'})
     if os.path.exists(target):
-        return JSONResponse({'success': False, 'error': f'Файл {target_rel} уже существует'})
+        if os.path.isdir(target) or _link_error(target):
+            return JSONResponse({'success': False, 'error': f'Конфликт restore: {target_rel} существует и не является обычным файлом'})
+        conflict_backup = backup(target)
+        if not conflict_backup:
+            return JSONResponse({'success': False, 'error': f'Конфликт restore: не удалось создать backup существующего {target_rel} — восстановление отменено (fail closed)'})
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy2(archive_full, target)
+        log_action('restore_conflict', [target_rel], conflict_backup)
+        return JSONResponse({'success': True, 'message': f'Восстановлен {target_rel} (конфликт: прежняя версия сохранена в backup)',
+                             'conflict': {'path': target_rel, 'backup': conflict_backup[0]}})
     os.makedirs(os.path.dirname(target), exist_ok=True)
     shutil.copy2(archive_full, target)
     return JSONResponse({'success': True, 'message': f'Восстановлен {target_rel}'})

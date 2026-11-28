@@ -162,6 +162,7 @@ export default function ProjectTab(props: ProjectTabProps) {
                   {file.is_critical && <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30">🔒 КРИТИЧНЫЙ</span>}
                   {file.is_important && <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-yellow-500/20 text-yellow-400 border border-yellow-500/30">⭐ ВАЖНЫЙ</span>}
                   {file.is_duplicate && <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/20 text-purple-400 border border-purple-500/30">👯 ДУБЛИКАТ</span>}
+                  {(file as unknown as { is_link?: boolean }).is_link && <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">🔗 ССЫЛКА (не удалять автоматически)</span>}
                 </div>
                 <div className="flex gap-4 mt-1 text-xs text-gray-500 flex-wrap">
                   <span>📏 {file.size_human}</span>

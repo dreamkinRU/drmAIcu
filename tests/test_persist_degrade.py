@@ -132,3 +132,61 @@ def test_plugins_list_api_includes_data_warnings():
     tab = open(os.path.join(BASE, 'src', 'components', 'tabs', 'PluginsTab.tsx'), encoding='utf-8').read()
     assert 'registry_persist_error' in tab, 'баннер деградации должен быть во вкладке Плагины'
     assert 'Деградация данных плагинов' in tab
+
+
+# --- STORAGE_CONTRACT primitives (guards.py, R-012/R-013) ---
+
+def test_atomic_write_json_roundtrip_and_envelope(tmp_path):
+    import guards
+    target = str(tmp_path / 'state.json')
+    guards.atomic_write_json(target, guards.storage_envelope('project', {'important': ['a.txt']}))
+    with open(target, encoding='utf-8') as f:
+        raw = json.load(f)
+    assert raw['owner'] == 'project'
+    assert raw['schema_version'] == guards.STORAGE_SCHEMA_VERSION
+    assert raw['data'] == {'important': ['a.txt']}
+    assert not os.path.exists(target + '.tmp')
+    res = guards.load_json_storage(target)
+    assert res['state'] == 'OK' and res['data'] == {'important': ['a.txt']}
+
+
+def test_atomic_write_json_refuses_symlink_target_and_tmp(tmp_path):
+    import guards
+    real = tmp_path / 'real.json'
+    real.write_text('{"keep": true}', encoding='utf-8')
+    link = tmp_path / 'link.json'
+    try:
+        os.symlink(str(real), str(link))
+    except (OSError, NotImplementedError):
+        pytest.skip('symlink creation is unavailable on this platform')
+    with pytest.raises(ValueError):
+        guards.atomic_write_json(str(link), {'evil': True})
+    assert json.loads(real.read_text(encoding='utf-8')) == {'keep': True}
+    tmp_link = tmp_path / 't.json.tmp'
+    try:
+        os.symlink(str(real), str(tmp_link))
+    except (OSError, NotImplementedError):
+        pytest.skip('symlink creation is unavailable on this platform')
+    with pytest.raises(ValueError):
+        guards.atomic_write_json(str(tmp_path / 't.json'), {'x': 1})
+    assert json.loads(real.read_text(encoding='utf-8')) == {'keep': True}
+
+
+def test_load_json_storage_fail_closed_on_unknown_schema(tmp_path):
+    import guards
+    target = tmp_path / 'future.json'
+    target.write_text(json.dumps({'owner': 'project', 'schema_version': 99, 'data': {'important': ['x']}}), encoding='utf-8')
+    res = guards.load_json_storage(str(target))
+    assert res['state'] == 'UNKNOWN_SCHEMA'
+    assert res['data'] is None
+    assert 'unknown schema_version' in res['error']
+    assert guards.storage_write_guard(str(target)) is not None
+    legacy = tmp_path / 'legacy.json'
+    legacy.write_text(json.dumps({'important': ['old.txt']}), encoding='utf-8')
+    res_legacy = guards.load_json_storage(str(legacy))
+    assert res_legacy['state'] == 'OK' and res_legacy.get('legacy') is True
+    assert guards.storage_write_guard(str(legacy)) is None
+    corrupt = tmp_path / 'broken.json'
+    corrupt.write_text('{oops', encoding='utf-8')
+    assert guards.load_json_storage(str(corrupt))['state'] == 'CORRUPT'
+    assert guards.load_json_storage(str(tmp_path / 'missing.json'))['state'] == 'MISSING'

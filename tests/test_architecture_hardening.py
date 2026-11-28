@@ -242,3 +242,117 @@ def test_stats_reports_valid_unrecovered_journal_as_locked(tmp_path, monkeypatch
     assert result['journal_locked'] is True
     assert result['journal_pending'] is True
     assert 'recover_journal' in result['journal_lock_reason']
+
+
+# --- STORAGE_CONTRACT / FILE-01: api/routes_project.py (R-012/R-013) ---
+
+
+def _resp_body(resp):
+    import json as _json
+    return _json.loads(resp.body)
+
+
+def _configure_project_routes(tmp_path, monkeypatch):
+    import api.routes_project as rp
+    (tmp_path / 'backups').mkdir(exist_ok=True)
+    (tmp_path / 'project_archive').mkdir(exist_ok=True)
+    monkeypatch.setattr(patch_engine, 'BASE', str(tmp_path))
+    monkeypatch.setattr(patch_engine, 'BACKUP_DIR', str(tmp_path / 'backups'))
+    monkeypatch.setattr(rp, 'BASE', str(tmp_path))
+    monkeypatch.setattr(rp, 'PROJ_ARCHIVE', str(tmp_path / 'project_archive'))
+    monkeypatch.setattr(rp, 'IMPORTANT', str(tmp_path / '.project-important.json'))
+    monkeypatch.setattr(rp, 'PROJECT_HISTORY_FILE', str(tmp_path / '.project-history.json'))
+    monkeypatch.setattr(rp, 'PROJECT_HISTORY', [])
+    return rp
+
+
+def test_project_important_uses_schema_envelope_and_atomic_write(tmp_path, monkeypatch):
+    rp = _configure_project_routes(tmp_path, monkeypatch)
+    r1 = rp.s_proj_imp({'path': 'notes.txt'})
+    assert r1.status_code == 200 and _resp_body(r1)['success'] is True
+    import json as _json
+    with open(rp.IMPORTANT, encoding='utf-8') as f:
+        raw = _json.load(f)
+    assert raw['owner'] == 'project' and raw['schema_version'] == 1 and raw['data']['important'] == ['notes.txt']
+    assert rp.important_set() == {'notes.txt'}
+    r2 = rp.s_proj_imp({'path': 'notes.txt'})
+    assert _resp_body(r2)['success'] is True and _resp_body(r2)['important'] == []
+    assert rp.important_set() == set()
+
+
+def test_project_important_fails_closed_on_unknown_schema(tmp_path, monkeypatch):
+    rp = _configure_project_routes(tmp_path, monkeypatch)
+    import json as _json
+    original = {'owner': 'project', 'schema_version': 99, 'data': {'important': ['do-not-touch.txt']}}
+    with open(rp.IMPORTANT, 'w', encoding='utf-8') as f:
+        _json.dump(original, f)
+    assert rp.important_set() == set()
+    r = rp.s_proj_imp({'path': 'new.txt'})
+    assert _resp_body(r)['success'] is False
+    with open(rp.IMPORTANT, encoding='utf-8') as f:
+        assert _json.load(f) == original
+
+
+def test_classify_file_marks_symlink_as_link_keep():
+    import api.routes_project as rp
+    info = rp.classify_file('lnk.txt', 'lnk.txt', 0, is_link=True)
+    assert info['category'] == 'link' and info['action'] == 'keep'
+    assert rp.classify_file('lnk.txt', 'lnk.txt', 0)['category'] != 'link'
+
+
+def test_scan_marks_symlink_and_never_auto_deletes_it(tmp_path, monkeypatch):
+    rp = _configure_project_routes(tmp_path, monkeypatch)
+    (tmp_path / 'real.txt').write_text('data', encoding='utf-8')
+    try:
+        os.symlink(str(tmp_path / 'real.txt'), str(tmp_path / 'alias.txt'))
+    except (OSError, NotImplementedError):
+        pytest.skip('symlink creation is unavailable on this platform')
+    scan = rp.scan_project()
+    entry = next(f for f in scan['files'] if f['path'] == 'alias.txt')
+    assert entry['is_link'] is True and entry['category'] == 'link' and entry['hash'] == ''
+    assert scan['stats']['link_count'] == 1
+    cleanup = rp.smart_cleanup_scan()
+    assert all(f['target_file'] != 'alias.txt' for f in cleanup)
+
+
+def test_delete_and_archive_refuse_symlink(tmp_path, monkeypatch):
+    rp = _configure_project_routes(tmp_path, monkeypatch)
+    (tmp_path / 'real.txt').write_text('data', encoding='utf-8')
+    try:
+        os.symlink(str(tmp_path / 'real.txt'), str(tmp_path / 'alias.txt'))
+    except (OSError, NotImplementedError):
+        pytest.skip('symlink creation is unavailable on this platform')
+    r_del = rp.s_proj_del({'path': 'alias.txt'})
+    assert _resp_body(r_del)['success'] is False and 'symlink' in _resp_body(r_del)['error']
+    r_arch = rp.s_proj_arch({'path': 'alias.txt'})
+    assert _resp_body(r_arch)['success'] is False
+    assert (tmp_path / 'real.txt').read_text(encoding='utf-8') == 'data'
+    assert os.path.lexists(str(tmp_path / 'alias.txt'))
+
+
+def test_restore_conflict_backs_up_existing_target(tmp_path, monkeypatch):
+    rp = _configure_project_routes(tmp_path, monkeypatch)
+    arch_dir = tmp_path / 'project_archive' / '20260101_000000'
+    arch_dir.mkdir(parents=True)
+    (arch_dir / 'old.txt').write_text('archived content\n', encoding='utf-8')
+    (tmp_path / 'old.txt').write_text('current content\n', encoding='utf-8')
+    r = rp.s_project_restore({'archive_path': 'project_archive/20260101_000000/old.txt'})
+    body = _resp_body(r)
+    assert body['success'] is True and body['conflict']['path'] == 'old.txt'
+    assert (tmp_path / 'old.txt').read_text(encoding='utf-8') == 'archived content\n'
+    backup_path = body['conflict']['backup']
+    assert os.path.exists(backup_path)
+    with open(backup_path, encoding='utf-8') as f:
+        assert f.read() == 'current content\n'
+    assert any(h['action'] == 'restore_conflict' for h in rp.PROJECT_HISTORY)
+
+
+def test_project_history_uses_schema_envelope(tmp_path, monkeypatch):
+    rp = _configure_project_routes(tmp_path, monkeypatch)
+    import json as _json
+    rp.log_action('delete', ['x.txt'], [])
+    with open(rp.PROJECT_HISTORY_FILE, encoding='utf-8') as f:
+        raw = _json.load(f)
+    assert raw['owner'] == 'project' and raw['schema_version'] == 1
+    assert raw['data']['history'][0]['action'] == 'delete'
+    assert len(rp._load_project_history()) == 1
