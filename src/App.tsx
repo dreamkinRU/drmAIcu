@@ -26,6 +26,7 @@ import TasksTab from './components/tabs/TasksTab';
 import PatchesTab from './components/tabs/PatchesTab';
 import PluginsTab from './components/tabs/PluginsTab';
 import RepositoriesTab from './components/tabs/RepositoriesTab';
+import McpTab from './components/tabs/McpTab';
 import UpdateWizardTab from './components/tabs/UpdateWizardTab';
 import { usePlugins } from './hooks/usePlugins';
 import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
@@ -412,6 +413,8 @@ export default function App() {
             addLog={addLog}
           />
         )}
+
+        {activeTab === 'mcp' && <McpTab />}
 
         <div hidden={activeTab !== 'updates'}>
           <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} />

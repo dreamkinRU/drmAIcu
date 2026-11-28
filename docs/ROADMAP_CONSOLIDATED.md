@@ -193,19 +193,19 @@
 
 ### 4.3 MCP
 
-#### R-042 · MCP-01 — MCP client adapter (внешние MCP-servers → Capability Gateway) — P1, PROPOSED
+#### R-042 · MCP-01 — MCP client adapter (внешние MCP-servers → Capability Gateway) — P1, DONE
 - **Суть:** подключение внешних MCP-servers (filesystem, playwright, git и др.) как capabilities с обязательной классификацией READ/WRITE/CRITICAL (ADR-10).
 - **Поля:** зависимости: R-018; метрики: mcp_tool_call_latency_p50 ≤ 150 ms; приёмка: контракт-документ + матрица рисков, без кода.
 
-#### R-043 · MCP-02 — MCP server export (Capability Gateway → MCP-server для IDE) — P2, PROPOSED
+#### R-043 · MCP-02 — MCP server export (Capability Gateway → MCP-server для IDE) — P2, DONE
 - **Суть:** drmAIcu сам становится MCP-server для внешних IDE (Cursor, Claude Desktop, Cline); только READ на первом этапе, мутации — отдельное решение владельца.
 - **Поля:** зависимости: R-042; приёмка: внешний клиент видит диагностику, состояние обновлений, repos READ.
 
-#### R-044 · MCP-03 — MCP transport (stdio + SSE + HTTP) — P2, PROPOSED
+#### R-044 · MCP-03 — MCP transport (stdio + SSE + HTTP) — P2, DONE
 - **Суть:** управление соединениями MCP (launch/stop/health), изоляция секретов, redaction в логах (наследует OBS-01, R-024).
 - **Поля:** зависимости: R-042; приёмка: malformed-ответы не роняют ядро.
 
-#### R-045 · MCP-04 — MCP auth & permission bridging — P1, PROPOSED
+#### R-045 · MCP-04 — MCP auth & permission bridging — P1, DONE
 - **Суть:** мост auth/permissions между MCP-миром и Gateway: единый формат истории, при смеже модели — пересборка промпта, сжатие и суммаризация; контекст хранится единообразно.
 - **Поля:** зависимости: R-042, R-014; риски: auth bridging, sync permissions, malicious MCP-server; mitigation: SANDBOX-01/02 (R-060/R-061), default CRITICAL для всех MCP tools.
 
@@ -636,6 +636,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 
 | RELEASE-3.19.14 | 28.11.2026 | Phase A закрыт: 31/32 DONE + R-006 REVERTED (решение владельца); PR #97–#99 (lane2: CI/OPS, UX, AI/PLUG/OBS/DOC) смержены в main; релиз v3.19.14; далее Phase B (R-033..R-045): SKILL-01/02 → MCP-01 → VOICE |
 | HOTFIX-3.19.15 | 28.11.2026 | updater шаг 2: park large untracked (>32MB) вне stash/bundle, _BACKUP_TIMEOUT=600, active_step backup:park/stash/bundle; возврат в prepare/recover |
+| LANE3-MCP | 28.11.2026 | Issue #101, ветка `vibe/lane3-mcp-phase-b-df2011` (draft PR): R-042..R-045 (MCP-01..04) DONE — `core/mcp/` (client.py MCP client adapter: внешние MCP-servers → capabilities `mcp.<server>.<tool>` в Capability Gateway R-018, classification read/write/critical, default CRITICAL; server.py экспорт drmAIcu как MCP-server для IDE, stdio `python -m core.mcp.server` + streamable/SSE, только READ на первом этапе; transports.py stdio+SSE+streamable, launch/stop/health, SSRF validate_url + loopback-only, malformed-ответы не роняют ядро; auth.py единый identity, sync permissions, изоляция секретов env, redaction), REST `api/routes_mcp.py` + ALL_ROUTERS, UI `McpTab.tsx` + TabId `mcp` + Header, `data/mcp/servers.json` (runtime, .gitignore), `docs/MCP_INTEGRATION.md`, тесты `tests/test_mcp_*.py` (34); mutating /api/mcp/* под origin-guard SEC-01, WRITE/CRITICAL MCP-операции через confirmation Gateway, метрика mcp_tool_call_latency_p50 ≤ 150 мс |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

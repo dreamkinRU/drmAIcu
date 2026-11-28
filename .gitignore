@@ -55,4 +55,6 @@ restart.flag
 # === Plugin System runtime (secrets, registry, journal) ===
 data/plugins/
 data/updater/
+# === MCP runtime (конфиги внешних MCP-серверов, могут содержать ссылки на секреты) ===
+data/mcp/
 .pytest_atomicio_tmp/
