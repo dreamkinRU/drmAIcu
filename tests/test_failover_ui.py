@@ -82,7 +82,7 @@ def test_roadmap_consolidated_marks_r052_r053_done_and_journal_row():
 def test_changelog_has_lane4_section_crlf():
     raw = io.open(os.path.join(ROOT, 'docs', 'CHANGELOG.md'), encoding='utf-8', newline='').read()
     assert '\r\n' in raw and raw.count('\r\n') >= raw.count('\n') - 1, 'CHANGELOG должен остаться CRLF'
-    assert 'lane4 FAILOVER (Phase C, issue #109' in raw
+    assert 'Lane4 FAILOVER' in raw and 'issue #109' in raw and 'v3.19.18' in raw
     assert 'R-052/R-053' in raw and 'quota 429' in raw
 
 
