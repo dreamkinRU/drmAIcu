@@ -84,7 +84,9 @@ def test_mark_intentional_deletion_hides_it_from_plan(git_fixture):
     result = updater.manager.mark_intentional_deletion("app.txt")
     assert result["success"] is True
     assert result["active"] == ["app.txt"]
-    assert _git(work, "ls-files", "-v", "app.txt").startswith("S")
+    status = _git(work, "status", "--porcelain")
+    assert "app.txt" in status
+    assert not _git(work, "ls-files", "-v", "app.txt").startswith("S")
 
     plan = updater.manager.check()["plan"]
     assert plan["local_changes"] is False
@@ -120,13 +122,13 @@ def test_apply_with_only_intentional_deletion_stays_clean(git_fixture):
     assert applied["intentional_deletions"] == ["app.txt"]
     assert not (work / "app.txt").exists()
     assert (work / "remote.txt").exists()
-    assert _git(work, "status", "--porcelain") == ""
-    assert _git(work, "ls-files", "-v", "app.txt").startswith("S")
+    assert "app.txt" in _git(work, "status", "--porcelain")
+    assert not _git(work, "ls-files", "-v", "app.txt").startswith("S")
 
     prepared = updater.manager.prepare(plan["id"])["journal"]
     assert prepared["state"] == "COMPLETED"
     assert not (work / "app.txt").exists()
-    assert _git(work, "status", "--porcelain") == ""
+    assert "app.txt" in _git(work, "status", "--porcelain")
 
 
 def test_apply_preserves_real_changes_but_not_intentional_deletion(git_fixture):
@@ -150,8 +152,10 @@ def test_apply_preserves_real_changes_but_not_intentional_deletion(git_fixture):
     assert (work / ".gitignore").read_text(encoding="utf-8") == "data/updater/\nlocal-only\n"
     assert not (work / "app.txt").exists()
     status = _git(work, "status", "--porcelain")
-    assert "app.txt" not in status
+    assert "app.txt" in status
     assert ".gitignore" in status
+    stashed = _git(work, "diff", "--name-only", applied["backup_ref"] + "^", applied["backup_ref"])
+    assert "app.txt" not in stashed
 
 
 def test_unmark_restores_file_and_clears_flag(git_fixture):
@@ -197,4 +201,37 @@ def test_staged_deletion_is_detected_and_markable(git_fixture):
     assert plan["local_changes"] is False
     assert plan["local_files"] == []
     assert plan["intentional_deletions"] == ["app.txt"]
-    assert _git(work, "status", "--porcelain") == ""
+    assert "app.txt" in _git(work, "status", "--porcelain")
+
+
+def test_state_filters_marked_deletions_from_local_files(git_fixture):
+    work = git_fixture
+    (work / "app.txt").unlink()
+    plan = updater.manager.check()["plan"]
+    assert plan["local_files"] == ["app.txt"]
+
+    updater.manager.mark_intentional_deletion("app.txt")
+
+    journal = updater.manager.state()["journal"]
+    assert journal["local_files"] == []
+    assert journal["local_changes"] is False
+    assert journal["intentional_deletions"] == ["app.txt"]
+
+
+def test_marked_deletion_still_visible_to_git_add(git_fixture):
+    work = git_fixture
+    (work / "app.txt").unlink()
+    updater.manager.mark_intentional_deletion("app.txt")
+    _git(work, "add", "-A")
+    staged = _git(work, "diff", "--cached", "--name-status", "HEAD")
+    assert "D\tapp.txt" in staged
+
+
+def test_check_prunes_registry_after_deletion_is_committed(git_fixture):
+    work = git_fixture
+    _git(work, "rm", "app.txt")
+    updater.manager.mark_intentional_deletion("app.txt")
+    _commit(work, "remove app.txt")
+    plan = updater.manager.check()["plan"]
+    assert plan["intentional_deletions"] == []
+    assert updater.manager.intentional_deletions()["paths"] == []

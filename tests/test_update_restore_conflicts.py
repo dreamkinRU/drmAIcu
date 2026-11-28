@@ -136,3 +136,22 @@ def test_no_conflict_uses_stash_index_mode(git_fixture):
     assert not prepared.get("restore_conflicts")
     assert (work / "extra.txt").read_text(encoding="utf-8") == "local extra\n"
     assert (work / "app.txt").read_text(encoding="utf-8") == "remote change\n"
+
+
+def test_intentional_deletion_conflicting_with_update(git_fixture):
+    work = git_fixture
+    (work / "app.txt").unlink()
+    updater.manager.mark_intentional_deletion("app.txt")
+    plan = updater.manager.check()["plan"]
+    assert plan["local_changes"] is False
+    assert plan["intentional_deletions"] == ["app.txt"]
+
+    applied = updater.manager.apply(plan["id"])["journal"]
+    assert applied["state"] == "CODE_UPDATED"
+    assert not (work / "app.txt").exists()
+    assert not _git(work, "ls-files", "-v", "app.txt").startswith("S")
+    assert "app.txt" in _git(work, "status", "--porcelain")
+
+    prepared = updater.manager.prepare(plan["id"])["journal"]
+    assert prepared["state"] == "COMPLETED"
+    assert not (work / "app.txt").exists()

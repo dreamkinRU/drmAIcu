@@ -300,8 +300,20 @@ def _status():
     return _git_ok(["status", "--porcelain=v2", "--branch", "--untracked-files=all"])
 
 
-def _worktree_status():
-    return _git_ok(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+def _worktree_status(ignore=()):
+    """porcelain v1 -z; пути из ignore (активные намеренные удаления) исключаются из результата."""
+    raw = _git_ok(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+    if not ignore:
+        return raw
+    ignore_set = set(ignore)
+    kept = []
+    for entry in raw.split("\0"):
+        if not entry:
+            continue
+        if entry[3:] in ignore_set:
+            continue
+        kept.append(entry)
+    return "\0".join(kept) + ("\0" if kept else "")
 
 
 def _status_fingerprint():
@@ -682,8 +694,9 @@ class UpdateManager:
             return {"success": True, "paths": _load_intentional_deletions(), "active": _active_intentional_deletions()}
 
     def mark_intentional_deletion(self, path):
-        """Регистрирует намеренное локальное удаление: файл исключён из политики
-        сохранения и помечается skip-worktree, чтобы Git не считал его изменением."""
+        """Регистрирует намеренное локальное удаление: файл исключается из политики
+        сохранения Update Manager (не показывается как изменение и не попадает в backup).
+        Git продолжает видеть удаление обычным образом — Sync запушит его на GitHub."""
         with _LOCK, _process_lock(), _repo_lock():
             rel = _validate_repo_path(path)
             if not _is_tracked(rel):
@@ -697,11 +710,10 @@ class UpdateManager:
             paths = set(_load_intentional_deletions())
             paths.add(rel)
             _save_intentional_deletions(paths)
-            _ensure_skip_worktree(rel)
             return {"success": True, "paths": sorted(paths), "active": _active_intentional_deletions()}
 
     def unmark_intentional_deletion(self, path):
-        """Снимает отметку и восстанавливает файл из индекса, если он там ещё есть."""
+        """Снимает отметку (отмена удаления) и восстанавливает файл из HEAD, если он там ещё есть."""
         with _LOCK, _process_lock(), _repo_lock():
             rel = _validate_repo_path(path)
             paths = set(_load_intentional_deletions())
@@ -709,10 +721,9 @@ class UpdateManager:
                 raise UpdateError("Путь не в реестре намеренных удалений: %s" % rel, "not_found", 404)
             paths.discard(rel)
             _save_intentional_deletions(paths)
-            _git_ok(["update-index", "--no-skip-worktree", "--", rel])
             full = os.path.join(os.path.realpath(BASE), *rel.split("/"))
-            if not os.path.lexists(full) and _git_ok(["ls-files", "--", rel]).strip():
-                _run_git(["checkout", "--", rel])
+            if not os.path.lexists(full) and _git_ok(["ls-tree", "HEAD", "--name-only", "--", rel]).strip():
+                _run_git(["checkout", "HEAD", "--", rel])
             return {"success": True, "paths": sorted(paths), "active": _active_intentional_deletions()}
 
     def state(self):
@@ -733,7 +744,15 @@ class UpdateManager:
                 journal["restart_verified_at"] = _now()
                 _save_journal(journal)
                 _archive_terminal(journal)
-            return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }}
+            result = {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"]))}
+            if result.get("state") == "CHECKED":
+                active = _active_intentional_deletions()
+                if active:
+                    active_set = set(active)
+                    result["local_files"] = [name for name in (result.get("local_files") or []) if name not in active_set]
+                    result["local_changes"] = bool(result["local_files"])
+                    result["intentional_deletions"] = active
+            return {"success": True, "journal": result}
 
     def request_restart(self, operation_id):
         with _LOCK, _process_lock():
@@ -774,6 +793,16 @@ class UpdateManager:
                 for line in raw.splitlines():
                     sha, sep, subject = line.partition("\x1f")
                     incoming.append({"sha": sha, "subject": subject if sep else ""})
+            registry = _load_intentional_deletions()
+            root = os.path.realpath(BASE)
+            kept = []
+            for rel in registry:
+                full = os.path.join(root, *rel.replace("\\", "/").split("/"))
+                if not os.path.lexists(full) and not _git_ok(["ls-tree", "HEAD", "--name-only", "--", rel]).strip():
+                    continue
+                kept.append(rel)
+            if kept != registry:
+                _save_intentional_deletions(kept)
             all_files, deleted_files = _split_local_changes(before_status)
             active_intentional = _active_intentional_deletions()
             intentional_set = set(active_intentional)
@@ -872,9 +901,11 @@ class UpdateManager:
             journal["active_step"] = "backup" if journal.get("local_changes") else "merge"
             journal["backup_ref"] = None
             _save_journal(journal)
+            intentional = _active_intentional_deletions()
+            update_files = set((journal.get("change_summary") or {}).get("files") or [])
+            conflicting = [rel for rel in intentional if rel in update_files]
             try:
-                intentional = _active_intentional_deletions()
-                for rel in intentional:
+                for rel in conflicting:
                     if _is_tracked(rel):
                         _ensure_skip_worktree(rel)
                 if intentional:
@@ -889,7 +920,9 @@ class UpdateManager:
                     journal["backup_message"] = message
                     journal["previous_stash_oid"] = previous_stash["stdout"].strip() if previous_stash.get("ok") else None
                     _save_journal(journal)
-                    _git_ok(["stash", "push", "--include-untracked", "--message", message], _TIMEOUT)
+                    stash_args = ["stash", "push", "--include-untracked", "--message", message, "--", "."]
+                    stash_args += [":(exclude)" + rel for rel in intentional]
+                    _git_ok(stash_args, _TIMEOUT)
                     stash_oid = _git_ok(["rev-parse", "--verify", "refs/stash"])
                     if journal.get("previous_stash_oid") == stash_oid:
                         raise UpdateError("Git не создал новую резервную копию локальных изменений", "backup_missing")
@@ -899,7 +932,7 @@ class UpdateManager:
                     _git_ok(["cat-file", "-e", backup_ref + "^{commit}"])
                     journal["backup_bundle"] = _create_backup_bundle(backup_id, backup_ref, stash_oid)
                     _save_journal(journal)
-                    if _worktree_status():
+                    if _worktree_status(set(intentional)):
                         raise UpdateError("После резервирования рабочее дерево не стало чистым", "backup_incomplete")
                     journal["backup_verified"] = True
                     _save_journal(journal)
@@ -910,6 +943,8 @@ class UpdateManager:
                 if new_head != journal["remote_head"]:
                     raise UpdateError("HEAD после fast-forward не совпал с целевой версией", "head_mismatch")
                 journal["new_head"] = new_head
+                for rel in conflicting:
+                    _run_git(["update-index", "--no-skip-worktree", "--", rel])
                 for rel in intentional:
                     full = os.path.join(os.path.realpath(BASE), *rel.replace("\\", "/").split("/"))
                     if os.path.lexists(full):
@@ -922,6 +957,8 @@ class UpdateManager:
                 _save_journal(journal)
                 return {"success": True, "journal": journal}
             except Exception as exc:
+                for rel in conflicting:
+                    _run_git(["update-index", "--no-skip-worktree", "--", rel])
                 # A failed command can still have changed HEAD or the worktree.
                 # Preserve the intent and let recover inspect the actual repository.
                 journal["state"] = "RECOVERY_REQUIRED"
@@ -943,7 +980,7 @@ class UpdateManager:
             _save_journal(journal)
             try:
                 if journal.get("backup_ref") and not journal.get("local_changes_restored"):
-                    if _worktree_status():
+                    if _worktree_status(set(_active_intentional_deletions())):
                         raise UpdateError(
                             "После обновления появились новые локальные изменения. "
                             "Автоматическое восстановление остановлено, резервная копия сохранена.",
@@ -1100,7 +1137,7 @@ class UpdateManager:
                 journal["local_changes_restored"] = True
                 journal["manual_recovery_ack"] = True
             elif not journal.get("local_changes_restored"):
-                if _worktree_status():
+                if _worktree_status(set(_active_intentional_deletions())):
                     raise UpdateError(
                         "Рабочее дерево содержит конфликт или новые изменения. Разрешите конфликт вручную, "
                         "затем подтвердите ручное восстановление отдельной кнопкой. Backup сохранён.",
