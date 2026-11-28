@@ -161,7 +161,8 @@ export type TabId =
   | 'voice'
   | 'mcp'
   | 'screen'
-  | 'skills';
+  | 'skills'
+  | 'auto';
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
 
@@ -1023,4 +1024,132 @@ export interface ScreenOcrResponse {
   words?: number;
   elapsed_ms?: number;
   shot?: ScreenShotInfo | null;
+}
+
+// === Screen Auto (lane4 SCREEN-AUTO Phase C, R-048/R-049) — /api/screen-auto/* (api/routes_screen_auto.py) ===
+export interface ScreenAutoBackendInfo {
+  available: boolean;
+}
+
+export interface ScreenAutoCapability {
+  id: string;
+  permission: string;
+  level: string;
+  policy: string;
+  schema?: unknown;
+  description?: string;
+  source?: string;
+}
+
+export interface ScreenAutoResourceSample {
+  supported: boolean;
+  used_gb: number | null;
+  total_gb: number | null;
+  gpus?: number;
+}
+
+export interface ScreenAutoResources {
+  ram: ScreenAutoResourceSample;
+  vram: ScreenAutoResourceSample;
+  platform: string;
+  sampled_at: string;
+}
+
+export interface ScreenAutoGateInfo {
+  available: boolean;
+  target_success_rate_min: number;
+}
+
+export interface ScreenAutoStatusResponse {
+  success: boolean;
+  correlation_id: string;
+  backends: Record<string, ScreenAutoBackendInfo>;
+  autonomous: boolean;
+  abort_set: boolean;
+  screen: { width: number | null; height: number | null; monitor: number } | null;
+  capabilities: ScreenAutoCapability[];
+  gate: ScreenAutoGateInfo;
+  limits: { max_text_len: number; max_clipboard_len: number; max_batch_steps: number };
+  resources: ScreenAutoResources;
+}
+
+export interface ScreenAutoCapabilitiesResponse {
+  success: boolean;
+  correlation_id: string;
+  capabilities: ScreenAutoCapability[];
+}
+
+export interface ScreenAutoGateStats {
+  passed: number;
+  blocked: number;
+  total: number;
+  success_rate: number | null;
+  target_min: number;
+}
+
+export interface ScreenAutoMetricsResponse {
+  success: boolean;
+  correlation_id: string;
+  counters: Record<string, number>;
+  gauges: Record<string, number>;
+  events: unknown[];
+  resources: ScreenAutoResources;
+  gate: ScreenAutoGateStats;
+  targets: { computer_use_success_rate_min: number; max_batch_steps: number; max_text_len: number };
+}
+
+export interface ScreenAutoJournalEntry {
+  ts: string;
+  action?: string;
+  result?: string;
+  backend?: string;
+  point?: number[] | null;
+  critical?: boolean;
+  reason?: string;
+  elapsed_ms?: number;
+  [key: string]: unknown;
+}
+
+export interface ScreenAutoJournalResponse {
+  success: boolean;
+  correlation_id: string;
+  journal: ScreenAutoJournalEntry[];
+}
+
+export interface ScreenAutoExecResponse {
+  success: boolean;
+  correlation_id?: string;
+  status?: string;
+  code?: string;
+  error?: string;
+  errors?: string[];
+  capability?: string;
+  confirmation?: unknown;
+  permission?: string;
+  result?: unknown;
+  action?: string;
+  backend?: string;
+  point?: number[] | null;
+  gate?: unknown;
+  elapsed_ms?: number;
+  completed?: number;
+  total?: number;
+  steps?: unknown[];
+}
+
+export interface ScreenAutoGateCheckResponse {
+  success: boolean;
+  correlation_id?: string;
+  verdict?: {
+    allowed: boolean;
+    reason: string;
+    action?: string;
+    target?: string | null;
+    critical?: boolean;
+    coords?: number[] | null;
+    match_score?: number;
+    model?: string | null;
+    elapsed_ms?: number;
+    correlation_id?: string;
+  };
 }

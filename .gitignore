@@ -75,3 +75,6 @@ data/screen/shots/
 data/screen/models/
 data/screen/journal.jsonl
 data/screen/config.json
+# === Screen runtime (lane4 SCREEN-AUTO, R-048/R-049): журнал/скриншоты не коммитим ===
+data/screen/automation.jsonl
+data/screen/shots/
