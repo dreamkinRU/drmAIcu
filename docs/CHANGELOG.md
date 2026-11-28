@@ -713,3 +713,12 @@
 
 
 
+
+## Lane4 VIBE (Phase C, issue #110, draft PR, ветка vibe/lane4-vibe-phase-c-df2011) — R-054..R-056 DONE
+
+- **R-054 VIBE-01 DONE**: vibe-coding loop `core/vibe/loop.py` — «задача → skill match (ленивая подгрузка) → route (core/router/matrix.py lazy) → генерация патча → preview → self-check (tsc/pytest на overlay через patch_engine) → apply ТОЛЬКО после подтверждения через PATCHMASTER» → checkpoint/resume (kill -9 → resume, state envelope STORAGE_CONTRACT §8.1); метрика vibe_first_iteration_success (цель ≥ 40%).
+- **R-055 VIBE-02 DONE**: `core/vibe/orchestrator.py` — multi-model orchestration для длинных задач: план → генерация несколькими моделями → self-check → judge (#N, R-020) → merge; маршрутизация моделей внутри одной задачи.
+- **R-056 VIBE-03 DONE**: `core/vibe/healing.py` — self-healing: auto-retry при падении тестов с другой моделью/промптом (сигналы self_check_failed / tool_call_invalid_x2 / user_thumbs_down), escalation после N подряд без участия пользователя.
+- REST `api/routes_vibe.py` (+1 роутер в ALL_ROUTERS): GET /api/vibe{,/status,/runs,/runs/{id},/journal,/metrics}; POST /api/vibe/run, /runs/{id}/{resume,cancel,apply,confirm,feedback} — mutating под origin-guard SEC-01; CRITICAL apply — single-use confirmation token (TTL 15 мин, params-hash, replay → confirmation_invalid).
+- UI: таб «Vibe» (`src/components/tabs/VibeTab.tsx`, TabId 'vibe', кнопка в Header.tsx, рендер в App.tsx); `data/vibe/` (в git только README, runtime в .gitignore); `docs/VIBE.md`; тесты `tests/test_vibe_*.py` (42, все внешние вызовы — моки).
+- Проверено локально: pytest (vibe: 42 passed), `npm run typecheck`, `npm run build`. Версия НЕ bumpнута (владелец релиза). ROADMAP_CONSOLIDATED §5.3 R-054..R-056 → DONE + §13 LANE4-VIBE.

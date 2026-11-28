@@ -260,15 +260,15 @@
 
 ### 5.3 Vibe-кодинг (VIBE)
 
-#### R-054 · VIBE-01 — Vibe-coding loop (voice → skill match → code gen → PATCHMASTER apply) — P1, PROPOSED
+#### R-054 · VIBE-01 — Vibe-coding loop (voice → skill match → code gen → PATCHMASTER apply) — P1, DONE (lane4 VIBE, issue #110)
 - **Суть:** полный цикл «сказал → понял → сгенерировал патч → проверил (tsc/pytest по затронутой области) → согласовал → применил в PATCHMASTER»; смена модели/провайдера на любом шаге прозрачна и логируется.
 - **Поля:** зависимости: R-036, R-038, R-009/R-010; метрики: vibe_first_iteration_success ≥ 40% (Phase C, цель E — ≥ 75%); приёмка: превью diff обязателен, apply — только после подтверждения.
 
-#### R-055 · VIBE-02 — Multi-model orchestration for long tasks — P2, PROPOSED
+#### R-055 · VIBE-02 — Multi-model orchestration for long tasks — P2, DONE (lane4 VIBE, issue #110)
 - **Суть:** для длинных задач — оркестрация нескольких моделей (генерация → self-check → judge, не дублируя AI-03/R-020).
 - **Поля:** зависимости: R-020, R-050, R-051; приёмка: маршрутизация моделей внутри одной задачи видна в UI и журнале.
 
-#### R-056 · VIBE-03 — Self-healing on test failure — P2, PROPOSED
+#### R-056 · VIBE-03 — Self-healing on test failure — P2, DONE (lane4 VIBE, issue #110)
 - **Суть:** авто-retry при падении тестов с другой моделью/промптом; escalation на [tool_call_invalid_x2, self_check_failed, user_thumbs_down] (вариант claude).
 - **Поля:** зависимости: R-054, R-055; приёмка: не более N подряд ретраев без участия пользователя.
 
@@ -650,6 +650,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE3-SKILL | 28.11.2026 | R-038..R-041 DONE (ветка `vibe/lane3-skill-phase-b-df2011`, draft PR, issue #100): markdown-first skills — `core/skills/**` (формат skill.md + tool.schema.json, loader/cache/hot-reload, exec `<skill>.<cap>` только через Capability Gateway), `api/routes_skills.py` (один роутер в ALL_ROUTERS), SkillsTab + TabId `skills`, seed `data/skills/repo-status/`, локальный индекс `data/skills/index.json` + импорт (diff rev/validate + sha256, injection отключён, ADR-07), `docs/SKILLS.md`; ROADMAP_CONSOLIDATED §4.2 → DONE; тесты `tests/test_skills_*.py` (35) |
 | RELEASE-3.19.16 | 28.11.2026 | Phase B закрыт: R-033..R-045 все DONE; PR #103–#105 (lane3 VOICE/MCP/SKILL) смержены; релиз v3.19.16; далее Phase C (R-046..R-056): SCREEN/LLM-ROUTER/VIBE |
 | HOTFIX-3.19.17 | 28.11.2026 | UI: header nav flex-wrap вместо overflow-x-auto — кнопки табов не уходят за край (после +3 табов Phase B) |
+| LANE4-VIBE | 28.11.2026 | Issue #110, ветка `vibe/lane4-vibe-phase-c-df2011` (draft PR): R-054..R-056 PROPOSED→DONE — `core/vibe/` (`__init__` state/journal/confirmations, `loop.py` VIBE-01 vibe-coding loop с checkpoint/resume, `orchestrator.py` VIBE-02 multi-model + judge, `healing.py` VIBE-03 self-healing/escalation), `api/routes_vibe.py` (+1 роутер в ALL_ROUTERS), VibeTab + TabId 'vibe' + кнопка в Header, `data/vibe/` (README; state/journal/confirmations в .gitignore), `docs/VIBE.md`, `tests/test_vibe_*.py` (42, все внешние вызовы — моки); PATCHMASTER — единственный путь apply, CRITICAL — single-use confirmation token (TTL 15 мин, params-hash); ROADMAP §5.3 R-054..R-056 → DONE; CHANGELOG append |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

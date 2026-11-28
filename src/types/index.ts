@@ -160,7 +160,8 @@ export type TabId =
   | 'updates'
   | 'voice'
   | 'mcp'
-  | 'skills';
+  | 'skills'
+  | 'vibe';
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
 
@@ -853,4 +854,123 @@ export interface SkillImportResult {
   entry?: SkillIndexEntry;
   errors?: string[];
   skill?: SkillInfo;
+}
+
+// === Vibe (lane4 VIBE Phase C, issue #110, R-054..R-056) — /api/vibe/* (api/routes_vibe.py) ===
+
+export type VibeRunStatus =
+  | 'running'
+  | 'preview_ready'
+  | 'applied'
+  | 'apply_failed'
+  | 'failed'
+  | 'escalated'
+  | 'cancelled';
+
+export type VibeMode = 'single' | 'orchestrated';
+
+export interface VibeAttempt {
+  attempt: number;
+  model?: string | null;
+  provider?: string | null;
+  ok: boolean;
+  signal?: string;
+  patch_id?: string;
+  error?: string;
+  raw_excerpt?: string;
+}
+
+export interface VibeRoute {
+  model?: string | null;
+  provider?: string | null;
+  reason?: string;
+}
+
+export interface VibeRun {
+  run_id: string;
+  request: string;
+  mode: VibeMode;
+  status: VibeRunStatus;
+  step: string;
+  skill: { name: string; description?: string } | null;
+  route: VibeRoute | null;
+  attempts: VibeAttempt[];
+  patch: { patch_id?: string; operations?: Array<Record<string, unknown>>; description?: string } | null;
+  preview: Record<string, unknown> | null;
+  self_check: Record<string, unknown> | null;
+  applied: Record<string, unknown> | null;
+  error: string;
+  confirmation_required: boolean;
+  apply_requested: boolean;
+  max_iterations: number;
+  created_at: string;
+  updated_at: string;
+  finished_at: string;
+  orchestration?: unknown;
+}
+
+export interface VibeJournalEntry {
+  ts?: string;
+  kind?: string;
+  run_id?: string;
+  [key: string]: unknown;
+}
+
+export interface VibeMetrics {
+  counters: Record<string, number>;
+  vibe_first_iteration_success_rate: number | null;
+  target_first_iteration_success: number;
+}
+
+export interface VibeStatus {
+  runs_total: number;
+  active: string[];
+  max_runs: number;
+  metrics: VibeMetrics;
+  modes: VibeMode[];
+}
+
+export interface VibeStatusResponse {
+  success: boolean;
+  status: VibeStatus;
+  correlation_id?: string;
+  error?: string;
+}
+
+export interface VibeRunsResponse {
+  success: boolean;
+  runs: VibeRun[];
+  error?: string;
+}
+
+export interface VibeRunDetailResponse {
+  success: boolean;
+  run: VibeRun;
+  journal: VibeJournalEntry[];
+  error?: string;
+}
+
+export interface VibeJournalResponse {
+  success: boolean;
+  journal: VibeJournalEntry[];
+  error?: string;
+}
+
+export interface VibeMetricsResponse {
+  success: boolean;
+  metrics: VibeMetrics;
+  error?: string;
+}
+
+export interface VibeRunResponse {
+  success: boolean;
+  run?: VibeRun;
+  code?: string;
+  error?: string;
+  escalated?: boolean;
+  attempts?: number;
+  confirmation_id?: string;
+  expires_in?: number;
+  critical_targets?: string[];
+  already_applied?: boolean;
 }

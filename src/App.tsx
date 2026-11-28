@@ -30,6 +30,7 @@ import RepositoriesTab from './components/tabs/RepositoriesTab';
 import McpTab from './components/tabs/McpTab';
 import UpdateWizardTab from './components/tabs/UpdateWizardTab';
 import VoiceTab from './components/tabs/VoiceTab';
+import VibeTab from './components/tabs/VibeTab';
 import { usePlugins } from './hooks/usePlugins';
 import { useSkills } from './hooks/useSkills';
 import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
@@ -419,6 +420,7 @@ export default function App() {
         )}
 
         {activeTab === 'voice' && <VoiceTab />}
+        {activeTab === 'vibe' && <VibeTab />}
         {activeTab === 'mcp' && <McpTab />}
         {activeTab === 'skills' && (
           <SkillsTab ctl={skillsCtl} addLog={addLog} />
