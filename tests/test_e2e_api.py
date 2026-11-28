@@ -28,14 +28,31 @@ from core.plugins.routes import plugin_router  # noqa: E402
 GOOD_ORIGIN = {'Origin': 'http://localhost:5173', 'Sec-Fetch-Site': 'same-site'}
 
 
-def build_app() -> FastAPI:
+class _LoopbackClient:
+    """ASGI-shim: в проде сервер слушает 127.0.0.1, поэтому клиент loopback.
+
+    TestClient подставляет scope['client'] = ('testclient', ...), а guard в
+    api/routes_updates.py (_check_local_browser_request) принимает только loopback —
+    поэтому форсируем loopback-клиента, как на реальном запуске."""
+
+    def __init__(self, asgi_app):
+        self.asgi_app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get('type') == 'http':
+            scope = dict(scope)
+            scope['client'] = ('127.0.0.1', 50000)
+        await self.asgi_app(scope, receive, send)
+
+
+def build_app():
     """Сборка приложения как в main.py, но без nicegui: guard-middleware + все роутеры."""
     app = FastAPI(title='drmAIcu e2e (CI-02)')
     app.middleware('http')(local_origin_guard)
     app.include_router(plugin_router)
     for router in ALL_ROUTERS:
         app.include_router(router)
-    return app
+    return _LoopbackClient(app)
 
 
 @pytest.fixture(scope='module')

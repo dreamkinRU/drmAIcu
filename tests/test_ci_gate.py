@@ -16,7 +16,8 @@ CI_YML = os.path.join(ROOT, '.github', 'workflows', 'ci.yml')
 
 
 def _ci_text():
-    return io.open(CI_YML, encoding='utf-8', newline='').read()
+    # CRLF checkout на Windows не должен ломать regex (нормализуем в LF)
+    return io.open(CI_YML, encoding='utf-8', newline='').read().replace('\r\n', '\n')
 
 
 def _job_block(text, name):
