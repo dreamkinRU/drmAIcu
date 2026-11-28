@@ -246,6 +246,8 @@ export interface RepoStatus {
   entries: RepoStatusEntry[];
   snapshot: string;
   snapshot_files: string[];
+  /** Read-only identity flag (R-008/GIT-UX-01): true при detached HEAD (branch === 'HEAD'). */
+  detached?: boolean;
   error?: string;
 }
 
@@ -314,6 +316,8 @@ export interface RepoSyncPreview {
   path: string;
   branch: string;
   upstream: string;
+  /** Read-only identity flag (R-008/GIT-UX-01): true при detached HEAD — Sync fail closed (R-007). */
+  detached?: boolean;
   snapshot: string;
   snapshot_files: string[];
   changed: boolean;
@@ -399,3 +403,176 @@ export type ExecOutcome<T> =
   | { status: 'done'; result: T }
   | { status: 'confirmation_required'; confirmation: PluginConfirmation }
   | { status: 'error'; error: string; code: string };
+
+// === Update Manager (UPD) — typed API contracts (R-022/UI-01) ===
+
+export interface UpdateFrontendFacts {
+  built?: boolean;
+  index_path?: string;
+  fingerprint?: string | null;
+  assets?: number;
+  updated_at?: string | null;
+}
+
+export interface UpdateVersions {
+  running?: string;
+  installed?: string | null;
+  cached_remote?: string | null;
+  frontend?: UpdateFrontendFacts;
+}
+
+export interface UpdateJournalEvent {
+  at?: string;
+  state?: string;
+  step?: string;
+  code?: string;
+}
+
+export interface UpdateEnvStep {
+  step?: string;
+  ok?: boolean;
+  code?: number | string | null;
+  at?: string;
+  diagnostic?: string;
+  stdout?: string;
+  stderr?: string;
+}
+
+export interface UpdateChangeSummary {
+  files?: string[];
+  requirements_changed?: boolean;
+  npm_lock_changed?: boolean;
+  frontend_changed?: boolean;
+}
+
+export interface UpdateBackupBundle {
+  path?: string;
+  size_bytes?: number;
+  sha256?: string;
+}
+
+export interface UpdateIncomingCommit {
+  sha: string;
+  subject: string;
+}
+
+/** Journal/plan/state Update Manager (/api/updates/state, /progress, history records). */
+export interface UpdateJournal {
+  id?: string;
+  state?: string;
+  active_step?: string;
+  created_at?: string;
+  updated_at?: string;
+  started_at?: string;
+  finished_at?: string;
+  duration_seconds?: number;
+  ahead?: number;
+  behind?: number;
+  branch?: string;
+  upstream?: string;
+  remote?: string;
+  remote_branch?: string;
+  old_head?: string;
+  remote_head?: string;
+  new_head?: string;
+  current_version?: string;
+  target_version?: string;
+  running_version?: string;
+  installed_version?: string;
+  blockers?: string[];
+  local_files?: string[];
+  incoming_commits?: UpdateIncomingCommit[];
+  change_summary?: UpdateChangeSummary;
+  migration_files?: string[];
+  backup_ref?: string;
+  backup_verified?: boolean;
+  backup_bundle?: UpdateBackupBundle;
+  committed?: boolean;
+  commit_sha?: string | null;
+  local_changes?: boolean;
+  local_changes_restored?: boolean;
+  restart_required?: boolean;
+  restart_verified_at?: string;
+  restart_health?: { version?: string; head?: string };
+  environment_steps?: UpdateEnvStep[];
+  events?: UpdateJournalEvent[];
+  error?: string;
+  error_code?: string;
+  up_to_date?: boolean;
+  manual?: boolean;
+  note?: string;
+}
+
+export type UpdateProgress = UpdateJournal;
+
+export type UpdateHistoryRecord = UpdateJournal;
+
+export interface UpdateDiagnosticsGit {
+  head?: string;
+  branch?: string;
+  upstream?: string;
+  remote?: string;
+  remote_branch?: string;
+  remote_official?: boolean;
+  error_code?: string;
+}
+
+export interface UpdateDiagnostics {
+  journal?: Record<string, any>;
+  lock?: { path?: string; present?: boolean };
+  history_records?: number;
+  backups?: { bundles?: number; bytes?: number };
+  git?: UpdateDiagnosticsGit;
+  restart?: { pending?: boolean; pid?: number | string | null; pid_alive?: boolean | null; verified?: boolean; verified_at?: string | null };
+  frontend?: UpdateFrontendFacts;
+  environment_steps?: UpdateEnvStep[];
+}
+
+export interface UpdatePatchesOverview {
+  available?: boolean;
+  total?: number;
+  applied?: number;
+  pending?: number;
+  locked?: boolean;
+  journal_pending?: boolean;
+}
+
+/** Единый read-model GET /api/updates/overview (R-003/UPD-03, read-only). */
+export interface UpdateOverview {
+  versions?: UpdateVersions;
+  progress?: UpdateProgress;
+  diagnostics?: UpdateDiagnostics;
+  patches?: UpdatePatchesOverview;
+  /** Read-only (R-004/UPD-04): есть ли новая версия на origin/main относительно installed HEAD. */
+  update_available?: boolean;
+}
+
+export interface UpdateStateResponse {
+  success: boolean;
+  journal?: UpdateJournal;
+  frontend?: UpdateFrontendFacts;
+  error?: string;
+  code?: string;
+  plan?: UpdateJournal;
+}
+
+export interface UpdateOverviewResponse {
+  success: boolean;
+  overview?: UpdateOverview;
+  error?: string;
+  code?: string;
+}
+
+export interface UpdateHistoryResponse {
+  success: boolean;
+  history?: UpdateHistoryRecord[];
+  error?: string;
+  code?: string;
+}
+
+export interface UpdateProgressResponse {
+  success: boolean;
+  progress?: UpdateProgress;
+  error?: string;
+  code?: string;
+}

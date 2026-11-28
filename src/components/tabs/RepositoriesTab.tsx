@@ -36,9 +36,13 @@ import {
   reposRebaseAbort,
   REPOS_PLUGIN_ID,
 } from '../../services/repos';
+import NoticeBanner from '../ui/NoticeBanner';
+import StatusChip from '../ui/StatusChip';
+import { loadStickyNotice, storeNotice, PATH_STORAGE_KEY } from '../repos/notice';
+import type { Notice } from '../repos/notice';
+import { identityWarning, previewCompletenessLabel, pushVerified, syncStepLabel, syncStepTone } from '../repos/syncPresentation';
 
 type Section = 'overview' | 'history' | 'branches' | 'changes';
-type Notice = { kind: 'ok' | 'err' | 'warn'; text: string } | null;
 
 interface RepositoriesTabProps {
   plugins: PluginInfo[];
@@ -47,32 +51,6 @@ interface RepositoriesTabProps {
   addLog: (entry: LogEntry) => void;
 }
 
-const PATH_STORAGE_KEY = 'drmAIcu.repos.defaultPath';
-
-// STICKY ERRORS: ошибка сохраняется в sessionStorage — страница её дёргает
-// перерисовками/перезагрузками, но текст ошибки остаётся видимым, пока
-// пользователь не закроет его сам или пока новое действие не покажет результат.
-const NOTICE_KEY = 'drmAIcu.repos.notice';
-
-function loadStickyNotice(): Notice {
-  try {
-    const raw = sessionStorage.getItem(NOTICE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && (parsed.kind === 'ok' || parsed.kind === 'err' || parsed.kind === 'warn') && typeof parsed.text === 'string') {
-        return parsed;
-      }
-    }
-  } catch { /* повреждённые данные игнорируем */ }
-  return null;
-}
-
-function storeNotice(n: Notice) {
-  try {
-    if (n) sessionStorage.setItem(NOTICE_KEY, JSON.stringify(n));
-    else sessionStorage.removeItem(NOTICE_KEY);
-  } catch { /* домашний режим без sessionStorage — просто не сохраняем */ }
-}
 
 export default function RepositoriesTab({ plugins, refresh, setActiveTab, addLog }: RepositoriesTabProps) {
   const [section, setSection] = useState<Section>('overview');
@@ -155,7 +133,7 @@ export default function RepositoriesTab({ plugins, refresh, setActiveTab, addLog
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap" role="tablist" aria-label="Разделы репозитория">
           <SectionButton active={section === 'overview'} onClick={() => setSection('overview')}>Обзор</SectionButton>
           <SectionButton active={section === 'history'} onClick={() => setSection('history')}>История</SectionButton>
           <SectionButton active={section === 'branches'} onClick={() => setSection('branches')}>Ветки</SectionButton>
@@ -171,18 +149,9 @@ export default function RepositoriesTab({ plugins, refresh, setActiveTab, addLog
       </div>
 
       {notice && (
-        <div
-          className={`px-4 py-2.5 rounded-lg border text-sm cursor-pointer ${
-            notice.kind === 'ok'
-              ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
-              : notice.kind === 'warn'
-              ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
-              : 'bg-red-500/10 border-red-500/40 text-red-300'
-          }`}
-          onClick={() => { setNoticeState(null); storeNotice(null); }}
-        >
+        <NoticeBanner kind={notice.kind} onDismiss={() => { setNoticeState(null); storeNotice(null); }}>
           {notice.text}
-        </div>
+        </NoticeBanner>
       )}
 
 
@@ -307,6 +276,9 @@ function OverviewSection({
     node.focus({ preventScroll: true });
   }, [syncPreview]);
   const [rebaseState, setRebaseState] = useState<{ ok: boolean; active: boolean; conflicts: string[] } | null>(null);
+  // GIT-UX-01 (R-008): read-only identity-предупреждение (detached HEAD / нет upstream — fail closed из R-007).
+  const identityWarn = identityWarning(status);
+  const previewWarn = syncPreview ? identityWarning(syncPreview) : null;
 
   // Диагностика незавершённого rebase (после конфликта при pull --rebase): READ-запрос
   // при открытии вкладки Обзор и после каждой операции — баннер предлагает rebase --continue/--abort.
@@ -481,6 +453,9 @@ function OverviewSection({
 
       <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-4 space-y-3">
         <h3 className="font-bold text-white">🔄 Синхронизация (замена sync.bat)</h3>
+        {identityWarn && (
+          <p role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">⚠️ {identityWarn.text}</p>
+        )}
         <div className="flex items-center gap-2">
           <input
             value={commitMsg}
@@ -490,7 +465,8 @@ function OverviewSection({
             className="flex-1 bg-gray-800/60 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 outline-none focus:border-cyan-500/60 disabled:opacity-50"
           />
           <button
-            disabled={busy || !!pending}
+            disabled={busy || !!pending || !!identityWarn}
+            title={identityWarn ? identityWarn.text : undefined}
             onClick={prepareSync}
             className="px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-500/15 border border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40"
           >
@@ -511,10 +487,11 @@ function OverviewSection({
                 {!!syncPreview.ahead && <span className="text-amber-300"> · ↑{syncPreview.ahead} на отправку</span>}
                 {!!syncPreview.behind && <span className="text-cyan-300"> · ↓{syncPreview.behind} с remote</span>}
               </div>
-              <span className={syncPreview.complete ? 'text-xs font-semibold text-emerald-300' : 'text-xs font-semibold text-amber-300'}>
-                {syncPreview.complete ? 'Preview полный' : 'Preview неполный'}
-              </span>
+              <StatusChip tone={previewCompletenessLabel(syncPreview.complete).tone} label={previewCompletenessLabel(syncPreview.complete).text}>
+                {previewCompletenessLabel(syncPreview.complete).text}
+              </StatusChip>
             </div>
+            {previewWarn && <p role="alert" className="text-xs text-amber-300">⚠️ {previewWarn.text}</p>}
 
             {syncPreview.snapshot_files.length > 0 ? (
               <div className="space-y-1">
@@ -621,12 +598,13 @@ function OverviewSection({
         {/* Результат Sync показывается ВСЕГДА после попытки — и при успехе, и при ошибке.
             Заголовок честно называет итог, шаги показывают, что именно произошло. */}
         {syncResult && (
-          <div className="rounded-lg bg-gray-800/60 border border-gray-700 p-3 text-xs font-mono space-y-1">
+          <div aria-live="polite" className="rounded-lg bg-gray-800/60 border border-gray-700 p-3 text-xs font-mono space-y-1">
             {syncResult.ok ? (
               <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/50 p-3 font-sans space-y-1.5">
                 <div className="text-base font-bold text-emerald-300">
                   ✅ Актуально: локальная копия = GitHub
                 </div>
+                {pushVerified(syncResult) && <div><StatusChip tone="ok" label="push подтверждён (upstream = HEAD)">push подтверждён (upstream = HEAD)</StatusChip></div>}
                 <div className="text-emerald-200/90">
                   ветка <span className="font-mono text-cyan-300">{syncResult.steps.find(x => x.branch)?.branch || '?'}</span> · HEAD <span className="font-mono text-cyan-300">{syncResult.head}</span> — всё, что сейчас есть в GitHub, уже у тебя
                   {syncResult.upstream ? <> → upstream <span className="font-mono text-cyan-300">{syncResult.upstream}</span></> : null}
@@ -671,8 +649,8 @@ function OverviewSection({
             )}
             {syncResult.steps.map((s, i) => (
               <div key={i}>
-                <span className={s.ok === false ? 'text-red-400' : 'text-emerald-400'}>{s.ok === false ? '✗' : '✓'}</span>{' '}
-                <span className="text-gray-300">{s.step}</span>
+                <span aria-hidden="true" className={syncStepTone(s) === 'err' ? 'text-red-400' : syncStepTone(s) === 'ok' ? 'text-emerald-400' : 'text-gray-500'}>{s.ok === false ? '✗' : '✓'}</span>{' '}
+                <span className="text-gray-300">{syncStepLabel(s.step)}</span>
                 {s.branch ? <> · <span className="text-cyan-300">{s.branch}</span></> : null}
                 {s.sha ? <> · <span className="text-cyan-300">{s.sha}</span></> : null}
                 {s.note ? <> · <span className="text-gray-500">{s.note}</span></> : null}
@@ -811,6 +789,8 @@ function RepoInfoCard({ repoPath, status }: { repoPath: string; status: RepoStat
     return () => { alive = false; };
   }, [repoPath]);
 
+  const infoWarn = identityWarning(status);
+
   return (
     <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 space-y-1.5 text-sm">
       <div className="flex items-center gap-2 flex-wrap">
@@ -821,6 +801,7 @@ function RepoInfoCard({ repoPath, status }: { repoPath: string; status: RepoStat
         {status && status.ahead > 0 && <span className="text-emerald-400 text-xs">↑{status.ahead} не запушено</span>}
         {status && status.behind > 0 && <span className="text-amber-400 text-xs">↓{status.behind} не получено</span>}
       </div>
+      {infoWarn && <p role="alert" className="text-xs text-amber-300 break-words">⚠️ {infoWarn.text}</p>}
       {remote && remote.remotes.length > 0 ? (
         <div className="text-xs text-gray-400 space-y-0.5">
           {remote.remotes.map(rm => (
@@ -1051,7 +1032,7 @@ function ConfirmationBar({
   clear: () => void;
 }) {
   return (
-    <div className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 space-y-3">
+    <div role="alert" aria-live="assertive" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 space-y-3">
       <p className="text-sm text-amber-200 font-semibold">⚠️ Требуется подтверждение WRITE</p>
       <p className="text-sm text-amber-100">{pending.label}</p>
       <div className="flex items-center gap-2">
@@ -1086,6 +1067,7 @@ function SectionButton({ active, alert, onClick, children }: { active: boolean; 
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
         active

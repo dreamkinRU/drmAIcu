@@ -153,7 +153,8 @@ def _repo_status_locked(path):
     return {'ok': True, 'path': path, 'branch': branch, 'upstream': upstream,
             'ahead': ahead, 'behind': behind,
             'changed': bool(entries), 'entries': entries,
-            'snapshot': snapshot['snapshot'], 'snapshot_files': snapshot['files']}
+            'snapshot': snapshot['snapshot'], 'snapshot_files': snapshot['files'],
+            'detached': branch == 'HEAD'}
 
 
 def repo_log(path, limit=30):
@@ -409,6 +410,7 @@ def _repo_sync_preview_locked(path):
         'path': path,
         'branch': status.get('branch', ''),
         'upstream': status.get('upstream', ''),
+        'detached': status.get('detached', status.get('branch', '') == 'HEAD'),
         'snapshot': status['snapshot'],
         'snapshot_files': status['snapshot_files'],
         'changed': status.get('changed', False),

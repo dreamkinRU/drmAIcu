@@ -1,0 +1,261 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  UpdateDiagnostics,
+  UpdateHistoryRecord,
+  UpdateHistoryResponse,
+  UpdateJournal,
+  UpdateOverview,
+  UpdateOverviewResponse,
+  UpdatePatchesOverview,
+  UpdateProgress,
+  UpdateProgressResponse,
+  UpdateStateResponse,
+  UpdateVersions,
+} from '../../types';
+import { operationActivityLabel, updateAvailableLabel, updateSteps } from '../tabs/updatePresentation';
+import type { UpdateStepView } from '../tabs/updatePresentation';
+
+async function callUpdate(path: string, operationId?: string, manualConfirmation = false): Promise<UpdateStateResponse> {
+  const response = await fetch(path, {
+    method: path.endsWith('/state') ? 'GET' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    ...(operationId ? { body: JSON.stringify({ operation_id: operationId, manual_confirmation: manualConfirmation }) } : {}),
+  });
+  const data = await response.json().catch(() => ({ success: false, error: 'Сервер вернул некорректный ответ' }));
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || `HTTP ${response.status}`);
+  }
+  return data as UpdateStateResponse;
+}
+
+export interface UseUpdateWizardProps {
+  visible: boolean;
+  incomingRequest: number;
+  onBusyChange: (busy: boolean) => void;
+}
+
+export interface UseUpdateWizard {
+  journal: UpdateJournal | null;
+  versions: UpdateVersions | null;
+  updateAvailable: boolean | null;
+  diagnostics: UpdateDiagnostics | null;
+  patchesOverview: UpdatePatchesOverview | null;
+  versionError: boolean;
+  busy: boolean;
+  history: UpdateHistoryRecord[];
+  progress: UpdateProgress | null;
+  activity: string;
+  error: string;
+  confirmed: boolean;
+  setConfirmed: (value: boolean) => void;
+  restarting: boolean;
+  loaded: boolean;
+  copyStatus: string;
+  live: UpdateJournal | null;
+  state: string;
+  canCheck: boolean;
+  upToDate: boolean;
+  localOnly: boolean;
+  canApply: boolean;
+  environmentRepair: boolean;
+  canPrepare: boolean;
+  canRecover: boolean;
+  steps: UpdateStepView[];
+  latestReport: UpdateHistoryRecord | null;
+  refresh: () => Promise<void>;
+  run: (path: string, operationId?: string, manualConfirmation?: boolean) => Promise<void>;
+  restart: () => Promise<void>;
+  copyReport: (item: UpdateHistoryRecord) => Promise<void>;
+}
+
+const NO_INCOMING_BLOCKER = 'Нет входящих коммитов для обновления.';
+
+export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseUpdateWizardProps): UseUpdateWizard {
+  const [journal, setJournal] = useState<UpdateJournal | null>(null);
+  const [versions, setVersions] = useState<UpdateVersions | null>(null);
+  const [updateAvailable, setUpdateAvailable] = useState<boolean | null>(null);
+  const [diagnostics, setDiagnostics] = useState<UpdateDiagnostics | null>(null);
+  const [patchesOverview, setPatchesOverview] = useState<UpdatePatchesOverview | null>(null);
+  const [versionError, setVersionError] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    let stopped = false;
+    let timer: number;
+    async function poll() {
+      try {
+        const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+        const data = (await response.json()) as UpdateOverviewResponse;
+        const overview: UpdateOverview | undefined = data?.overview;
+        if (!response.ok || !data.success || !overview?.versions) throw new Error('overview unavailable');
+        if (!stopped) {
+          setVersions(overview.versions);
+          setDiagnostics(overview.diagnostics || null);
+          setPatchesOverview(overview.patches || null);
+          setUpdateAvailable(
+            typeof overview.update_available === 'boolean'
+              ? overview.update_available
+              : updateAvailableLabel(overview.versions) === 'да',
+          );
+          setVersionError(false);
+        }
+      } catch {
+        if (!stopped) { setVersions(null); setVersionError(true); }
+      }
+      if (!stopped) timer = window.setTimeout(poll, 5000);
+    }
+    void poll();
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [visible]);
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<UpdateHistoryRecord[]>([]);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
+  const [activity, setActivity] = useState('');
+  const [error, setError] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
+  const running = useRef(false);
+  const requestStarted = useRef(0);
+  const consumedRequest = useRef(0);
+  const restartId = useRef<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const result = await callUpdate('/api/updates/state');
+      setJournal(result.journal || null);
+      setLoaded(true);
+    } catch (e: any) {
+      setError(e?.message || 'Не удалось получить состояние Update Manager');
+    }
+  }, []);
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const r = await fetch('/api/updates/history');
+      const data = (await r.json()) as UpdateHistoryResponse;
+      if (r.ok && Array.isArray(data.history)) setHistory(data.history);
+    } catch { /* old server or restart; keep existing records */ }
+  }, []);
+  useEffect(() => { if (visible && !running.current && !restarting && incomingRequest === consumedRequest.current) { void refresh(); void refreshHistory(); } }, [visible, refresh, refreshHistory]);
+  useEffect(() => { onBusyChange(busy || restarting); }, [busy, restarting, onBusyChange]);
+  useEffect(() => {
+    if (!busy && !restarting && !['APPLYING', 'RESTORING', 'PREPARING'].includes(journal?.state || '')) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const r = await fetch('/api/updates/progress');
+        const data = (await r.json()) as UpdateProgressResponse;
+        if (active && r.ok && data.progress?.id) {
+          const snapshot = data.progress;
+          const fresh = Date.parse(snapshot.updated_at || '') >= requestStarted.current - 1000;
+          if (!busy || fresh) setProgress(snapshot);
+          if (!busy && !restarting && snapshot.state && !['APPLYING', 'RESTORING', 'PREPARING'].includes(snapshot.state)) void refresh();
+        }
+      } catch { /* restart or old server */ }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 1200);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [busy, restarting, journal?.state, refresh]);
+
+  const run = async (path: string, operationId?: string, manualConfirmation = false) => {
+    if (running.current || restarting) return;
+    running.current = true;
+    requestStarted.current = Date.now();
+    setBusy(true);
+    setProgress(null);
+    setActivity(operationActivityLabel(path));
+    setError('');
+    try {
+      const result = await callUpdate(path, operationId, manualConfirmation);
+      setJournal(result.plan || result.journal || null);
+      setConfirmed(false);
+      if (path.endsWith('/incoming') && result.journal?.state === 'RESTART_REQUIRED') {
+        restartId.current = result.journal.id || null;
+        await callUpdate('/api/updates/restart', result.journal.id);
+        setRestarting(true);
+      }
+    } catch (e: any) {
+      await refresh();
+      setError(e?.message || 'Операция обновления завершилась ошибкой');
+    } finally {
+      running.current = false;
+      setBusy(false);
+      void refreshHistory();
+    }
+  };
+
+  useEffect(() => {
+    if (incomingRequest <= consumedRequest.current) return;
+    consumedRequest.current = incomingRequest;
+    if (!running.current && !restarting) void run('/api/updates/incoming');
+  }, [incomingRequest]);
+
+  const live = busy ? (progress?.id ? progress : null) : restarting ? (progress?.id ? progress : journal) : journal;
+  const state = live?.state || 'IDLE';
+  const canCheck = loaded && ['IDLE', 'CHECKED', 'COMPLETED', 'FAILED'].includes(state);
+  const restart = async () => {
+    if (running.current || restarting) return;
+    restartId.current = journal?.id || null;
+    setRestarting(true);
+    setError('');
+    try {
+      await callUpdate('/api/updates/restart', journal?.id);
+    } catch (e: any) {
+      setError(e?.message || 'Не удалось запросить перезапуск');
+      setRestarting(false);
+    }
+  };
+  useEffect(() => {
+    if (!restarting) return;
+    let cancelled = false;
+    const started = Date.now();
+    let timer: number;
+    const poll = async () => {
+      try {
+        const response = await fetch('/api/updates/state', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+        const data = (await response.json()) as UpdateStateResponse;
+        if (cancelled) return;
+        if (response.ok && restartId.current && data.journal?.id === restartId.current && data.journal?.state === 'COMPLETED') {
+          window.location.reload();
+          return;
+        }
+      } catch { /* server restarting */ }
+      if (cancelled) return;
+      if (Date.now() - started > 90000) {
+        setRestarting(false);
+        setError('Перезапуск не подтверждён. Проверьте окно watchdog и обновите страницу.');
+        return;
+      }
+      timer = window.setTimeout(poll, 1500);
+    };
+    timer = window.setTimeout(poll, 1500);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [restarting]);
+  const latestReport = journal?.state === 'COMPLETED' ? journal : history.find(item => item.state === 'COMPLETED') || null;
+  const blockers = (journal?.blockers || []).filter((x: string) => x !== NO_INCOMING_BLOCKER);
+  const upToDate = state === 'CHECKED' && journal?.ahead === 0 && journal?.behind === 0 && !blockers.length;
+  const localOnly = state === 'CHECKED' && journal?.behind === 0 && ((journal?.ahead ?? 0) > 0 || (journal?.local_files?.length ?? 0) > 0);
+  const canApply = state === 'CHECKED' && (journal?.behind ?? 0) > 0 && !(journal?.blockers || []).length;
+  const environmentRepair = state === 'UPDATE_NEEDS_REPAIR' && journal?.local_changes_restored === true;
+  const canPrepare = state === 'CODE_UPDATED' || environmentRepair;
+  const canRecover = !environmentRepair && ['APPLYING', 'RECOVERY_REQUIRED', 'UPDATE_NEEDS_REPAIR', 'RESTORING', 'PREPARING'].includes(state);
+  const steps = updateSteps(state);
+
+  const copyReport = useCallback(async (item: UpdateHistoryRecord) => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(item, null, 2));
+      setCopyStatus('Диагностический отчёт скопирован');
+    } catch {
+      setCopyStatus('Не удалось скопировать отчёт');
+    }
+  }, []);
+
+  return {
+    journal, versions, updateAvailable, diagnostics, patchesOverview, versionError,
+    busy, history, progress, activity, error, confirmed, setConfirmed, restarting, loaded, copyStatus,
+    live, state, canCheck, upToDate, localOnly, canApply, environmentRepair, canPrepare, canRecover,
+    steps, latestReport, refresh, run, restart, copyReport,
+  };
+}
