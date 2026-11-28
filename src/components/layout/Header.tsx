@@ -156,6 +156,13 @@ export default function Header(props: HeaderProps) {
               </button>
             </Tooltip>
 
+            <Tooltip text="Навыки: markdown-first (skill.md + tool.schema.json), capabilities <skill>.<cap> через Gateway" position="bottom">
+              <button onClick={() => setActiveTab('skills')} className={navBtnClass('skills')}>
+                <span>🧩</span>
+                <span>Навыки</span>
+              </button>
+            </Tooltip>
+
             <Tooltip text="Репозитории: локальный git и синхронизация с GitHub (замена sync.bat)" position="bottom">
               <button onClick={() => setActiveTab('repositories')} className={navBtnClass('repositories')}>
                 <span>🗂</span>

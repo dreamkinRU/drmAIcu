@@ -159,7 +159,8 @@ export type TabId =
   | 'repositories'
   | 'updates'
   | 'voice'
-  | 'mcp';
+  | 'mcp'
+  | 'skills';
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
 
@@ -767,4 +768,89 @@ export interface VoiceSynthResponse {
   speed?: number;
   elapsed_ms?: number;
   correlation_id?: string;
+}
+
+// === Навыки (SKILL, lane3 Phase B: R-038..R-041) — markdown-first, capabilities через Gateway ===
+
+export interface SkillCapabilityInfo {
+  id: string;
+  name: string;
+  target: string;
+  skill?: string;
+  permission?: string | null;
+  policy?: string | null;
+  schema?: Record<string, unknown> | null;
+  description?: string;
+  source?: string;
+}
+
+export interface SkillInfo {
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  format_version?: string;
+  valid: boolean;
+  errors: string[];
+  capabilities: SkillCapabilityInfo[];
+  files: Record<string, string>;
+  loaded_at: string;
+  instructions?: string;
+  schema?: Record<string, unknown> | null;
+  path?: string;
+}
+
+export interface SkillMetrics {
+  skill_execution_latency_p50_ms: number | null;
+  exec_count: number;
+  exec_errors: number;
+  latency_window: number;
+}
+
+export interface SkillExecResult {
+  success: boolean;
+  code?: string;
+  error?: string;
+  errors?: string[];
+  status?: string;
+  capability?: string;
+  target?: string;
+  result?: unknown;
+  confirmation?: PluginConfirmation;
+}
+
+export interface SkillIndexEntry {
+  version: string;
+  files: Record<string, string>;
+  source?: string;
+  imported_at?: string;
+  updated_at?: string;
+}
+
+export interface SkillIndex {
+  schema_version: number;
+  owner?: string;
+  packages: Record<string, SkillIndexEntry>;
+}
+
+export interface SkillPreviewResult {
+  success: boolean;
+  name?: string;
+  diff?: string;
+  errors?: string[];
+  changed?: boolean;
+  code?: string;
+  error?: string;
+}
+
+export interface SkillImportResult {
+  success: boolean;
+  code?: string;
+  error?: string;
+  name?: string;
+  rev?: string;
+  diff?: string;
+  entry?: SkillIndexEntry;
+  errors?: string[];
+  skill?: SkillInfo;
 }

@@ -180,21 +180,25 @@
 
 ### 4.2 Навыки (SKILL)
 
-#### R-038 · SKILL-01 — Markdown-first skill format spec — P1, PROPOSED
+#### R-038 · SKILL-01 — Markdown-first skill format spec — P1, DONE (lane3 SKILL, issue #100)
 - **Суть:** формат навыка = `.md` манифест (инструкции + `tool.schema.json`) в `data/skills/<name>/`; Python-плагины v1.2 остаются для low-level tools (ADR-11). Навыки вызывают capabilities только через Gateway.
 - **Поля:** зависимости: R-016/R-018; приёмка: schema validation при load, skills без подтверждённых прав не выполняют ни одного WRITE.
+- **DONE (lane3, issue #100):** формат v1.0 зафиксирован в `docs/SKILLS.md` + `core/skills/`: `data/skills/<name>/skill.md` (строгий frontmatter: name/version/description/author/capabilities) + `tool.schema.json`; schema validation при load (`core/skills/schema.py`); Python-плагины не смешиваются (ADR-11); seed `data/skills/repo-status/`; тесты `tests/test_skills_format.py`.
 
-#### R-039 · SKILL-02 — Skill loader & cache — P1, PROPOSED
+#### R-039 · SKILL-02 — Skill loader & cache — P1, DONE (lane3 SKILL, issue #100)
 - **Суть:** загрузка, кэш, hot-reload навыков; вызов capabilities через существующий механизм, без прямого кода.
 - **Поля:** зависимости: R-038; метрики: skill_execution_latency_p50 ≤ 200 ms; приёмка: unknown capability/malformed params/replay/expired confirmation отклоняются — тесты наследуют приёмку AI-01.
+- **DONE (lane3, issue #100):** `core/skills/manager.py::SkillManager` — load + cache + hot-reload по сигнатурам (mtime_ns,size); capabilities `<skill>.<cap>` только через gateway (`GET /api/skills/capabilities`, `POST /api/skills/exec` → `PluginManager.exec`, без прямых side-effects); unknown/malformed/replay → структурные ошибки (`unknown_capability`/`invalid_params`/`confirmation_invalid`); метрика skill_execution_latency_p50 ≤ 200 ms (`GET /api/skills/metrics` + core/obs); тесты `tests/test_skills_loader.py`, `tests/test_skills_api.py`.
 
-#### R-040 · SKILL-03 — Skill editor UI — P2, PROPOSED
+#### R-040 · SKILL-03 — Skill editor UI — P2, DONE (lane3 SKILL, issue #100)
 - **Суть:** UI-редактор .md-навыков с превью capabilities и валидацией schema.
 - **Поля:** зависимости: R-038, R-039; приёмка: превью diff, валидация, откат.
+- **DONE (lane3, issue #100):** таб «Навыки» (`src/components/tabs/SkillsTab.tsx` + `useSkills.ts` + `services/skills.ts`, TabId `'skills'`, кнопка в Header, рендер в App.tsx) поверх `api/routes_skills.py`: превью capabilities (id→target, permission/policy, schema), редактор skill.md + tool.schema.json, dry-run валидация, preview diff, rev-бэкапы и откат в `data/skills/.backups/`; тесты `tests/test_skills_api.py`, `tests/test_skills_ui.py`.
 
-#### R-041 · SKILL-04 — Skill marketplace local index — P2, PROPOSED
+#### R-041 · SKILL-04 — Skill marketplace local index — P2, DONE (lane3 SKILL, issue #100)
 - **Суть:** локальный индекс пакетов навыков (без публикации вне v1.0, ADR-07); позже — signing/verification (MKT-01, R-062).
 - **Поля:** зависимости: R-038; приёмка: импорт пакета = diff rev/validate + подпись/хеш в манифесте; injection-сценарии закрыты.
+- **DONE (lane3, issue #100):** локальный индекс `data/skills/index.json` (STORAGE_CONTRACT envelope, fail closed на unknown schema); импорт = staging + diff rev/validate + sha256 обоих файлов в index (`POST /api/skills/import`); injection отключён (только skill.md + tool.schema.json, no links, код не исполняется); публикации v1.0 нет (ADR-07); тесты `tests/test_skills_index.py`.
 
 ### 4.3 MCP
 
@@ -643,6 +647,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | HOTFIX-3.19.15 | 28.11.2026 | updater шаг 2: park large untracked (>32MB) вне stash/bundle, _BACKUP_TIMEOUT=600, active_step backup:park/stash/bundle; возврат в prepare/recover |
 | LANE3-VOICE | 28.11.2026 | Issue #102, ветка `vibe/lane3-voice-phase-b-df2011` (draft PR): R-033..R-037 PROPOSED→DONE — `core/voice/` (store/asr/vad/tts/loop), `api/routes_voice.py` (+1 строка в `api/__init__.py` ALL_ROUTERS), `src/components/tabs/VoiceTab.tsx` + TabId 'voice' + кнопка в Header, `data/voice/` (README + models.json; бинарники/ключи в .gitignore), `docs/VOICE.md`, `tests/test_voice_*.py` (моки ASR/TTS, без скачиваний); ROADMAP §4.1 R-033..R-037 → DONE; CHANGELOG append; local-first VRAM-aware (tiers + LRU eviction ≥85%), cloud ASR только opt-in (R-037); CI green (pytest + typecheck/build) |
 | LANE3-MCP | 28.11.2026 | Issue #101, ветка `vibe/lane3-mcp-phase-b-df2011` (draft PR): R-042..R-045 (MCP-01..04) DONE — `core/mcp/` (client.py MCP client adapter: внешние MCP-servers → capabilities `mcp.<server>.<tool>` в Capability Gateway R-018, classification read/write/critical, default CRITICAL; server.py экспорт drmAIcu как MCP-server для IDE, stdio `python -m core.mcp.server` + streamable/SSE, только READ на первом этапе; transports.py stdio+SSE+streamable, launch/stop/health, SSRF validate_url + loopback-only, malformed-ответы не роняют ядро; auth.py единый identity, sync permissions, изоляция секретов env, redaction), REST `api/routes_mcp.py` + ALL_ROUTERS, UI `McpTab.tsx` + TabId `mcp` + Header, `data/mcp/servers.json` (runtime, .gitignore), `docs/MCP_INTEGRATION.md`, тесты `tests/test_mcp_*.py` (34); mutating /api/mcp/* под origin-guard SEC-01, WRITE/CRITICAL MCP-операции через confirmation Gateway, метрика mcp_tool_call_latency_p50 ≤ 150 мс |
+| LANE3-SKILL | 28.11.2026 | R-038..R-041 DONE (ветка `vibe/lane3-skill-phase-b-df2011`, draft PR, issue #100): markdown-first skills — `core/skills/**` (формат skill.md + tool.schema.json, loader/cache/hot-reload, exec `<skill>.<cap>` только через Capability Gateway), `api/routes_skills.py` (один роутер в ALL_ROUTERS), SkillsTab + TabId `skills`, seed `data/skills/repo-status/`, локальный индекс `data/skills/index.json` + импорт (diff rev/validate + sha256, injection отключён, ADR-07), `docs/SKILLS.md`; ROADMAP_CONSOLIDATED §4.2 → DONE; тесты `tests/test_skills_*.py` (35) |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

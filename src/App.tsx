@@ -25,11 +25,13 @@ import LogsTab from './components/tabs/LogsTab';
 import TasksTab from './components/tabs/TasksTab';
 import PatchesTab from './components/tabs/PatchesTab';
 import PluginsTab from './components/tabs/PluginsTab';
+import SkillsTab from './components/tabs/SkillsTab';
 import RepositoriesTab from './components/tabs/RepositoriesTab';
 import McpTab from './components/tabs/McpTab';
 import UpdateWizardTab from './components/tabs/UpdateWizardTab';
 import VoiceTab from './components/tabs/VoiceTab';
 import { usePlugins } from './hooks/usePlugins';
+import { useSkills } from './hooks/useSkills';
 import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
 
 export default function App() {
@@ -41,6 +43,7 @@ export default function App() {
   const [incomingBusy, setIncomingBusy] = useState(false);
   useEffect(() => { void loadAppVersionApi().then(v => setAppVersion(v)); }, []);
   const pluginCtl = usePlugins();
+  const skillsCtl = useSkills();
   const { codeIssues, fixCodeIssue, fixAll } = useCodeIssues();
   const {
     taskList, newTaskText, setNewTaskText,
@@ -417,6 +420,9 @@ export default function App() {
 
         {activeTab === 'voice' && <VoiceTab />}
         {activeTab === 'mcp' && <McpTab />}
+        {activeTab === 'skills' && (
+          <SkillsTab ctl={skillsCtl} addLog={addLog} />
+        )}
 
         <div hidden={activeTab !== 'updates'}>
           <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} />

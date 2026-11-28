@@ -1,0 +1,191 @@
+import {
+  SkillCapabilityInfo,
+  SkillExecResult,
+  SkillImportResult,
+  SkillIndex,
+  SkillInfo,
+  SkillMetrics,
+  SkillPreviewResult,
+} from '../types';
+
+async function j<T>(res: Response): Promise<T | null> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSkills(): Promise<{ skills: SkillInfo[]; metrics: SkillMetrics } | null> {
+  try {
+    const res = await fetch('/api/skills');
+    const data = await j<{ success: boolean; skills: SkillInfo[]; metrics: SkillMetrics }>(res);
+    return data?.success ? { skills: data.skills, metrics: data.metrics } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSkillCapabilities(): Promise<SkillCapabilityInfo[] | null> {
+  try {
+    const res = await fetch('/api/skills/capabilities');
+    const data = await j<{ success: boolean; capabilities: SkillCapabilityInfo[] }>(res);
+    return data?.success && Array.isArray(data.capabilities) ? data.capabilities : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSkillMetrics(): Promise<SkillMetrics | null> {
+  try {
+    const res = await fetch('/api/skills/metrics');
+    const data = await j<{ success: boolean; metrics: SkillMetrics }>(res);
+    return data?.success ? data.metrics : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSkill(name: string): Promise<SkillInfo | null> {
+  try {
+    const res = await fetch(`/api/skills/${encodeURIComponent(name)}`);
+    const data = await j<{ success: boolean; skill: SkillInfo }>(res);
+    return data?.success ? data.skill : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSkillSource(name: string): Promise<{ skill_md: string; tool_schema: string } | null> {
+  try {
+    const res = await fetch(`/api/skills/${encodeURIComponent(name)}/source`);
+    const data = await j<{ success: boolean; files: Record<string, string> }>(res);
+    return data?.success ? { skill_md: data.files['skill.md'] ?? '', tool_schema: data.files['tool.schema.json'] ?? '' } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSkillIndex(): Promise<SkillIndex | null> {
+  try {
+    const res = await fetch('/api/skills/index');
+    const data = await j<{ success: boolean; index: SkillIndex }>(res);
+    return data?.success ? data.index : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function execSkillCapability(
+  capability: string,
+  params: unknown,
+  confirmationToken?: string,
+): Promise<SkillExecResult> {
+  try {
+    const res = await fetch('/api/skills/exec', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ capability, params: params ?? {}, confirmation_token: confirmationToken ?? null }),
+    });
+    const data = await j<SkillExecResult>(res);
+    return data ?? { success: false, error: `HTTP ${res.status}` };
+  } catch {
+    return { success: false, error: 'backend недоступен' };
+  }
+}
+
+export async function createSkill(name: string, content: string, schema: string): Promise<{ ok: boolean; error?: string; errors?: string[] }> {
+  try {
+    const res = await fetch('/api/skills', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, content, schema }),
+    });
+    const data = await j<{ success: boolean; error?: string; errors?: string[] }>(res);
+    return data?.success ? { ok: true } : { ok: false, error: data?.error, errors: data?.errors };
+  } catch {
+    return { ok: false, error: 'backend недоступен' };
+  }
+}
+
+export async function updateSkill(
+  name: string,
+  content?: string,
+  schema?: string,
+): Promise<{ ok: boolean; error?: string; errors?: string[] }> {
+  try {
+    const res = await fetch(`/api/skills/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content, schema }),
+    });
+    const data = await j<{ success: boolean; error?: string; errors?: string[] }>(res);
+    return data?.success ? { ok: true } : { ok: false, error: data?.error, errors: data?.errors };
+  } catch {
+    return { ok: false, error: 'backend недоступен' };
+  }
+}
+
+export async function validateSkillDraft(
+  name: string,
+  content?: string,
+  schema?: string,
+): Promise<{ success: boolean; errors: string[] }> {
+  try {
+    const res = await fetch(`/api/skills/${encodeURIComponent(name)}/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content, schema }),
+    });
+    const data = await j<{ success: boolean; errors: string[] }>(res);
+    return data ?? { success: false, errors: ['backend недоступен'] };
+  } catch {
+    return { success: false, errors: ['backend недоступен'] };
+  }
+}
+
+export async function previewSkillDiff(name: string, content?: string, schema?: string): Promise<SkillPreviewResult> {
+  try {
+    const res = await fetch(`/api/skills/${encodeURIComponent(name)}/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content, schema }),
+    });
+    return (await j<SkillPreviewResult>(res)) ?? { success: false, error: `HTTP ${res.status}` };
+  } catch {
+    return { success: false, error: 'backend недоступен' };
+  }
+}
+
+export async function rollbackSkill(name: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`/api/skills/${encodeURIComponent(name)}/rollback`, { method: 'POST' });
+    const data = await j<{ success: boolean; error?: string }>(res);
+    return data?.success ? { ok: true } : { ok: false, error: data?.error || 'откат не удался' };
+  } catch {
+    return { ok: false, error: 'backend недоступен' };
+  }
+}
+
+export async function deleteSkill(name: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`/api/skills/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    const data = await j<{ success: boolean; error?: string }>(res);
+    return data?.success ? { ok: true } : { ok: false, error: data?.error || 'удаление не удалось' };
+  } catch {
+    return { ok: false, error: 'backend недоступен' };
+  }
+}
+
+export async function importSkillPackage(source: string): Promise<SkillImportResult> {
+  try {
+    const res = await fetch('/api/skills/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source }),
+    });
+    return (await j<SkillImportResult>(res)) ?? { success: false, error: `HTTP ${res.status}` };
+  } catch {
+    return { success: false, error: 'backend недоступен' };
+  }
+}
