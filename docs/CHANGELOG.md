@@ -4,6 +4,8 @@
 
 - Update Manager (UPD-06): намеренные локальные удаления отделены от сохраняемых изменений — локальный реестр `data/updater/intentional_deletions.json` + `git update-index --skip-worktree`; `check()` возвращает `deleted_files`/`intentional_deletions` и не включает такие файлы в `local_changes`/`local_files`; `apply()` не кладёт их в backup stash и не восстанавливает после fast-forward; unmark восстанавливает файл из индекса. API: GET/POST/DELETE `/api/updates/intentional-deletions`; UI: кнопки «намеренное удаление»/«вернуть файл» в мастере обновления. Тесты: `tests/test_update_intentional_deletions.py` (7 passed).
 
+- Update Manager: восстановление локальных изменений после fast-forward при конфликте с входящими больше не обрывается с «Index was not unstashed»: fallback на прямой checkout из backup stash (staged — через `reset <stash^2> -- path`, untracked — из `stash^3`, удаления — из worktree), конфликтующие пути записываются в `journal.restore_conflicts` и показываются в UI; локальные версии не теряются (backup ref + bundle). Тесты: `tests/test_update_restore_conflicts.py` (4 passed).
+
 ## v.3.19.8 Model (Текущая) — 27.11.2026
 
 - Update Manager: независимый read-only снимок запущенной версии, Git HEAD и локального origin/main, доступный без журнала обновлений; повторное чтение и явная диагностика вместо пустых полей.

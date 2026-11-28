@@ -299,6 +299,16 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         </div>
       )}
 
+      {Array.isArray(journal?.restore_conflicts) && journal.restore_conflicts.length > 0 && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">
+          <b>Локальные изменения восстановлены без конфликтов (режим: {journal.restore_mode || 'checkout-fallback'}).</b>
+          <span className="text-amber-100/80"> Для перечисленных файлов в рабочей директории оставлена ваша локальная версия поверх обновлённого кода; входящая версия — в Git HEAD. Резервная копия: <code className="font-mono text-xs">{journal.backup_ref}</code></span>
+          <ul className="list-disc ml-5 mt-1 font-mono text-xs text-amber-100/80">
+            {journal.restore_conflicts.map((file: string) => <li key={file}>{file}</li>)}
+          </ul>
+        </div>
+      )}
+
       <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-3">
         <div className="flex items-center gap-2">
           <span className="text-cyan-300 font-bold">01</span>
