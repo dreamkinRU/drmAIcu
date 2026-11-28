@@ -1,11 +1,40 @@
 # drmAIcu — История изменений
 
-## v3.19.15 Model (Текущая) — 28.11.2026 — hotfix(updater): шаг 2 «Резервирование и обновление» больше не зависает на больших untracked-файлах
+## v3.19.16 Model (Текущая) — 28.11.2026 — Phase B (lane3), PR #103–#105: VOICE + SKILL + MCP
 
-- Большие untracked-файлы (>32 МБ, напр. «рассужденияAI.txt») до stash выносятся в `data/updater/parked/<id>/` (`_park_large_untracked`), stash/bundle идут быстро; после завершения операции файлы возвращаются на место (`_unpark_files`, конфликт → `<path>.update-conflict` в `restore_conflicts`).
-- Таймауты backup-операций (stash/bundle) подняты до 600 с (`_BACKUP_TIMEOUT`); подшаги записываются в journal: `backup:park` / `backup:stash` / `backup:bundle`.
-- Возврат parked-файлов добавлен в `prepare()` и во все финальные ветки `recover()`.
 
+**Lane3 VOICE (PR #103, issue #102): R-033..R-037 → DONE**
+
+**Lane3 VOICE (R-033..R-037) → DONE** — голосовой интерфейс, local-first, VRAM-aware; облако только opt-in (R-037):
+- **R-033 VOICE-01 (hybrid ASR)**: `core/voice/asr.py` — faster-whisper tiers small/medium/large, VRAM-aware выбор tier, LRU-eviction backend'ов при VRAM ≥ 85%, длинное аудио/низкая confidence → large-v3 (hybrid), `wer()`; метрики OBS `voice.asr.*`; POST /api/voice/transcribe.
+- **R-034 VOICE-02 (VAD + PTT + wake word)**: `core/voice/vad.py` — energy-VAD (stdlib, PCM16), push-to-talk, openWakeWord lazy и ВЫКЛ по умолчанию; false-trigger counter `voice.vad.false_triggers`.
+- **R-035 VOICE-03 (TTS local)**: `core/voice/tts.py` — Piper (Kokoro fallback), выбор голоса из `data/voice/models.json`, clamp скорости, строго offline, journal «что сказано», p95 gauge; POST /api/voice/synthesize.
+- **R-036 VOICE-04 (voice loop)**: `core/voice/loop.py` — речь → ASR → intent → structured action через Capability Gateway R-018 (WRITE/CRITICAL → confirmation_required, явное подтверждение) → TTS-ответ; barge-in; e2e p50 gauge `voice.e2e_ms.p50` (цель ≤ 1500 мс); POST /api/voice/turn; `agent_engine.py` не менялся (gateway через api.shared.get_engine, lazy).
+- **R-037 VOICE-05 (cloud ASR fallback)**: opt-in только через POST /api/voice/cloud-consent (consent.json, по умолчанию ВЫКЛ); SSRF-gate validate_url + запрет loopback/private; ключ — env/OS credential store, redaction + journal + counter `voice.asr.cloud`.
+- Файлы: `core/voice/{__init__,store,asr,vad,tts,loop}.py`, `api/routes_voice.py` (+1 строка `ALL_ROUTERS` в `api/__init__.py`), `src/components/tabs/VoiceTab.tsx` + `TabId 'voice'` + tab в `App.tsx` + кнопка в `Header.tsx`, `data/voice/{README.md,models.json}` (бинарники/ключи/journal — в .gitignore), `docs/VOICE.md`, `tests/test_voice_{asr,vad,tts,loop,api}.py` (моки ASR/TTS, без скачиваний; e2e REST без nicegui).
+- ROADMAP_CONSOLIDATED §4.1: R-033..R-037 → DONE + journal-строка LANE3-VOICE в §13. Версия не bump'ается (владелец релиза).
+- Проверено локально: `python -m pytest tests -q` (555 passed, 3 skipped), `npm run typecheck`, `npm run build`, `npm run test:frontend`; CI — green.
+
+**Lane3 MCP (PR #104, issue #101): R-042..R-045 → DONE**
+
+- MCP-01 (R-042): MCP client adapter — `core/mcp/client.py`: внешние MCP-servers из `data/mcp/servers.json` (runtime, .gitignore) подключаются как capabilities `mcp.<server>.<tool>` в Capability Gateway (R-018); классификация read/write/critical (default CRITICAL, ADR-10); исполнение строго через Gateway — READ auto, WRITE/CRITICAL → confirmation single-use token TTL 15 мин; метрика mcp_tool_call_latency_p50 ≤ 150 мс (`GET /api/mcp/metrics`).
+- MCP-02 (R-043): MCP server export — `core/mcp/server.py`: drmAIcu как MCP-server для IDE (Cursor/Claude Desktop/Cline) через stdio (`python -m core.mcp.server`) и streamable HTTP (`POST /api/mcp/rpc`, `GET /api/mcp/sse`); только READ capabilities на первом этапе; сниппет — `GET /api/mcp/export`.
+- MCP-03 (R-044): transports — `core/mcp/transports.py`: stdio + SSE + streamable, launch/stop/health; SSRF: URL проходит guards.validate_url (SEC-01) + loopback-only для sse/streamable; изоляция секретов (env allowlist + резолв `${VAR}`/`{"secret": ...}` из OS env), redaction в логах (SEC-02); malformed-ответы → McpTransportError, ядро не падает.
+- MCP-04 (R-045): auth & permission bridging — `core/mcp/auth.py`: единый identity `drmAIcu-local` (без секретов), sync permissions MCP↔Gateway (`PUT /api/mcp/permissions` → persist + re-register), threat-model (auth bridging / sync permissions / malicious MCP-server; mitigation SANDBOX-01/02, R-060/R-061, Phase D) в `docs/MCP_INTEGRATION.md`.
+- REST `api/routes_mcp.py` (в ALL_ROUTERS): `/api/mcp/{overview,servers,servers/{id}/start|stop|health,tools,tools/call,permissions,export,metrics,rpc,sse,config-path}`; mutating /api/mcp/* под глобальным origin-guard SEC-01 (main.py).
+- UI: таб «MCP» (`src/components/tabs/McpTab.tsx`, TabId `mcp` в `src/types/index.ts`, кнопка в Header, `src/services/mcp.ts`): серверы start/stop/health, tools с level/policy, вызов через Gateway с approve confirmation, permissions bridge, экспорт-конфиг IDE, метрики p50.
+- Тесты: `tests/test_mcp_transports.py`, `tests/test_mcp_auth.py`, `tests/test_mcp_client.py`, `tests/test_mcp_server.py`, `tests/test_mcp_api.py` (34, fake stdio/HTTP MCP-server); `docs/MCP_INTEGRATION.md`; ROADMAP_CONSOLIDATED §4.3 R-042..R-045 → DONE + §13 LANE3-MCP.
+
+
+**Lane3 SKILL (PR #105, issue #100): R-038..R-041 → DONE**
+
+- SKILL-01 (R-038) DONE: markdown-first формат навыка — `data/skills/<name>/skill.md` (строгий frontmatter: name/version/description/author/capabilities) + `tool.schema.json`; schema validation при load (`core/skills/schema.py`); Python-плагины отдельным слоем (ADR-11); seed `data/skills/repo-status/`; `docs/SKILLS.md`.
+- SKILL-02 (R-039) DONE: `core/skills/manager.py` — load + cache + hot-reload (сигнатуры mtime_ns,size); capabilities `<skill>.<cap>` только через Capability Gateway (`GET /api/skills/capabilities`, `POST /api/skills/exec` → PluginManager.exec); unknown/malformed/replay → структурные ошибки; метрика skill_execution_latency_p50 ≤ 200 ms (`/api/skills/metrics` + core/obs).
+- SKILL-03 (R-040) DONE: UI-редактор .md-навыков — таб «Навыки» (`SkillsTab.tsx`, TabId `skills`, Header/App), превью capabilities, dry-run валидация, preview diff, rev-бэкапы + откат; REST в `api/routes_skills.py` (один роутер в ALL_ROUTERS).
+- SKILL-04 (R-041) DONE: локальный индекс пакетов `data/skills/index.json` (envelope, fail closed) + импорт = diff rev/validate + sha256 в манифесте; injection отключён; без публикации v1.0 (ADR-07).
+- Тесты: `tests/test_skills_format.py`, `test_skills_loader.py`, `test_skills_api.py`, `test_skills_index.py`, `test_skills_ui.py` (35 passed); ROADMAP_CONSOLIDATED §4.2 R-038..R-041 → DONE, §13 append LANE3-SKILL.
+
+## v.3.19.15 Model — 28.11.2026 — hotfix(updater): шаг 2 «Резервирование и обновление» больше не зависает на больших untracked-файлах
 ## v.3.19.14 Model — 28.11.2026 — Phase A хвост (lane2), PR #97–#99
 
 **Lane2 CI/OPS (PR #97, issue #94): R-028/R-029/R-030 → DONE**
@@ -680,31 +709,3 @@
 
 
 
-## v3.19.15 Model — 28.11.2026 — lane3 VOICE (Phase B, issue #102, draft PR, ветка vibe/lane3-voice-phase-b-df2011)
-
-**Lane3 VOICE (R-033..R-037) → DONE** — голосовой интерфейс, local-first, VRAM-aware; облако только opt-in (R-037):
-- **R-033 VOICE-01 (hybrid ASR)**: `core/voice/asr.py` — faster-whisper tiers small/medium/large, VRAM-aware выбор tier, LRU-eviction backend'ов при VRAM ≥ 85%, длинное аудио/низкая confidence → large-v3 (hybrid), `wer()`; метрики OBS `voice.asr.*`; POST /api/voice/transcribe.
-- **R-034 VOICE-02 (VAD + PTT + wake word)**: `core/voice/vad.py` — energy-VAD (stdlib, PCM16), push-to-talk, openWakeWord lazy и ВЫКЛ по умолчанию; false-trigger counter `voice.vad.false_triggers`.
-- **R-035 VOICE-03 (TTS local)**: `core/voice/tts.py` — Piper (Kokoro fallback), выбор голоса из `data/voice/models.json`, clamp скорости, строго offline, journal «что сказано», p95 gauge; POST /api/voice/synthesize.
-- **R-036 VOICE-04 (voice loop)**: `core/voice/loop.py` — речь → ASR → intent → structured action через Capability Gateway R-018 (WRITE/CRITICAL → confirmation_required, явное подтверждение) → TTS-ответ; barge-in; e2e p50 gauge `voice.e2e_ms.p50` (цель ≤ 1500 мс); POST /api/voice/turn; `agent_engine.py` не менялся (gateway через api.shared.get_engine, lazy).
-- **R-037 VOICE-05 (cloud ASR fallback)**: opt-in только через POST /api/voice/cloud-consent (consent.json, по умолчанию ВЫКЛ); SSRF-gate validate_url + запрет loopback/private; ключ — env/OS credential store, redaction + journal + counter `voice.asr.cloud`.
-- Файлы: `core/voice/{__init__,store,asr,vad,tts,loop}.py`, `api/routes_voice.py` (+1 строка `ALL_ROUTERS` в `api/__init__.py`), `src/components/tabs/VoiceTab.tsx` + `TabId 'voice'` + tab в `App.tsx` + кнопка в `Header.tsx`, `data/voice/{README.md,models.json}` (бинарники/ключи/journal — в .gitignore), `docs/VOICE.md`, `tests/test_voice_{asr,vad,tts,loop,api}.py` (моки ASR/TTS, без скачиваний; e2e REST без nicegui).
-- ROADMAP_CONSOLIDATED §4.1: R-033..R-037 → DONE + journal-строка LANE3-VOICE в §13. Версия не bump'ается (владелец релиза).
-- Проверено локально: `python -m pytest tests -q` (555 passed, 3 skipped), `npm run typecheck`, `npm run build`, `npm run test:frontend`; CI — green.
-## v3.19.15 Model — 28.11.2026 — Lane3 MCP Phase B (issue #101, R-042..R-045 / MCP-01..04, draft PR, ветка vibe/lane3-mcp-phase-b-df2011)
-
-- MCP-01 (R-042): MCP client adapter — `core/mcp/client.py`: внешние MCP-servers из `data/mcp/servers.json` (runtime, .gitignore) подключаются как capabilities `mcp.<server>.<tool>` в Capability Gateway (R-018); классификация read/write/critical (default CRITICAL, ADR-10); исполнение строго через Gateway — READ auto, WRITE/CRITICAL → confirmation single-use token TTL 15 мин; метрика mcp_tool_call_latency_p50 ≤ 150 мс (`GET /api/mcp/metrics`).
-- MCP-02 (R-043): MCP server export — `core/mcp/server.py`: drmAIcu как MCP-server для IDE (Cursor/Claude Desktop/Cline) через stdio (`python -m core.mcp.server`) и streamable HTTP (`POST /api/mcp/rpc`, `GET /api/mcp/sse`); только READ capabilities на первом этапе; сниппет — `GET /api/mcp/export`.
-- MCP-03 (R-044): transports — `core/mcp/transports.py`: stdio + SSE + streamable, launch/stop/health; SSRF: URL проходит guards.validate_url (SEC-01) + loopback-only для sse/streamable; изоляция секретов (env allowlist + резолв `${VAR}`/`{"secret": ...}` из OS env), redaction в логах (SEC-02); malformed-ответы → McpTransportError, ядро не падает.
-- MCP-04 (R-045): auth & permission bridging — `core/mcp/auth.py`: единый identity `drmAIcu-local` (без секретов), sync permissions MCP↔Gateway (`PUT /api/mcp/permissions` → persist + re-register), threat-model (auth bridging / sync permissions / malicious MCP-server; mitigation SANDBOX-01/02, R-060/R-061, Phase D) в `docs/MCP_INTEGRATION.md`.
-- REST `api/routes_mcp.py` (в ALL_ROUTERS): `/api/mcp/{overview,servers,servers/{id}/start|stop|health,tools,tools/call,permissions,export,metrics,rpc,sse,config-path}`; mutating /api/mcp/* под глобальным origin-guard SEC-01 (main.py).
-- UI: таб «MCP» (`src/components/tabs/McpTab.tsx`, TabId `mcp` в `src/types/index.ts`, кнопка в Header, `src/services/mcp.ts`): серверы start/stop/health, tools с level/policy, вызов через Gateway с approve confirmation, permissions bridge, экспорт-конфиг IDE, метрики p50.
-- Тесты: `tests/test_mcp_transports.py`, `tests/test_mcp_auth.py`, `tests/test_mcp_client.py`, `tests/test_mcp_server.py`, `tests/test_mcp_api.py` (34, fake stdio/HTTP MCP-server); `docs/MCP_INTEGRATION.md`; ROADMAP_CONSOLIDATED §4.3 R-042..R-045 → DONE + §13 LANE3-MCP.
-
-## v3.19.15 Model — 28.11.2026 — lane3 SKILL Phase B (issue #100, ветка vibe/lane3-skill-phase-b-df2011, draft PR)
-
-- SKILL-01 (R-038) DONE: markdown-first формат навыка — `data/skills/<name>/skill.md` (строгий frontmatter: name/version/description/author/capabilities) + `tool.schema.json`; schema validation при load (`core/skills/schema.py`); Python-плагины отдельным слоем (ADR-11); seed `data/skills/repo-status/`; `docs/SKILLS.md`.
-- SKILL-02 (R-039) DONE: `core/skills/manager.py` — load + cache + hot-reload (сигнатуры mtime_ns,size); capabilities `<skill>.<cap>` только через Capability Gateway (`GET /api/skills/capabilities`, `POST /api/skills/exec` → PluginManager.exec); unknown/malformed/replay → структурные ошибки; метрика skill_execution_latency_p50 ≤ 200 ms (`/api/skills/metrics` + core/obs).
-- SKILL-03 (R-040) DONE: UI-редактор .md-навыков — таб «Навыки» (`SkillsTab.tsx`, TabId `skills`, Header/App), превью capabilities, dry-run валидация, preview diff, rev-бэкапы + откат; REST в `api/routes_skills.py` (один роутер в ALL_ROUTERS).
-- SKILL-04 (R-041) DONE: локальный индекс пакетов `data/skills/index.json` (envelope, fail closed) + импорт = diff rev/validate + sha256 в манифесте; injection отключён; без публикации v1.0 (ADR-07).
-- Тесты: `tests/test_skills_format.py`, `test_skills_loader.py`, `test_skills_api.py`, `test_skills_index.py`, `test_skills_ui.py` (35 passed); ROADMAP_CONSOLIDATED §4.2 R-038..R-041 → DONE, §13 append LANE3-SKILL.
