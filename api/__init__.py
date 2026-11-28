@@ -1,5 +1,6 @@
 
 from .routes_agents import router as agents_router
+from .routes_failover import router as failover_router
 from .routes_mcp import router as mcp_router
 from .routes_patches import router as patches_router
 from .routes_project import router as project_router
@@ -12,7 +13,9 @@ from .routes_system import router as system_router
 from .routes_updates import router as updates_router
 from .routes_voice import router as voice_router
 
-ALL_ROUTERS = (agents_router, mcp_router, patches_router, project_router, providers_router, router_router, screen_router, screen_auto_router, skills_router, system_router, updates_router, voice_router)
+ALL_ROUTERS = (agents_router, failover_router, mcp_router, patches_router, project_router, providers_router, router_router, screen_router, screen_auto_router, skills_router, system_router, updates_router, voice_router)
+
+
 
 
 # -*- coding: utf-8 -*-
@@ -21,6 +24,7 @@ ALL_ROUTERS = (agents_router, mcp_router, patches_router, project_router, provid
 Маршруты разнесены по доменам; main.py собирает приложение.
 Точка входа приложения по-прежнему main.py (тесты используют TestClient(main.app)).
 """
+
 
 
 

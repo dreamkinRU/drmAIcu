@@ -82,3 +82,8 @@ data/screen/shots/
 data/router/matrix.json
 data/router/quota.json
 data/router/*.tmp
+# === Router runtime (lane4 FAILOVER, R-052/R-053, issue #109): config/consent/journal/keys не коммитим (каталог — data/router/providers.json + README) ===
+data/router/config.json
+data/router/consent.json
+data/router/journal.jsonl
+data/router/keys/

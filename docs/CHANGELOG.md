@@ -742,3 +742,15 @@
 - Тесты `tests/test_router_matrix.py` + `test_router_quota.py` + `test_router_api.py` (44): fake-server (норма/пустой/битый JSON/таймаут/SSRF), без реальных облачных вызовов; guard-тесты origin_required.
 - Документация: `docs/ROUTER.md`, `data/router/README.md`, ROADMAP_CONSOLIDATED §5.2 R-050/R-051 → DONE + §13 LANE4-ROUTER.
 - R-052/R-053 (failover chain, триггер 429-only) — отдельная lane4 FAILOVER (core/router/failover.py, triggers.py), вне этого PR.
+
+## v3.19.17 Model — 28.11.2026 — lane4 FAILOVER (Phase C, issue #109, draft PR, ветка vibe/lane4-failover-phase-c-df2011)
+
+**Lane4 FAILOVER (R-052/R-053) → DONE** — failover-цепочка local → cloud free → cloud paid, триггер переключения ТОЛЬКО cloud quota 429 (ADR-12 §12.1, вариант A; никаких эвристик, никакого YAML-fallback-списка):
+- **R-052 LLM-ROUTER-03 (failover chain)**: `core/router/failover.py` — цепочка local → cloud free → cloud paid (paid ТОЛЬКО при явном opt-in consent, по умолчанию ВЫКЛ, нет silent fallback), circuit breaker per hop (cooldown 60 с, max_hops 3), видимый журнал переключений `data/router/journal.jsonl` (redaction SEC-02) + события/counters `router.*` в core/obs с correlation IDs (OBS-01); поверх контрактов lane4 ROUTER #108 (`matrix.lookup/record_result`, `quota.remaining/consume` — ленивый опциональный import, matrix.py/quota.py не тронуты).
+- **R-053 LLM-ROUTER-04 (429-only)**: `core/router/triggers.py` — `classify_error()` → `quota_429` только при HTTP 429; timeout/abort/5xx/context_overflow/текст без статуса — переключения НЕТ; rate-limit headers (retry-after, x-ratelimit-*) в журнале; приёмка `router explain` = `GET /api/failover/explain` (куда и почему уйдёт запрос).
+- REST `api/routes_failover.py` (+1 строка `ALL_ROUTERS` в api/__init__.py; main.py не меняется): read-only GET /api/failover/{status,explain,metrics,journal}; mutating POST /api/failover/{simulate,run,paid-consent,reset-breakers} под origin-guard SEC-01 (403 без Origin; видны в /api/security/audit).
+- UI: вкладка «Роутер» (`src/components/tabs/FailoverTab.tsx`, TabId `failover` в types/index.ts, таб в App.tsx, кнопка в Header.tsx) — цепочка hops с tier/breaker/reason, политика 429-only, consent на paid, симуляция (429→switch, timeout/500→no switch, все 429→exhausted), метрики router.*, журнал.
+- Файлы: `core/router/{__init__,triggers,failover}.py`, `api/routes_failover.py`, `src/components/tabs/FailoverTab.tsx`, seed `data/router/{README.md,providers.json}` (runtime config/consent/journal/keys — в .gitignore), `docs/FAILOVER.md`, `tests/test_failover_{triggers,chain,api,ui}.py` (fake-провайдеры: 429/timeout/abort/5xx; e2e REST slim без nicegui).
+- Безопасность: все исходящие URL — через `guards.validate_url` (SSRF SEC-01); ключи — только env `DRMAICU_<PROVIDER>_API_KEY` / OS credential store, не в git/journal/obs (SEC-02).
+- ROADMAP_CONSOLIDATED §5.2: R-052/R-053 → DONE + §12.1 примечание о реализации + §13 append LANE4-FAILOVER. Версия не наращивается (владелец релиза: v3.19.18 после 5 lanes Phase C).
+- Проверено локально: `python -m pytest tests -q`, `npm run typecheck`, `npm run build`; CI — green.

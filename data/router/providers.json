@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "note": "Каталог провайдеров/моделей для failover-цепочки (lane4 FAILOVER, R-052/R-053, issue #109). tier: local | cloud (модели с free=true — cloud free, free=false — cloud paid, только opt-in). Цепочка: local -> cloud free -> cloud paid (consent). В runtime НЕ кладём ключи (data/router/keys/ — в .gitignore; ключи — env DRMAICU_<PROVIDER>_API_KEY или OS credential store).",
+  "providers": {
+    "ollama": {
+      "tier": "local",
+      "base_url_default": "http://127.0.0.1:11434",
+      "models": [
+        { "model": "qwen2.5-coder:1.5b", "free": true },
+        { "model": "qwen2.5-coder:14b", "free": true }
+      ]
+    },
+    "strata": {
+      "tier": "local",
+      "base_url_default": "http://127.0.0.1:47831/v1",
+      "models": [
+        { "model": "", "free": true }
+      ]
+    },
+    "lmstudio": {
+      "tier": "local",
+      "base_url_default": "http://localhost:1234/v1",
+      "models": [
+        { "model": "", "free": true }
+      ]
+    },
+    "bionic": {
+      "tier": "local",
+      "base_url_default": "http://localhost:1235/v1",
+      "models": [
+        { "model": "", "free": true }
+      ]
+    },
+    "groq": {
+      "tier": "cloud",
+      "base_url": "https://api.groq.com/openai/v1",
+      "models": [
+        { "model": "llama-3.1-8b-versatile", "free": true },
+        { "model": "llama-3.1-70b-versatile", "free": false }
+      ]
+    },
+    "openrouter": {
+      "tier": "cloud",
+      "base_url": "https://openrouter.ai/api/v1",
+      "models": [
+        { "model": "meta-llama/llama-3.1-8b-instruct:free", "free": true },
+        { "model": "qwen/qwen-2.5-coder-32b-instruct:free", "free": true },
+        { "model": "qwen/qwen-2.5-coder-32b-instruct", "free": false }
+      ]
+    },
+    "together": {
+      "tier": "cloud",
+      "base_url": "https://api.together.xyz/v1",
+      "models": [
+        { "model": "meta-llama/Llama-3.1-8B-Instruct-Turbo", "free": true },
+        { "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "free": false }
+      ]
+    },
+    "huggingface": {
+      "tier": "cloud",
+      "base_url": "https://api-inference.huggingface.co",
+      "models": [
+        { "model": "meta-llama/Llama-3.1-8B-Instruct", "free": true },
+        { "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "free": false }
+      ]
+    },
+    "gemini": {
+      "tier": "cloud",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "models": [
+        { "model": "gemini-1.5-flash", "free": true },
+        { "model": "gemini-1.5-pro", "free": false }
+      ]
+    }
+  }
+}

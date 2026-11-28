@@ -201,6 +201,12 @@ export default function Header(props: HeaderProps) {
             <Tooltip text="Роутер: capability matrix (R-050) + cloud quota tracker (R-051), local-first (ADR-12), переключение на cloud только по quota 429 (R-053)" position="bottom">
               <button onClick={() => setActiveTab('router')} className={navBtnClass('router')}>
                 <span>🧭</span>
+              </button>
+            </Tooltip>
+
+            <Tooltip text="Роутер/Failover: цепочка local → cloud free → cloud paid (opt-in), переключение только по quota 429 (ADR-12 §12.1), breaker + журнал" position="bottom">
+              <button onClick={() => setActiveTab('failover')} className={navBtnClass('failover')}>
+                <span>🔀</span>
                 <span>Роутер</span>
               </button>
             </Tooltip>
