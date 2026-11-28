@@ -7,13 +7,16 @@ import threading
 import time
 from datetime import datetime
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from patch_engine import safe_path, read_text
 from guards import is_doc_rel
 from version import VERSION as _VER
-from .shared import BASE, RESTART_FLAG, LOG, log, load_cfg
+from .shared import (
+    BASE, RESTART_FLAG, LOG, log, load_cfg,
+    audit_mutating_routes, check_local_browser_request, GuardRejected,
+)
 
 router = APIRouter()
 
@@ -213,19 +216,56 @@ def s_md_get(name):
     return JSONResponse({'content': '', 'name': name, 'error': 'not found'})
 
 
+def _is_link_or_reparse(path):
+    """True — сам path является symlink/reparse point (lstat, без следования)."""
+    import stat
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    return bool(getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400))
+
+
+def _atomic_write_text(path, text):
+    """SEC-01/FILE-01: атомарная запись текста (tmp -> flush -> fsync -> os.replace), symlink/reparse target отклоняется."""
+    if _is_link_or_reparse(path):
+        raise ValueError('symlink/reparse point — запись запрещена: %s' % path)
+    tmp = path + '.tmp'
+    if _is_link_or_reparse(tmp):
+        raise ValueError('symlink/reparse point — запись запрещена: %s' % tmp)
+    with open(tmp, 'w', encoding='utf-8', newline='') as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
 @router.post('/api/md/{name:path}')
-def s_md_post(name, payload: dict):
+def s_md_post(name, payload: dict, request: Request = None):
+    # SEC-01/R-014: MD-write — mutating endpoint, защита тем же loopback+Origin guard (require_origin=True).
+    if request is not None:
+        try:
+            check_local_browser_request(request, require_origin=True)
+        except GuardRejected as e:
+            return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
     if not is_doc_rel(name):
         return JSONResponse({'success': False, 'error': 'Разрешены только Markdown-файлы документации (*.md)'})
     p = safe_path(name)
     if p is None:
         return JSONResponse({'success': False, 'error': 'forbidden'})
     try:
-        with open(p, 'w', encoding='utf-8') as f:
-            f.write(payload.get('content', ''))
+        _atomic_write_text(p, payload.get('content', ''))
         return JSONResponse({'success': True})
     except Exception as e:
         return JSONResponse({'success': False, 'error': str(e)})
+
+
+@router.get('/api/security/audit')
+def s_security_audit(request: Request):
+    """SEC-01 карта доверия: аудит всех mutating API (/api/*) и их guard."""
+    return JSONResponse(audit_mutating_routes(request.app))
 
 
 @router.post('/api/system/restart')

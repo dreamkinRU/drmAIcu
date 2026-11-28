@@ -10,6 +10,11 @@
 - GIT-01 (R-007, AUDIT→DONE): branch/upstream identity в Sync — fail closed на detached HEAD и при отсутствии upstream (ясное сообщение вместо тихого push не туда); шаг identity/identity_after_pull в steps; верификация push (push_verified: upstream == HEAD после push); race preview/staging и advisory locks уже покрыты тестами, добавлен tests/test_sync_reliability.py (detached HEAD, no upstream, identity+push_verified, advisory lock через run_git в чужом процессе, snapshot race).
 - UI RepositoriesTab: в результате Sync показывается upstream и «push подтверждён (upstream = HEAD)», при snapshot_changed — предупреждение «обновите статус и подтвердите Sync заново».
 - Git CLI по-прежнему только через allowlist GIT_COMMANDS, argv-список, shell=False, таймауты; force push/reset --hard нет.
+## v3.19.13 Model (Текущая) — 28.11.2026 — Lane C: SEC-01/SEC-02 (R-014/R-015), ветка vibe/lane-c-sec-df2011; version.py не тронут (запретная зона issue #83)
+
+- SEC-01 (R-014, AUDIT→DONE): централизованный loopback+Origin guard в api/shared.py (check_local_browser_request + local_origin_guard middleware, require_origin=True для всех mutating /api/*; main.py — только подключение middleware, роуты не менялись); Host loopback + клиент loopback + Sec-Fetch-Site != cross-site; карта доверия — GET /api/security/audit (все mutating маршруты и их guard, рекурсивно через NiceGUI _IncludedRouter).
+- SEC-02 (R-015, OPEN→DONE): redaction секретов (api.shared.redact_text: токены/пароли/bearer/URL userinfo/credential query/JSON-поля) применяется в log() и в audit-записях mutating-вызовов (уровень AUDIT); секреты — только OS credential store (Windows Credential Manager/keyring), в файлы/логи не попадают; SSRF-gate guards.validate_url (link-local/metadata/multicast/reserved отклоняются всегда, private/loopback — при наличии allowlist); защита MD-endpoints: POST /api/md/* — тот же origin guard + symlink/reparse target отклоняется + атомарная запись (tmp→fsync→os.replace).
+- Тесты: tests/test_security_guard.py (13 тестов: origin_required/origin_rejected/host_rejected, allow local browser, audit endpoint, redaction, SSRF, MD post guard/atomic/symlink).
 
 ## v.3.19.12 Model (Текущая) — 28.11.2026
 

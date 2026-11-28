@@ -15,11 +15,17 @@ except RuntimeError:
 
 import patch_engine as _pe
 from api import ALL_ROUTERS
-from api.shared import log, load_cfg, get_engine
+from api.shared import log, load_cfg, get_engine, local_origin_guard
 from core.plugins.routes import plugin_router, startup_plugins
 
 # Лог ядра переезжает в api.shared; движок патчей и агентный движок получают ту же функцию лога.
 _pe.log = log
+
+# SEC-01/R-014: единый loopback+Origin guard-middleware для всех mutating /api/* (require_origin=True) — только подключение, роуты не меняем.
+try:
+    app.middleware('http')(local_origin_guard)
+except RuntimeError:
+    pass
 
 # Монтаж маршрутов: плагины (как раньше) + доменные роутеры API-слоя.
 app.include_router(plugin_router)
