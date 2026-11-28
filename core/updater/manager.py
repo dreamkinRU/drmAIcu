@@ -185,7 +185,8 @@ def _archive_terminal(journal):
             if head:
                 record[key] = _version_or_none(head)
     for key in ("new_head", "local_changes", "local_changes_restored", "backup_verified",
-                "restart_required", "restart_verified_at", "restart_health", "started_at", "error_code"):
+                "restart_required", "restart_verified_at", "restart_health", "started_at", "error_code",
+                "frontend_fingerprint"):
         record[key] = journal.get(key)
     summary = journal.get("change_summary") or {}
     record["change_summary"] = {key: summary[key] for key in
@@ -239,6 +240,85 @@ def _version_or_none(head):
         return _target_version(head)
     except UpdateError:
         return None
+
+
+def _frontend_facts():
+    """Фактическое состояние статического frontend (dist/): read-only, без сборки и без блокировки."""
+    facts = {
+        "built": False,
+        "index_path": "dist/index.html",
+        "fingerprint": None,
+        "assets": 0,
+        "updated_at": None,
+    }
+    try:
+        index = os.path.join(BASE, "dist", "index.html")
+        if not os.path.isfile(index):
+            return facts
+        digest = hashlib.sha256()
+        with open(index, "rb") as stream:
+            digest.update(stream.read())
+        assets_dir = os.path.join(BASE, "dist", "assets")
+        assets = 0
+        if os.path.isdir(assets_dir):
+            for name in sorted(os.listdir(assets_dir)):
+                full = os.path.join(assets_dir, name)
+                if os.path.isfile(full):
+                    assets += 1
+                    digest.update(name.encode("utf-8", errors="surrogatepass"))
+                    digest.update(str(os.path.getsize(full)).encode("ascii"))
+        facts.update({
+            "built": True,
+            "fingerprint": digest.hexdigest(),
+            "assets": assets,
+            "updated_at": datetime.fromtimestamp(os.path.getmtime(index), timezone.utc).isoformat(),
+        })
+    except OSError:
+        return facts
+    return facts
+
+
+def _pid_alive(pid):
+    """Best-effort liveness; never signals the process (Windows os.kill would terminate)."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        return None
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+
+
+def _patch_overview():
+    """Единый источник обновлений и патчей (UPD-03): read-only сводка PATCHMASTER."""
+    try:
+        import patch_engine as _pe
+        stats = _pe.stats()
+        return {
+            "available": True,
+            "engine_version": stats.get("version"),
+            "total": stats.get("total"),
+            "applied": stats.get("applied"),
+            "pending": stats.get("pending"),
+            "errors": stats.get("errors"),
+            "multi": stats.get("multi_count"),
+            "locked": stats.get("locked"),
+            "journal_pending": stats.get("journal_pending"),
+            "journal_lock_reason": stats.get("journal_lock_reason") or None,
+            "backups": stats.get("backups_count"),
+        }
+    except Exception:
+        return {"available": False}
 
 
 def _create_backup_bundle(operation_id, backup_ref, backup_oid):
@@ -540,6 +620,17 @@ def _restart_health(journal):
         raise UpdateError("Обнаружена незавершённая Git-операция.", "restart_git_conflict")
     if any(not step.get("ok") for step in journal.get("environment_steps", [])):
         raise UpdateError("Подготовка окружения не завершена.", "restart_environment_failed")
+    summary = journal.get("change_summary") or {}
+    expected_frontend = journal.get("frontend_fingerprint")
+    if expected_frontend and summary.get("frontend_changed"):
+        actual_frontend = _frontend_facts()
+        if actual_frontend.get("fingerprint") != expected_frontend:
+            raise UpdateError(
+                "Фактическая сборка frontend (dist/) не совпадает с ожидаемой после обновления.",
+                "restart_frontend_mismatch",
+            )
+        return {"version": RUNNING_VERSION, "head": head, "api": "responding",
+                "frontend_fingerprint": actual_frontend.get("fingerprint"), "frontend_assets": actual_frontend.get("assets")}
     return {"version": RUNNING_VERSION, "head": head, "api": "responding"}
 
 
@@ -616,7 +707,7 @@ class UpdateManager:
     def versions(self):
         """Read local version facts without waiting for the update operation lock.
         origin/main is a cached Git ref, not a fresh network query.
-        """
+        Включает фактическую версию статического frontend (dist/)."""
         def read_ref(ref):
             try:
                 return _version_or_none(_git_ok(["rev-parse", "--verify", ref]))
@@ -626,6 +717,7 @@ class UpdateManager:
             "running": RUNNING_VERSION,
             "installed": read_ref("HEAD"),
             "cached_remote": read_ref("refs/remotes/origin/main"),
+            "frontend": _frontend_facts(),
         }}
 
     def state(self):
@@ -646,7 +738,107 @@ class UpdateManager:
                 journal["restart_verified_at"] = _now()
                 _save_journal(journal)
                 _archive_terminal(journal)
-            return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }}
+            return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts()}
+
+    def diagnostics(self):
+        """Структурированная диагностика: только безопасные поля, без сырого вывода команд и секретов.
+        Read-only: не берёт process lock, чтобы не ждать долгую операцию обновления."""
+        diagnostics = {
+            "journal": {},
+            "lock": {},
+            "history_records": 0,
+            "backups": {},
+            "git": {},
+            "restart": {},
+            "environment_steps": [],
+            "frontend": _frontend_facts(),
+        }
+        with _LOCK:
+            diagnostics["journal"] = {
+                "path": os.path.relpath(_JOURNAL_PATH, BASE).replace(os.sep, "/"),
+                "orphan_tmp": os.path.exists(_JOURNAL_PATH + ".tmp"),
+            }
+            try:
+                journal = _load_journal()
+                diagnostics["journal"].update({
+                    "id": journal.get("id"),
+                    "state": journal.get("state"),
+                    "active_step": journal.get("active_step"),
+                    "created_at": journal.get("created_at"),
+                    "updated_at": journal.get("updated_at"),
+                    "ahead": journal.get("ahead"),
+                    "behind": journal.get("behind"),
+                    "error_code": journal.get("error_code"),
+                })
+                diagnostics["environment_steps"] = [
+                    {key: step.get(key) for key in ("step", "ok", "code", "at", "diagnostic")}
+                    for step in journal.get("environment_steps", [])
+                ]
+                pid = journal.get("process_pid")
+                diagnostics["restart"] = {
+                    "pending": journal.get("state") == "RESTART_REQUIRED",
+                    "pid": pid,
+                    "pid_alive": _pid_alive(pid) if journal.get("state") == "RESTART_REQUIRED" else None,
+                    "verified": bool(journal.get("restart_verified_at")),
+                    "verified_at": journal.get("restart_verified_at"),
+                }
+            except UpdateError as exc:
+                diagnostics["journal"].update({"blocked": True, "error_code": exc.code, "error": str(exc)[:200]})
+        lock_path = os.path.join(_JOURNAL_DIR, "operation.lock")
+        diagnostics["lock"] = {
+            "path": os.path.relpath(lock_path, BASE).replace(os.sep, "/"),
+            "present": os.path.exists(lock_path),
+        }
+        try:
+            history_dir = os.path.join(_JOURNAL_DIR, "history")
+            if os.path.isdir(history_dir):
+                diagnostics["history_records"] = len([
+                    name for name in os.listdir(history_dir) if re.fullmatch(r"[0-9a-f]{32}\.json", name)
+                ])
+        except OSError:
+            pass
+        try:
+            backups_dir = os.path.join(_JOURNAL_DIR, "backups")
+            bundles = []
+            if os.path.isdir(backups_dir):
+                for name in os.listdir(backups_dir):
+                    if re.fullmatch(r"[0-9a-f]{32}\.bundle", name):
+                        full = os.path.join(backups_dir, name)
+                        try:
+                            bundles.append(os.path.getsize(full))
+                        except OSError:
+                            bundles.append(0)
+            diagnostics["backups"] = {"bundles": len(bundles), "bytes": sum(bundles)}
+        except OSError:
+            pass
+        try:
+            branch, upstream, remote, remote_branch = _branch_and_upstream()
+            diagnostics["git"] = {
+                "head": _git_ok(["rev-parse", "HEAD"]),
+                "branch": branch,
+                "upstream": upstream,
+                "remote": remote,
+                "remote_branch": remote_branch,
+                "remote_official": True,
+            }
+            try:
+                _validate_official_remote(remote)
+            except UpdateError as exc:
+                diagnostics["git"]["remote_official"] = False
+                diagnostics["git"]["remote_error_code"] = exc.code
+        except UpdateError as exc:
+            diagnostics["git"] = {"error_code": exc.code}
+        return {"success": True, "diagnostics": diagnostics}
+
+    def overview(self):
+        """Единый read-model обновлений и патчей (UPD-03): версии + прогресс + диагностика + PATCHMASTER.
+        Read-only: не берёт process lock и не перечитывает journal через lock."""
+        return {"success": True, "overview": {
+            "versions": self.versions()["versions"],
+            "progress": self.progress()["progress"],
+            "diagnostics": self.diagnostics()["diagnostics"],
+            "patches": _patch_overview(),
+        }}
 
     def request_restart(self, operation_id):
         with _LOCK, _process_lock():
@@ -915,6 +1107,8 @@ class UpdateManager:
                         _save_journal(journal)
                         raise UpdateError("%s: не удалось запустить команду: %s" % (label, exc), "environment_launch_failed", 503)
                 journal["environment_steps"] = results
+                journal["frontend_facts"] = _frontend_facts()
+                journal["frontend_fingerprint"] = journal["frontend_facts"].get("fingerprint")
                 journal.pop("error", None)
                 journal.pop("error_code", None)
                 journal.pop("active_step", None)

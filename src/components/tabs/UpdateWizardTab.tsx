@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
-import { cleanCommandOutput, updateStateLabel, hasNpmWarnings } from './updatePresentation';
+import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, frontendFactsLabel, patchesSummaryText, formatFingerprint } from './updatePresentation';
 
 type ApiResult = { success: boolean; error?: string; code?: string; plan?: any; journal?: any };
 
@@ -18,7 +18,9 @@ async function callUpdate(path: string, operationId?: string, manualConfirmation
 
 export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null }) {
   const [journal, setJournal] = useState<any>(null);
-  const [versions, setVersions] = useState<{running: string; installed: string | null; cached_remote: string | null} | null>(null);
+  const [versions, setVersions] = useState<{running: string; installed: string | null; cached_remote: string | null; frontend?: any} | null>(null);
+  const [diagnostics, setDiagnostics] = useState<any>(null);
+  const [patchesOverview, setPatchesOverview] = useState<any>(null);
   const [versionError, setVersionError] = useState(false);
   useEffect(() => {
     if (!visible) return;
@@ -26,10 +28,16 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
     let timer: number;
     async function poll() {
       try {
-        const response = await fetch('/api/updates/versions', {cache: 'no-store', signal: AbortSignal.timeout(5000)});
+        const response = await fetch('/api/updates/overview', {cache: 'no-store', signal: AbortSignal.timeout(5000)});
         const data = await response.json();
-        if (!response.ok || !data.success || !data.versions) throw new Error('versions unavailable');
-        if (!stopped) { setVersions(data.versions); setVersionError(false); }
+        const overview = data?.overview;
+        if (!response.ok || !data.success || !overview?.versions) throw new Error('overview unavailable');
+        if (!stopped) {
+          setVersions(overview.versions);
+          setDiagnostics(overview.diagnostics || null);
+          setPatchesOverview(overview.patches || null);
+          setVersionError(false);
+        }
       } catch {
         if (!stopped) { setVersions(null); setVersionError(true); }
       }
@@ -190,13 +198,23 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
             {localOnly ? 'Локальные изменения' : upToDate ? 'Актуальная версия' : updateStateLabel(state)}
           </span>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
           <Metric label="Запущенная версия" value={versions?.running || appVersion || journal?.running_version || 'Не определена'} />
           <Metric label="Установленная версия (Git)" value={versions ? versions.installed || 'HEAD недоступен' : versionError ? 'Нет данных' : 'Загрузка…'} />
           <Metric label="GitHub (локальный origin/main)" value={versions ? versions.cached_remote || 'Нет локального ref' : versionError ? 'Нет данных' : 'Загрузка…'} />
+          <Metric label="Frontend (фактическая сборка dist)" value={versions ? frontendFactsLabel(versions.frontend) : versionError ? 'Нет данных' : 'Загрузка…'} />
         </div>
+        {patchesOverview && <p className="text-xs text-gray-400">Патчи (единый источник с обновлениями, PATCHMASTER): {patchesSummaryText(patchesOverview)}</p>}
         <p className="text-xs text-gray-400">Последняя проверка мастером: {formatDate(journal?.created_at)}. Версия origin/main читается из локального Git ref, не является онлайн-проверкой. Для свежего fetch нажмите «Проверить обновления».</p>
         {versionError && <p role="status" className="text-xs text-amber-300">Снимок Git-версий недоступен; повторяем чтение автоматически.</p>}
+        {diagnostics && <details className="text-xs text-gray-400"><summary className="cursor-pointer text-cyan-300">Диагностика Update Manager (структурированная, без вывода команд)</summary>
+          <div className="mt-2 space-y-1 font-mono">
+            <div>journal: {diagnostics.journal?.state || '—'} · error: {diagnostics.journal?.error_code || '—'} · orphan tmp: {diagnostics.journal?.orphan_tmp ? 'да' : 'нет'} · lock file: {diagnostics.lock?.present ? 'на месте' : 'нет'} · history: {diagnostics.history_records ?? 0} · backup bundles: {diagnostics.backups?.bundles ?? 0} ({diagnostics.backups?.bytes ?? 0} байт)</div>
+            <div>git: {diagnostics.git?.branch || '—'} → {diagnostics.git?.upstream || '—'} · remote official: {diagnostics.git?.remote_official === false ? 'НЕТ' : 'да'} · head {diagnostics.git?.head?.slice(0, 12) || '—'}</div>
+            <div>restart: pending={String(diagnostics.restart?.pending ?? false)} · pid={diagnostics.restart?.pid ?? '—'} · alive={String(diagnostics.restart?.pid_alive ?? '—')} · verified={diagnostics.restart?.verified_at || '—'}</div>
+            <div>frontend dist: {frontendFactsLabel(diagnostics.frontend)} · {formatFingerprint(diagnostics.frontend?.fingerprint)}</div>
+          </div>
+        </details>}
         {(busy || ['APPLYING','RESTORING','PREPARING'].includes(state)) && <div role="status" className="space-y-2 text-sm text-cyan-200">
           <div>{(({backup:'Резервирование',merge:'Fast-forward Git',restore:'Восстановление файлов',python:'Python зависимости',npm:'npm ci',frontend_build:'Сборка frontend'} as Record<string,string>)[progress?.active_step] || activity)}</div>
           <div className="h-2 overflow-hidden rounded bg-gray-800"><div className="h-full w-1/3 animate-pulse rounded bg-cyan-500" /></div>
