@@ -1,7 +1,8 @@
 # patch_engine.py
 # Patch engine HARDENED: journaled crash-recoverable multi-file transactions (версия — version.py)
 from version import VERSION as _ENGINE_VERSION
-import json, os, re, ast, shutil, hashlib, threading, subprocess
+import json, os, re, ast, shutil, hashlib, threading, subprocess, sys, tempfile
+from contextlib import contextmanager
 from datetime import datetime
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -11,6 +12,7 @@ BACKUP_DIR = os.path.join(BASE, 'backups')
 DOWNLOADS_DIR = os.path.join(os.path.expanduser('~'), 'Downloads')
 MANIFEST = os.path.join(BASE, 'patch_manifest.json')
 JOURNAL = os.path.join(BASE, 'patch_journal.json')
+JOURNAL_SCHEMA = 1
 MANIFEST_LOCK = ''
 JOURNAL_LOCK = ''
 LOG = []
@@ -173,6 +175,9 @@ def load_journal():
             raise ValueError('journal root must be an object')
         if journal.get('op') not in ('apply', 'rollback'):
             raise ValueError('unknown journal operation')
+        # PATCH-02: неизвестная схема journal отклоняется (fail closed); journal без schema — legacy, считаем схемой 1.
+        if journal.get('schema', JOURNAL_SCHEMA) != JOURNAL_SCHEMA:
+            raise ValueError('unknown journal schema: %r' % (journal.get('schema'),))
         if not isinstance(journal.get('steps'), list) or not journal['steps']:
             raise ValueError('journal steps must be a non-empty list')
         for index, step in enumerate(journal['steps']):
@@ -220,15 +225,38 @@ def _pick_backup(backs):
     return (backs or [None])[-1]
 
 
+def _pending_journal_backups():
+    """PATCH-02: backup-файлы, на которые ссылается pending crash-journal — не подлежат ротации."""
+    protected = set()
+    try:
+        j = load_journal()
+    except Exception:
+        return protected
+    if not j:
+        return protected
+    for st in j.get('steps') or []:
+        if not isinstance(st, dict):
+            continue
+        for b in st.get('backs') or []:
+            protected.add(os.path.realpath(_backup_path(b)))
+        if st.get('backup'):
+            protected.add(os.path.realpath(_backup_path(st.get('backup'))))
+    return protected
+
+
 def _rotate_backups(name, keep=10):
     # B61 FIX (P2-14): ротация — не более keep timestamp-бэкапов на файл (_LATEST.bak не считается)
+    # PATCH-02: бэкапы pending recovery не удаляются никогда.
     prefix = name + '_'
     try:
+        protected = _pending_journal_backups()
         stamps = sorted(
             f for f in os.listdir(BACKUP_DIR)
             if f.startswith(prefix) and f.endswith('.bak') and not f.endswith('_LATEST.bak')
         )
         for old in stamps[:max(0, len(stamps) - keep)]:
+            if os.path.realpath(os.path.join(BACKUP_DIR, old)) in protected:
+                continue
             try:
                 os.remove(os.path.join(BACKUP_DIR, old))
             except OSError:
@@ -417,6 +445,104 @@ def check_ts_full():
         return 'tsc --noEmit timeout (60s)'
     except Exception as e:
         return 'tsc error: ' + str(e)
+
+
+_SNAPSHOT_SKIP_DIRS = {'node_modules', 'dist', 'backups', 'data', 'patch', '__pycache__', '.git', '.venv', 'venv'}
+
+
+def _link_dir(src, dst):
+    """Линк каталога зависимостей (node_modules): junction на Windows, symlink на POSIX."""
+    if os.name == 'nt':
+        proc = subprocess.run(['cmd', '/c', 'mklink', '/J', dst, src],
+                              capture_output=True, text=True, shell=False)
+        return proc.returncode == 0
+    try:
+        os.symlink(src, dst)
+        return True
+    except OSError:
+        return False
+
+
+def build_snapshot(ops):
+    """PATCH-01: multi-file snapshot — overlay в системном temp (вне BASE): hardlink-зеркало проекта
+    плюс новые содержимые всех файлов патча. Ничего не пишет в исходники; вызывающий удаляет каталог."""
+    snap = tempfile.mkdtemp(prefix='drmaicu-patch-snapshot-')
+    for root, dirs, files in os.walk(BASE):
+        rel = os.path.relpath(root, BASE)
+        dirs[:] = [d for d in dirs if d not in _SNAPSHOT_SKIP_DIRS and not d.startswith('.')]
+        target_root = snap if rel == '.' else os.path.join(snap, rel)
+        os.makedirs(target_root, exist_ok=True)
+        for name in files:
+            src = os.path.join(root, name)
+            dst = os.path.join(target_root, name)
+            try:
+                os.link(src, dst)
+            except OSError:
+                try:
+                    shutil.copy2(src, dst)
+                except OSError:
+                    pass
+    node_modules = os.path.join(BASE, 'node_modules')
+    if os.path.isdir(node_modules):
+        _link_dir(node_modules, os.path.join(snap, 'node_modules'))
+    for o in ops:
+        path = o.get('path')
+        new = o.get('new')
+        if not path or new is None:
+            continue
+        rel = os.path.relpath(path, BASE)
+        dst = os.path.join(snap, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        # dst может быть hardlink'ом оригинала — разрываем связь, иначе запись оверлея изменит исходник!
+        if os.path.lexists(dst):
+            os.remove(dst)
+        nl = file_newline(path) if os.path.exists(path) else '\n'
+        with open(dst, 'wb') as stream:
+            stream.write(to_bytes(new, nl))
+    return snap
+
+
+def check_ts_snapshot(snap_dir):
+    """tsc --noEmit внутри snapshot: видит пост-патч multi-file состояние, а не старое дерево."""
+    cmd = _tsc_cmd()
+    if cmd is None:
+        return None
+    try:
+        if sys.platform == 'win32' and cmd[0] != 'node':
+            proc = subprocess.run(subprocess.list2cmdline(cmd + ['--noEmit']),
+                                  shell=True, capture_output=True, text=True, timeout=120, cwd=snap_dir)
+        else:
+            proc = subprocess.run(cmd + ['--noEmit'],
+                                  capture_output=True, text=True, timeout=120, cwd=snap_dir)
+        if proc.returncode == 0:
+            return None
+        return 'tsc --noEmit (multi-file snapshot) errors: ' + (proc.stdout or proc.stderr).strip()[:300]
+    except subprocess.TimeoutExpired:
+        return 'tsc --noEmit (multi-file snapshot) timeout (120s)'
+    except Exception as exc:
+        return 'tsc --noEmit (multi-file snapshot) error: ' + str(exc)
+
+
+def snapshot_check(ops):
+    """PATCH-01: проверка multi-file snapshot ДО записи. None = OK или tsc недоступен (пропуск, как UNAVAILABLE)."""
+    if not any(str(o.get('target_file', '')).lower().endswith(('.ts', '.tsx')) for o in ops):
+        return None
+    if _tsc_cmd() is None:
+        return None
+    snap = None
+    try:
+        snap = build_snapshot(ops)
+        return check_ts_snapshot(snap)
+    except Exception as exc:
+        return 'snapshot build failed: ' + str(exc)
+    finally:
+        if snap:
+            shutil.rmtree(snap, ignore_errors=True)
+
+
+def _snapshot_id(ops):
+    payload = sorted((str(o.get('target_file')), str(o.get('base'))) for o in ops)
+    return sha(json.dumps(payload, sort_keys=True))
 
 
 def validate(name, code):
@@ -746,40 +872,107 @@ def compute_ops(data):
 
 
 def preview_patch(raw):
-    data = resolve(raw)
-    ops = compute_ops(data)
-    errs = [o['err'] for o in ops if o['err']]
-    if errs:
-        return {'success': False, 'error': ' | '.join(errs)}
-    detail = []
-    for o in ops:
-        old = read_text(o['path']) if os.path.exists(o['path']) else ''
-        detail.append({'target_file': o['target_file'], 'op': o['type'],
-                       'old_lines': len(old.split('\n')), 'new_lines': len(o['new'].split('\n')),
-                       'old_size': len(old), 'new_size': len(o['new'])})
-    return {'success': True, 'valid': True, 'multi': len(ops) > 1, 'operations': detail,
-            'message': 'OK: ' + str(len(ops)) + ' файл(ов) валидны'}
+    # PATCH-02: shared file-lock — превью не читает во время записи другой patch-операцией (любого процесса).
+    with _file_tx_lock(exclusive=False) as locked:
+        if not locked:
+            return {'success': False, 'phase': 'preview', 'code': 'tx_locked',
+                    'error': 'Идёт применение патча (другой процесс); превью временно недоступно.'}
+        data = resolve(raw)
+        ops = compute_ops(data)
+        errs = [o['err'] for o in ops if o['err']]
+        if errs:
+            return {'success': False, 'phase': 'validation', 'code': 'validation_failed', 'error': ' | '.join(errs)}
+        # PATCH-01: multi-file snapshot-проверка (tsc на overlay всех изменяемых файлов) — до любой записи.
+        snap_err = snapshot_check(ops)
+        if snap_err:
+            return {'success': False, 'phase': 'validation', 'code': 'snapshot_ts_failed',
+                    'error': 'Multi-file snapshot отклонил патч до записи исходников: ' + snap_err}
+        detail = []
+        for o in ops:
+            old = read_text(o['path']) if os.path.exists(o['path']) else ''
+            detail.append({'target_file': o['target_file'], 'op': o['type'],
+                           'old_lines': len(old.split('\n')), 'new_lines': len(o['new'].split('\n')),
+                           'old_size': len(old), 'new_size': len(o['new']),
+                           'base_sha': o.get('base'), 'new_sha': sha(o['new']) if o.get('new') is not None else None,
+                           'expected_sha': o.get('base')})
+        return {'success': True, 'phase': 'preview', 'valid': True, 'multi': len(ops) > 1,
+                'snapshot_id': _snapshot_id(ops), 'operations': detail,
+                'message': 'OK: ' + str(len(ops)) + ' файл(ов) валидны'}
 
 
 def test_apply(raw):
-    data = resolve(raw)
-    pid = str(data.get('patch_id', 'unknown'))
-    ops = compute_ops(data)
-    errs = [o['err'] for o in ops if o['err']]
-    if errs:
-        return {'success': False, 'error': ' | '.join(errs)}
-    detail = []
-    for o in ops:
-        old = read_text(o['path']) if os.path.exists(o['path']) else ''
-        ol = len(old.split('\n'))
-        nl = len(o['new'].split('\n'))
-        detail.append({'target_file': o['target_file'], 'op': o['type'], 'old_lines': ol, 'new_lines': nl,
-                       'lines_added': max(0, nl - ol), 'lines_removed': max(0, ol - nl)})
-    return {'success': True, 'patch_id': pid, 'multi': len(ops) > 1, 'operations': detail,
-            'message': 'Тест пройден: ' + str(len(ops)) + ' файл(ов)'}
+    with _file_tx_lock(exclusive=False) as locked:
+        if not locked:
+            return {'success': False, 'phase': 'validation', 'code': 'tx_locked',
+                    'error': 'Идёт применение патча (другой процесс); test-apply временно недоступен.'}
+        data = resolve(raw)
+        pid = str(data.get('patch_id', 'unknown'))
+        ops = compute_ops(data)
+        errs = [o['err'] for o in ops if o['err']]
+        if errs:
+            return {'success': False, 'phase': 'validation', 'code': 'validation_failed', 'error': ' | '.join(errs)}
+        snap_err = snapshot_check(ops)
+        if snap_err:
+            return {'success': False, 'phase': 'validation', 'code': 'snapshot_ts_failed',
+                    'error': 'Multi-file snapshot отклонил патч до записи исходников: ' + snap_err}
+        detail = []
+        for o in ops:
+            old = read_text(o['path']) if os.path.exists(o['path']) else ''
+            ol = len(old.split('\n'))
+            nl = len(o['new'].split('\n'))
+            detail.append({'target_file': o['target_file'], 'op': o['type'], 'old_lines': ol, 'new_lines': nl,
+                           'lines_added': max(0, nl - ol), 'lines_removed': max(0, ol - nl),
+                           'base_sha': o.get('base'), 'new_sha': sha(o['new']) if o.get('new') is not None else None})
+        return {'success': True, 'phase': 'validation', 'patch_id': pid, 'multi': len(ops) > 1,
+                'snapshot_id': _snapshot_id(ops), 'operations': detail,
+                'message': 'Тест пройден: ' + str(len(ops)) + ' файл(ов)'}
 
 
 TX_LOCK = threading.RLock()
+
+
+def _tx_lock_path():
+    # Lock-файл живёт в системном temp (ключ — realpath PATCH_DIR): не засоряет репозиторий и общий для процессов.
+    key = hashlib.sha256(os.path.realpath(PATCH_DIR).encode('utf-8', 'surrogatepass')).hexdigest()[:16]
+    return os.path.join(tempfile.gettempdir(), 'drmaicu-patch-tx-' + key + '.lock')
+
+
+@contextmanager
+def _file_tx_lock(exclusive):
+    """PATCH-02: cross-process advisory lock (patch/.tx.lock). Yields False, если другой процесс держит lock.
+    Lock-файл не удаляется; OS снимает блокировку при завершении процесса."""
+    os.makedirs(os.path.dirname(_tx_lock_path()), exist_ok=True)
+    stream = open(_tx_lock_path(), 'a+b')
+    try:
+        if os.fstat(stream.fileno()).st_size == 0:
+            stream.write(b'\0')
+            stream.flush()
+        stream.seek(0)
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream.fileno(), (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            stream.seek(0)
+            try:
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+    finally:
+        stream.close()
 # Process-local observation only; manifest and crash journal remain authoritative.
 _PATCH_ACTIVITY = {'state': 'idle'}
 
@@ -801,7 +994,11 @@ def patch_progress():
 
 
 def apply_patch(raw):
-    with TX_LOCK:
+    # PATCH-02: область TX_LOCK расширена cross-process file lock — два процесса не войдут в транзакцию одновременно.
+    with TX_LOCK, _file_tx_lock(exclusive=True) as tx_locked:
+        if not tx_locked:
+            return {'success': False, 'phase': 'validation', 'code': 'tx_locked',
+                    'error': 'Другая patch-операция выполняется в другом процессе. Повторите после завершения.'}
         data = resolve(raw)
         pid = str(data.get('patch_id', 'unknown'))
         _patch_activity('running', patch_id=pid, stage='validation', done=0, total=None,
@@ -842,19 +1039,25 @@ def _apply_patch_locked(data, pid):
     errs = [o['err'] for o in ops if o['err']]
     if errs:
         log('Patch ' + pid + ' rejected (phase1): ' + ' | '.join(errs), 'ERROR')
-        return {'success': False, 'error': ' | '.join(errs)}
+        return {'success': False, 'phase': 'validation', 'code': 'validation_failed', 'error': ' | '.join(errs)}
     log('Applying patch ' + pid + ' (' + str(len(ops)) + ' file(s))', 'INFO')
     final = {}
     for o in ops:
         final[os.path.normcase(o['path'])] = o
     ops = list(final.values())
-    # B62 FIX (P2-15): полная типовая проверка tsc --noEmit перед изменением ЛЮБОГО .ts/.tsx;
-    # ошибка типов останавливает транзакцию до записи файлов и бэкапов
-    if any(str(o['target_file']).lower().endswith(('.ts', '.tsx')) for o in ops) and _tsc_cmd() is not None:
-        ts_err = check_ts_full()
-        if ts_err:
-            log('Patch ' + pid + ' rejected (tsc --noEmit): ' + ts_err[:300], 'ERROR')
-            return {'success': False, 'error': 'Патч отклонён tsc --noEmit (проверка типов до записи): ' + ts_err[:300]}
+    # PATCH-01: multi-file snapshot вместо check_ts_full по старому дереву — tsc видит пост-патч
+    # состояние ВСЕХ изменяемых файлов разом; ошибка типов отклоняет до записи исходников и бэкапов.
+    snap_err = snapshot_check(ops)
+    if snap_err:
+        log('Patch ' + pid + ' rejected (multi-file snapshot tsc): ' + snap_err[:300], 'ERROR')
+        return {'success': False, 'phase': 'validation', 'code': 'snapshot_ts_failed',
+                'error': 'Патч отклонен tsc --noEmit (multi-file snapshot) до записи исходников: ' + snap_err[:300]}
+    # PATCH-02: stale preview — snapshot_id из превью должен совпадать с текущим состоянием файлов.
+    expected_snapshot = data.get('snapshot_id') if isinstance(data, dict) else None
+    if expected_snapshot and str(expected_snapshot) != _snapshot_id(ops):
+        log('Patch ' + pid + ' rejected: stale preview (snapshot_id mismatch)', 'ERROR')
+        return {'success': False, 'phase': 'validation', 'code': 'stale_preview',
+                'error': 'Stale preview: файлы изменились после превью (snapshot_id не совпадает). Обновите превью и примените снова.'}
     _patch_activity('running', stage='backup', total=len(ops), done=0)
     planned = []
     for o in ops:
@@ -888,7 +1091,7 @@ def _apply_patch_locked(data, pid):
     # B51 FIX (P1-04): crash-журнал транзакции пишется до первой записи на диск,
     # done-флаг — после каждого os.replace; по нему recover_journal(): после перезапуска
     # восстанавливает старое состояние всех файлов (в том числе записанных до сбоя)
-    jrec = {'op': 'apply', 'patch_id': pid,
+    jrec = {'schema': JOURNAL_SCHEMA, 'op': 'apply', 'patch_id': pid,
             'steps': [{'path': pl['path'], 'tgt': pl['tgt'], 'existed': pl['existed'],
                        'backs': pl['backs'], 'backup_sha': pl['old_sha'], 'done': False}
                       for pl in planned]}
@@ -944,7 +1147,9 @@ def _apply_patch_locked(data, pid):
                 log('Auto-archive failed for ' + pid + ': ' + str(arch_err), 'WARN')
         report = {'patch_id': pid, 'applied_at': man['applied'][-1]['applied_at'],
                   'files': [pl['tgt'] for pl in planned], 'archive_status': archive_status,
-                  'archive_name': archive_name, 'backup_count': len(allb)}
+                  'archive_name': archive_name, 'backup_count': len(allb),
+                  'snapshot_id': _snapshot_id(ops),
+                  'stages': {'preview': True, 'validation': True, 'applied': True}}
         try:
             man['applied'][-1].update({'archive_status': archive_status, 'archive_name': archive_name})
             save_manifest(man)
@@ -992,7 +1197,11 @@ def _apply_patch_locked(data, pid):
 
 
 def rollback():
-    with TX_LOCK:
+    # PATCH-02: cross-process file lock — rollback не конкурирует с apply другого процесса.
+    with TX_LOCK, _file_tx_lock(exclusive=True) as tx_locked:
+        if not tx_locked:
+            return {'success': False, 'code': 'tx_locked',
+                    'error': 'Другая patch-операция выполняется в другом процессе. Повторите после завершения.'}
         return _rollback_locked()
 
 
@@ -1085,7 +1294,7 @@ def _rollback_locked(resume_journal=False):
         # B49 FIX (P1-02): two-phase rollback — сначала staging ВСЕХ файлов во временные
         # копии с проверкой контрольных сумм, только потом контролируемая замена;
         # сбой оставляет crash-журнал для resume
-        jrec = {'op': 'rollback', 'patch_id': last.get('patch_id'),
+        jrec = {'schema': JOURNAL_SCHEMA, 'op': 'rollback', 'patch_id': last.get('patch_id'),
                 'steps': [{'path': st['path'], 'tgt': st['tgt'], 'backup': st['backup'],
                            'backup_sha': st['backup_sha'], 'done': st['path'] in done_paths} for st in restores],
                 'entry': last}
@@ -1218,7 +1427,10 @@ def recover_journal():
         return {'action': 'blocked', 'error': JOURNAL_LOCK}
     if j is None:
         return None
-    with TX_LOCK:
+    with TX_LOCK, _file_tx_lock(exclusive=True) as tx_locked:
+        if not tx_locked:
+            return {'action': 'blocked', 'code': 'tx_locked',
+                    'error': 'Другая patch-операция выполняется в другом процессе.'}
         j = load_journal()
         if JOURNAL_LOCK:
             return {'action': 'blocked', 'error': JOURNAL_LOCK}
@@ -1250,7 +1462,10 @@ def recover_journal():
 def force_unlock_manifest():
     # B52 FIX (P1-05): управляемая процедура восстановления после повреждения манифеста
     global MANIFEST_LOCK
-    with TX_LOCK:
+    with TX_LOCK, _file_tx_lock(exclusive=True) as tx_locked:
+        if not tx_locked:
+            return {'success': False, 'code': 'tx_locked',
+                    'error': 'Другая patch-операция выполняется в другом процессе.'}
         fresh = {'applied': [], 'history': [], 'rollbacks': []}
         try:
             save_manifest(fresh)

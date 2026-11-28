@@ -192,6 +192,15 @@ def s_pback():
     return JSONResponse(rollback())
 
 
+@router.post('/api/patches/recover')
+def s_precover():
+    """PATCH-02: ручной запуск восстановления pending crash-journal (journal/backup) после аварии."""
+    result = _pe.recover_journal()
+    if result is None:
+        return JSONResponse({'success': True, 'action': 'none', 'message': 'Нет pending crash-journal'})
+    return JSONResponse(result)
+
+
 @router.post('/api/patches/manifest-reset')
 def s_manifest_reset():
     # B52 FIX: управляемый выход из блокировки после повреждения манифеста
