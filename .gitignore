@@ -70,6 +70,13 @@ data/skills/index.json
 data/skills/.staging/
 data/skills/.backups/
 
+# === Skills marketplace runtime (lane8 MKT, R-062/R-063, issue #119): index/revoked/audit/keys/.staging — только README.md в git ===
+data/skills/marketplace/index.json
+data/skills/marketplace/revoked.json
+data/skills/marketplace/audit.jsonl
+data/skills/marketplace/keys/
+data/skills/marketplace/.staging/
+
 # === Screen runtime (lane4 SCREEN-CAP, R-046/R-047): кэш скриншотов, модели, journal (каталог models.json + README — в git) ===
 data/screen/shots/
 data/screen/models/

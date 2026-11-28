@@ -599,7 +599,7 @@ class SkillManager:
                 'index': {'schema_version': INDEX_SCHEMA_VERSION, 'owner': INDEX_OWNER,
                           'packages': packages or {}}}
 
-    def import_package(self, source):
+    def import_package(self, source, source_label=None):
         """SKILL-04 (R-041): импорт локального пакета = diff rev/validate + sha256 в index.json.
 
         Injection отключен: пакет может содержать только skill.md + tool.schema.json (никакого кода,
@@ -668,7 +668,7 @@ class SkillManager:
             packages[name] = {
                 'version': meta.get('version', ''),
                 'files': files,
-                'source': src,
+                'source': source_label or src,
                 'imported_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
             }
             self._save_index(packages)
@@ -680,6 +680,12 @@ class SkillManager:
         except Exception as e:
             shutil.rmtree(staging, ignore_errors=True)
             return {'success': False, 'code': 'import_failed', 'error': str(e)[:200]}
+
+    def install_marketplace_package(self, path):
+        """MKT-01 (R-062, lane8 MKT, issue #119): install пакета marketplace — подпись/hash/revocation
+        проверяются ДО распаковки в data/skills (core/skills/marketplace, lazy-import; fail closed)."""
+        from . import marketplace as _mkt
+        return _mkt.install_package(path, mgr=self)
 
 
 _manager = None

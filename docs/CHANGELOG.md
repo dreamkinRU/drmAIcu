@@ -767,3 +767,14 @@
 
 
 
+
+
+**Lane8 MKT (issue #119, ветка `vibe/lane8-mkt-phase-e-df2011`, draft PR): R-062/R-063 → DONE**
+
+- **R-062 MKT-01 DONE** — локальный маркетплейс пакетов навыков с подписью: `core/skills/marketplace.py` (`sign_package`/`verify_package_manifest`/`install_package`/`revoke` — HMAC-SHA256 + content hash в `manifest.json` пакета, dir/.zip; fail closed: неподписанный/повреждённый пакет не ставится, rev/validate обязателен), `SkillManager.install_marketplace_package` (проверка подписи ДО распаковки в data/skills), sandbox-контракт lane5 `core.sandbox.verify_package` (lazy-import, fail closed `sandbox_unavailable` если модуль недоступен), `data/skills/marketplace/` (index.json/revoked.json/audit.jsonl/keys/ — в .gitignore, в git только README), `docs/MARKETPLACE.md`.
+- **R-063 MKT-02 DONE** — provenance & supply-chain: `core/skills/provenance.py` (append-only audit.jsonl: кто signer/key_id/author, откуда source, как проверено alg+hash+sha256+sandbox; chain(package_id)); revocation: revoked-лист, revoked-пакет не ставится и удаляется из индекса + установленный навык удаляется из data/skills (rev-бэкап).
+- **REST**: `api/routes_skills_marketplace.py` (+1 роутер в `ALL_ROUTERS` перед skills_router, main.py не меняется) — GET `/api/skills/marketplace{,/revoked,/audit,/chain/{id}}`, POST `/api/skills/marketplace/{sign,verify,install,revoke}` (mutating — под origin-guard SEC-01, 403 без Origin); guard lane3 ADR-07 (`test_no_publication_surface`) не тронут.
+- **UI**: секция «Маркетплейс пакетов» в `src/components/tabs/SkillsTab.tsx` (+ `useSkills`: mkt/mktAudit/mktSign/mktVerify/mktInstall/mktRevoke, `src/services/skills.ts`, типы в `src/types/index.ts`).
+- **Без публикации v1.0 (ADR-07)**: только локальный импорт из папки/.zip, никаких внешних URL (SSRF-guard); R-065 исключён (DEFERRED per ADR-08), R-064 — следующая волна после Phase D.
+- **Документация**: `docs/MARKETPLACE.md` (новый), ROADMAP_CONSOLIDATED §7 R-062/R-063 → DONE + запись §13 LANE8-MKT. **Версия НЕ повышена** — релиз v3.19.19 за владельцем после merge lane5–lane7.
+- **Тесты**: `tests/test_skills_marketplace.py` (21: sign/verify dir+zip, fail closed, sandbox-контракт, revocation, provenance/audit, e2e REST + origin-guard); локально `pytest` зелёный, `npm run typecheck` + `npm run build` зелёные.
