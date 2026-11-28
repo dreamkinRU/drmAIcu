@@ -90,8 +90,8 @@
 | R-ID | Orig | Задача | P | Статус | Примечание |
 |---|---|---|---|---|---|
 | R-001 | UPD-01 | Текущая версия GitHub отделить от истории: read-model (running/installed/target), journal, верифицированный remote | P1 | DONE | PR #74, v3.19.8, в main |
-| R-002 | UPD-02 | Завершение и восстановление: journal, lock, restart identity, фактическая версия frontend, диагностика | P1 | AUDIT | частично в 3.19.x |
-| R-003 | UPD-03 | Единая история обновлений и патчей | P1 | AUDIT | следующая после UPD-01 |
+| R-002 | UPD-02 | Завершение и восстановление: journal, lock, restart identity, фактическая версия frontend, диагностика | P1 | DONE | draft PR #87 (vibe/lane-b-updater-df2011): фактический frontend (dist fingerprint) в versions/state, GET /api/updates/diagnostics, проверка dist при restart (restart_frontend_mismatch); journal/lock/restart identity покрыты тестами |
+| R-003 | UPD-03 | Единая история обновлений и патчей | P1 | DONE | draft PR #87: единый read-model GET /api/updates/overview = versions + progress + diagnostics + PATCHMASTER stats (read-only, без process lock); UI мастера обновлений |
 | R-004 | UPD-04 | Доп. улучшение Update Manager (по mistral) | P2 | OPEN | |
 | R-005 | UPD-05 | Постоянные отчёты Update Manager | P1 | DONE | v3.19.6, в main через PR #75 (из #71) |
 | R-006 | UPD-06 | Намеренные локальные удаления vs сохраняемые изменения | P2 | REVERTED | PR #76/#77/#78 смержены, полный откат в PR #79 (v3.19.12, draft); git/Sync пушит удаления как раньше |
@@ -618,6 +618,8 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | UPD-06 saga | 28.11.2026 | PR #76 (реестр намеренных удалений + skip-worktree) → #77 (staged-deletions `D ` + restore-fallback) → #78 (убран постоянный skip-worktree, stash с `:(exclude)`) → **PR #79: полный откат UPD-06** (v3.19.12, draft) + сохранены restore-fallback и manual-запись в истории обновлений (фикс «Последнее успешное обновление»). Решение владельца: git/Sync пушит удаления как раньше, никакого журнала намеренных удалений |
 | VISION-3.0-INIT | 28.11.2026 | Принят umbrella Vision 4.x (ROADMAP_z.md ред. 3.0): фазы B–E, ADR-09..16, 10 KPI |
 | CONSOLIDATION-001 | 28.11.2026 | Этот документ: консолидация 6 источников roadmap + backlog Phase A в единый план R-001..R-161; ADR-01..16 сохранены; `docs/ROADMAP.md` не изменён; `docs/roadmap/` удаляется отдельным шагом после merge этого PR |
+
+| LANE-B-UPD-02/03 | 28.11.2026 | R-002/R-003 AUDIT→DONE: draft PR #87 (vibe/lane-b-updater-df2011) — фактическая версия статического frontend (dist fingerprint/assets) в read-model, структурированная диагностика /api/updates/diagnostics, единый источник обновлений и патчей /api/updates/overview, frontend_fingerprint в journal/history и проверка при restart |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
