@@ -165,6 +165,23 @@ def s_providers_config(payload: dict):
         return JSONResponse({'success': False, 'error': str(e)})
 
 
+@router.get('/api/providers/protocols')
+def s_providers_protocols(limit: int = 20):
+    """AI-02 (R-019): read-only матрица протоколов провайдеров (kind/protocol/SSE/auth/limits/timeout),
+    фактическая fallback-цепочка и последние метрики запусков (TTFT/elapsed/tps, provenance — R-020)."""
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    try:
+        limit = max(1, min(int(limit), 50))
+    except (TypeError, ValueError):
+        limit = 20
+    return JSONResponse({'success': True,
+                         'protocols': e.provider_protocols(),
+                         'fallback_chain': e.fallback_chain(),
+                         'runs': e.run_metrics(limit=limit)})
+
+
 @router.get('/api/providers/capabilities')
 def s_providers_capabilities():
     """AI-01 (R-018): READ-auto capabilities шлюза агента для providers/models (read-only)."""

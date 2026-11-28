@@ -1,5 +1,16 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { OllamaModel, TabId } from '../../types';
+
+// AI-02 (R-019): read-only метрики запусков по моделям (/api/providers/protocols -> runs)
+interface ModelRunMetric {
+  mode: string;
+  provider: string;
+  model: string;
+  elapsed_sec: number;
+  ttft_sec: number;
+  tokens: number;
+  tps: number;
+}
 
 interface ModelsTabProps {
   ollamaStatus: 'checking' | 'online' | 'offline';
@@ -18,6 +29,30 @@ export default function ModelsTab({
 }: ModelsTabProps) {
   const [gwModels, setGwModels] = useState<string[] | null>(null);
   const [gwBusy, setGwBusy] = useState(false);
+  // AI-02 (R-019): TTFT/TPS по моделям из последних запусков
+  const [runMetrics, setRunMetrics] = useState<ModelRunMetric[]>([]);
+
+  const loadRunMetrics = useCallback(async () => {
+    try {
+      const res = await fetch('/api/providers/protocols?limit=50');
+      const j = await res.json();
+      if (j?.success && Array.isArray(j.runs)) setRunMetrics(j.runs as ModelRunMetric[]);
+    } catch {
+      /* метрики недоступны */
+    }
+  }, []);
+
+  useEffect(() => {
+    loadRunMetrics();
+    const t = setInterval(loadRunMetrics, 10000);
+    return () => clearInterval(t);
+  }, [loadRunMetrics]);
+
+  // агрегация по модели: последний запуск (TTFT/elapsed/tps)
+  const perModel = new Map<string, ModelRunMetric>();
+  for (const r of runMetrics) {
+    perModel.set(`${r.provider}/${r.model}`, r);
+  }
 
   const listViaGateway = async () => {
     setGwBusy(true);
@@ -128,6 +163,36 @@ export default function ModelsTab({
           </p>
         )}
       </div>
+
+      {perModel.size > 0 && (
+        <div className="rounded-xl border border-gray-700 bg-gray-900/50 p-6">
+          <h3 className="text-lg font-bold mb-4">⏱ Метрики моделей (TTFT, AI-02)</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs font-mono">
+              <thead>
+                <tr className="text-gray-500 text-left">
+                  <th className="pr-3 py-1">модель</th>
+                  <th className="pr-3 py-1">режим</th>
+                  <th className="pr-3 py-1">TTFT</th>
+                  <th className="pr-3 py-1">elapsed</th>
+                  <th className="pr-3 py-1">tps</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from(perModel.values()).slice(-10).map(r => (
+                  <tr key={`${r.provider}/${r.model}`} className="border-t border-gray-800/70 text-gray-300">
+                    <td className="pr-3 py-1 text-emerald-400">{r.provider}/{r.model}</td>
+                    <td className="pr-3 py-1">{r.mode}</td>
+                    <td className="pr-3 py-1 text-cyan-300">{r.ttft_sec}s</td>
+                    <td className="pr-3 py-1">{r.elapsed_sec}s</td>
+                    <td className="pr-3 py-1">{r.tps}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

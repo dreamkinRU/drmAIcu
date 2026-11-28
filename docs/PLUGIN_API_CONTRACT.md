@@ -161,6 +161,9 @@ RUNNING → STOP / DISABLE / ERROR / UNINSTALL
 | POST | `/api/plugins/confirmations/{cid}/reject` | Отклонить |
 | GET | `/api/plugins/{id}/health` | Состояние |
 | GET | `/api/plugins/activity` | Журнал активности |
+| GET | `/api/plugins/diagnostics` | PLUG-02 (R-017): полный diagnostics — live self-check + startup self-check + health + манифесты + data_warnings (read-only; роутер `api/routes_plugins.py`, в main.py — один include_router ДО plugin_router, чтобы не перехватывал `/{pid}`) |
+| GET | `/api/plugins/health` | PLUG-02: health всех зарегистрированных плагинов (`PluginManager.health_all`) |
+| GET | `/api/plugins/manifests` | PLUG-02: версионирование манифестов — registry vs манифест на диске vs builtin-каталог (`update_available`) |
 
 Единый формат ответа: `{'success': True, ...}` или `{'success': False, 'error': <текст>, 'code': <машинный код>}` — соответствует существующему стилю API drmAIcu.
 

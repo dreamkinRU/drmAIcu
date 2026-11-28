@@ -2,14 +2,17 @@
 # Version: единый источник — version.py (B68 FIX P2-21)
 
 import asyncio
+import hashlib
 import os
 import re
 import threading
 import time
 import ollama
+from collections import deque
 from typing import List, Dict, AsyncGenerator
 import traceback
 from version import VERSION as MASS_VERSION
+from core import obs as _obs
 from core.plugins.confirmations import ConfirmationManager, ConfirmationError
 from core.plugins.permissions import permission_level
 
@@ -17,6 +20,44 @@ from core.plugins.permissions import permission_level
 CAPABILITY_ID_RE = re.compile(r'^[a-z][a-z0-9_]*\.[a-z0-9_.]+$')
 
 GATEWAY_TTL_SECONDS = 900
+
+# AI-03 (R-020): критерии судьи council (зеркалят judge_instruction в stream_council).
+JUDGE_CRITERIA = ['comparative_analysis', 'correctness', 'completeness', 'logic', 'practical_value']
+
+# AI-02 (R-019): статическая матрица протоколов провайдеров (base_url/ключи подставляются из config).
+PROVIDER_PROTOCOL_META = {
+    'ollama': {'kind': 'local', 'protocol': 'ollama-native', 'streaming': 'native', 'auth': 'none',
+               'health_path': '/api/tags', 'timeout_sec': 120.0,
+               'url_key': 'ollama_url', 'default_url': 'http://127.0.0.1:11434',
+               'limits': 'num_ctx/num_predict/temperature via get_model_settings (clamped)'},
+    'bionic': {'kind': 'local', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'optional',
+               'health_path': '/models', 'timeout_sec': 120.0,
+               'url_key': 'bionic_url', 'default_url': 'http://localhost:1235/v1', 'limits': None},
+    'lmstudio': {'kind': 'local', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'optional',
+                 'health_path': '/models', 'timeout_sec': 120.0,
+                 'url_key': 'lmstudio_url', 'default_url': 'http://localhost:1234/v1', 'limits': None},
+    'strata': {'kind': 'local', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'optional',
+               'health_path': '/models', 'timeout_sec': 120.0,
+               'url_key': 'strata_url', 'default_url': 'http://127.0.0.1:47831/v1', 'limits': None},
+    'groq': {'kind': 'cloud', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'required',
+             'health_path': '/models', 'timeout_sec': 60.0,
+             'base_url': 'https://api.groq.com/openai/v1', 'key': 'groq_api_key', 'limits': None},
+    'openrouter': {'kind': 'cloud', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'required',
+                   'health_path': '/models', 'timeout_sec': 60.0,
+                   'base_url': 'https://openrouter.ai/api/v1', 'key': 'openrouter_api_key', 'limits': None},
+    'together': {'kind': 'cloud', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'required',
+                 'health_path': '/models', 'timeout_sec': 60.0,
+                 'base_url': 'https://api.together.xyz/v1', 'key': 'together_api_key', 'limits': None},
+    'huggingface': {'kind': 'cloud', 'protocol': 'hf-inference', 'streaming': 'none', 'auth': 'required',
+                    'health_path': '/api/whoami-v2', 'timeout_sec': 60.0, 'key': 'hf_api_key', 'limits': None},
+    'gemini': {'kind': 'cloud', 'protocol': 'gemini-native', 'streaming': 'native', 'auth': 'required',
+               'health_path': '/v1beta/models', 'timeout_sec': 60.0, 'key': 'gemini_api_key', 'limits': None},
+}
+
+
+def _prompt_sha(prompt):
+    """AI-03 provenance: короткий sha256 промпта (без раскрытия содержимого)."""
+    return hashlib.sha256(str(prompt or '').encode('utf-8', 'ignore')).hexdigest()[:16]
 
 GATEWAY_POLICY_BY_LEVEL = {'read': 'auto', 'write': 'confirm', 'critical': 'critical'}
 
@@ -396,6 +437,84 @@ class AgentEngine:
         self._init_clients()
 
         self.gateway = CapabilityGateway(engine=self)
+
+        # AI-02/AI-03 (R-019/R-020): история запусков с метриками TTFT и provenance.
+        self.run_history = deque(maxlen=50)
+
+    def provider_protocols(self) -> List[Dict]:
+        """AI-02 (R-019): матрица протоколов провайдеров — kind/protocol/SSE/limits/fallback.
+
+        base_url проходит через redaction (SEC-02), ключи nunca не отдаются (только флаг configured)."""
+        out = []
+        for pid, meta in PROVIDER_PROTOCOL_META.items():
+            key = meta.get('key')
+            base = meta.get('base_url') or self.config.get(meta.get('url_key', ''), meta.get('default_url', ''))
+            try:
+                base = _obs._redact(str(base or ''))
+            except Exception:
+                pass
+            out.append({
+                'id': pid,
+                'kind': meta['kind'],
+                'protocol': meta['protocol'],
+                'streaming': meta['streaming'],
+                'auth': meta['auth'],
+                'api_key_configured': bool(key and str(self.config.get(key, '') or '').strip()),
+                'base_url': base,
+                'health_path': meta['health_path'],
+                'timeout_sec': meta['timeout_sec'],
+                'limits': meta.get('limits'),
+                'enabled': bool(self.providers.get(pid)),
+                'client_initialized': (pid == 'ollama' and getattr(self, '_ollama', None) is not None)
+                                      or (pid in self._clients),
+            })
+        return out
+
+    def fallback_chain(self) -> List[Dict]:
+        """AI-02 (R-019): фактическая fallback-цепочка (порядок попыток провайдер/модель)."""
+        return [{'order': i + 1, 'provider': c['provider'], 'model': c['model'], 'name': c['name']}
+                for i, c in enumerate(self._get_candidates())]
+
+    def _record_run(self, mode: str, provider, model, elapsed, ttft, tokens, tps, provenance=None) -> Dict:
+        """AI-02/AI-03: метрики запуска (TTFT/elapsed/tps) + provenance — в историю и core.obs (OBS-01)."""
+        entry = {
+            'mode': str(mode or 'task'),
+            'provider': str(provider or ''),
+            'model': str(model or ''),
+            'elapsed_sec': round(float(elapsed or 0), 2),
+            'ttft_sec': round(float(ttft if ttft is not None else (elapsed or 0)), 2),
+            'tokens': int(tokens or 0),
+            'tps': round(float(tps or 0), 1),
+            'provenance': provenance or {},
+        }
+        self.run_history.append(entry)
+        try:
+            _obs.record_run(entry)
+        except Exception:
+            pass
+        return entry
+
+    def run_metrics(self, limit: int = 20) -> List[Dict]:
+        """AI-02/AI-03: read-only история последних запусков (метрики + provenance)."""
+        rows = list(self.run_history)
+        try:
+            limit = max(1, min(int(limit), 50))
+        except (TypeError, ValueError):
+            limit = 20
+        return rows[-limit:]
+
+    @staticmethod
+    def _parse_judge_winner(text: str, responses: List[Dict]):
+        """AI-03: парсит вердикт судьи ('#N', 'Agent #N', 'Вариант N', 'Variant N') -> индекс ответа или None."""
+        t = str(text or '')
+        m = re.search(r'#\s*(\d+)', t) or re.search(
+            r'(?i)(?:agent|вариант|variant|ответ|response)\b[^0-9\n]{0,24}?(\d+)', t)
+        if not m:
+            return None
+        n = int(m.group(1))
+        if 1 <= n <= len(responses):
+            return n - 1
+        return None
 
     def list_capabilities(self) -> List[Dict]:
         return self.gateway.list_capabilities()
@@ -1038,6 +1157,11 @@ ANSWER (code only):"""
 
             elapsed = max(time.perf_counter() - start_time, 0.001)
             est_tokens = max(1, total_chars // 4)
+            tps = round(est_tokens / elapsed, 1)
+            provenance = {"mode": "stream", "provider": target_provider, "model": target_model,
+                          "prompt_sha256": _prompt_sha(prompt)}
+            self._record_run("stream", target_provider, target_model, elapsed,
+                             first_token_time, est_tokens, tps, provenance=provenance)
             yield {
                 "type": "meta",
                 "provider": target_provider,
@@ -1045,7 +1169,8 @@ ANSWER (code only):"""
                 "elapsed_sec": round(elapsed, 2),
                 "ttft_sec": round(first_token_time or elapsed, 2),
                 "tokens": est_tokens,
-                "tps": round(est_tokens / elapsed, 1)
+                "tps": tps,
+                "provenance": provenance
             }
             yield {"type": "done"}
         except asyncio.CancelledError:
@@ -1087,6 +1212,8 @@ ANSWER (code only):"""
 
     async def stream_council(self, prompt: str, agents: List[Dict], judge: Dict = None) -> AsyncGenerator[Dict, None]:
         start_time = time.perf_counter()
+        psha = _prompt_sha(prompt)
+        all_done = []
         active_agents = [a for a in (agents or []) if a.get("enabled", True)]
         if not active_agents:
             yield {"type": "error", "error": "Нет активных агентов для консилиума"}
@@ -1115,17 +1242,20 @@ ANSWER (code only):"""
                 text = await self._query_model({"provider": prov, "model": mdl, "name": name}, messages, timeout=120.0)
                 elapsed = round(time.perf_counter() - t0, 2)
                 self.log(f"[COUNCIL OK] {name} ({prov}/{mdl}) in {elapsed}s", "SUCCESS")
-                return {"name": name, "provider": prov, "model": mdl, "elapsed_sec": elapsed, "content": text, "error": None}
+                return {"name": name, "provider": prov, "model": mdl, "elapsed_sec": elapsed, "content": text,
+                        "error": None, "prompt_sha256": psha}
             except Exception as err:
                 elapsed = round(time.perf_counter() - t0, 2)
                 self.log(f"[COUNCIL ERR] {name}: {str(err)[:100]}", "ERROR")
-                return {"name": name, "provider": prov, "model": mdl, "elapsed_sec": elapsed, "content": None, "error": str(err)}
+                return {"name": name, "provider": prov, "model": mdl, "elapsed_sec": elapsed, "content": None,
+                        "error": str(err), "prompt_sha256": psha}
 
         tasks = [asyncio.create_task(ask_agent(ag)) for ag in active_agents]
         valid_responses = []
         try:
             for fut in asyncio.as_completed(tasks):
                 res = await fut
+                all_done.append(res)
                 yield {"type": "agent_done", **res}
                 if res.get("content"):
                     valid_responses.append(res)
@@ -1143,6 +1273,17 @@ ANSWER (code only):"""
             only = valid_responses[0]
             total_elapsed = max(time.perf_counter() - start_time, 0.001)
             est_tokens = max(1, len(only["content"]) // 4)
+            tps = round(est_tokens / total_elapsed, 1)
+            provenance = {
+                "mode": "council",
+                "prompt_sha256": psha,
+                "agents": [{"name": r.get("name"), "provider": r.get("provider"), "model": r.get("model"),
+                            "elapsed_sec": r.get("elapsed_sec"), "ok": bool(r.get("content"))} for r in all_done],
+                "judge": None,
+                "criteria": list(JUDGE_CRITERIA),
+            }
+            self._record_run("council", only["provider"], only["model"], total_elapsed,
+                             only["elapsed_sec"], est_tokens, tps, provenance=provenance)
             yield {"type": "single_winner", "name": only["name"], "content": only["content"]}
             yield {
                 "type": "meta",
@@ -1151,7 +1292,8 @@ ANSWER (code only):"""
                 "elapsed_sec": round(total_elapsed, 2),
                 "ttft_sec": only["elapsed_sec"],
                 "tokens": est_tokens,
-                "tps": round(est_tokens / total_elapsed, 1)
+                "tps": tps,
+                "provenance": provenance
             }
             yield {"type": "done"}
             return
@@ -1191,6 +1333,7 @@ ANSWER (code only):"""
         judge_t0 = time.perf_counter()
         first_token_time = None
         judge_chars = 0
+        judge_text = ""
 
         try:
             if j_prov in ("groq", "openrouter", "together", "bionic", "lmstudio", "strata") and self._clients.get(j_prov):
@@ -1207,15 +1350,37 @@ ANSWER (code only):"""
                         if first_token_time is None:
                             first_token_time = time.perf_counter() - judge_t0
                         judge_chars += len(delta)
+                        judge_text += delta
                         yield {"type": "judge_chunk", "judge_name": j_name, "content": delta}
             else:
                 verdict = await self._query_model({"provider": j_prov, "model": j_mdl, "name": j_name}, judge_messages, timeout=120.0)
                 first_token_time = time.perf_counter() - judge_t0
                 judge_chars = len(verdict or "")
+                judge_text = verdict or ""
                 yield {"type": "judge_chunk", "judge_name": j_name, "content": verdict or ""}
 
             total_elapsed = max(time.perf_counter() - start_time, 0.001)
             est_tokens = max(1, judge_chars // 4)
+            tps = round(est_tokens / max(time.perf_counter() - judge_t0, 0.001), 1)
+            winner_idx = self._parse_judge_winner(judge_text, valid_responses)
+            provenance = {
+                "mode": "council",
+                "prompt_sha256": psha,
+                "agents": [{"name": r.get("name"), "provider": r.get("provider"), "model": r.get("model"),
+                            "elapsed_sec": r.get("elapsed_sec"), "ok": bool(r.get("content"))} for r in all_done],
+                "judge": {"name": j_name, "provider": j_prov, "model": j_mdl},
+                "criteria": list(JUDGE_CRITERIA),
+                "winner_index": winner_idx,
+            }
+            self._record_run("council", f"council->{j_prov}", j_mdl, total_elapsed,
+                             first_token_time, est_tokens, tps, provenance=provenance)
+            yield {
+                "type": "judge_verdict",
+                "judge": provenance["judge"],
+                "winner_index": winner_idx,
+                "winner_name": valid_responses[winner_idx]["name"] if winner_idx is not None else None,
+                "criteria": list(JUDGE_CRITERIA)
+            }
             yield {
                 "type": "meta",
                 "provider": f"council→{j_prov}",
@@ -1223,7 +1388,8 @@ ANSWER (code only):"""
                 "elapsed_sec": round(total_elapsed, 2),
                 "ttft_sec": round(first_token_time or total_elapsed, 2),
                 "tokens": est_tokens,
-                "tps": round(est_tokens / max(time.perf_counter() - judge_t0, 0.001), 1)
+                "tps": tps,
+                "provenance": provenance
             }
             yield {"type": "done"}
         except Exception as e:
@@ -1244,6 +1410,8 @@ ANSWER (code only):"""
         first_token_time = None
         last_prov = "ollama"
         last_mdl = "default"
+        psha = _prompt_sha(prompt)
+        steps_prov = []
 
         try:
             for idx, step in enumerate(valid_steps):
@@ -1384,10 +1552,22 @@ ANSWER (code only):"""
                     self.log(f"[PIPELINE STEP {step_num}/{total_steps} OK] {name} ({len(previous_output)} chars) in {step_elapsed}s", "SUCCESS")
                 else:
                     self.log(f"[PIPELINE STEP {step_num}/{total_steps} EMPTY] {name} returned 0 chars in {step_elapsed}s", "WARN")
-                yield {"type": "step_done", "step": step_num, "total": total_steps, "name": name, "elapsed_sec": step_elapsed}
+                steps_prov.append({"step": step_num, "name": name, "provider": prov, "model": mdl,
+                                   "elapsed_sec": step_elapsed, "chars": len(previous_output)})
+                yield {"type": "step_done", "step": step_num, "total": total_steps, "name": name,
+                       "provider": prov, "model": mdl, "elapsed_sec": step_elapsed}
 
             total_elapsed = max(time.perf_counter() - start_time, 0.001)
             est_tokens = max(1, total_chars // 4)
+            tps = round(est_tokens / total_elapsed, 1)
+            provenance = {
+                "mode": "pipeline",
+                "prompt_sha256": psha,
+                "steps": steps_prov,
+                "chain": "sequential: step N+1 consumes output of step N (prompt_sha256 tracks input)",
+            }
+            self._record_run("pipeline", f"pipeline({total_steps})->{last_prov}", last_mdl, total_elapsed,
+                             first_token_time, est_tokens, tps, provenance=provenance)
             yield {
                 "type": "meta",
                 "provider": f"pipeline({total_steps})→{last_prov}",
@@ -1395,7 +1575,8 @@ ANSWER (code only):"""
                 "elapsed_sec": round(total_elapsed, 2),
                 "ttft_sec": round(first_token_time or total_elapsed, 2),
                 "tokens": est_tokens,
-                "tps": round(est_tokens / total_elapsed, 1)
+                "tps": tps,
+                "provenance": provenance
             }
             yield {"type": "done"}
         except asyncio.CancelledError:

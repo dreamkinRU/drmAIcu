@@ -9,7 +9,32 @@ import {
 } from '../../types';
 import { fetchPluginPermissions } from '../../services/plugins';
 
-type Section = 'installed' | 'catalog' | 'permissions' | 'activity';
+type Section = 'installed' | 'catalog' | 'permissions' | 'activity' | 'diagnostics';
+
+// PLUG-02 (R-017): read-only diagnostics-эндпоинт api/routes_plugins.py (self-check, health, манифесты)
+interface PluginDiagnostics {
+  api_version: string;
+  self_check: {
+    ok: boolean;
+    checked_at?: string;
+    checks: { name: string; ok: boolean; detail: string }[];
+    status_counts?: Record<string, number>;
+    manifests?: PluginManifestVersion[];
+  };
+  startup_self_check: { ok: boolean; checks: unknown[] } | null;
+  health: { id: string; status: string; enabled?: boolean; last_error?: string; health_error?: string }[];
+  manifests: PluginManifestVersion[];
+}
+
+interface PluginManifestVersion {
+  id: string;
+  registry_version: string;
+  manifest_version: string | null;
+  catalog_version: string | null;
+  api_compatible: boolean;
+  update_available: boolean;
+  manifest_errors: string[];
+}
 
 interface PluginsTabProps {
   dataWarnings: { registry_persist_error?: string } | null;
@@ -57,6 +82,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'catalog', label: 'Каталог' },
   { id: 'permissions', label: 'Разрешения' },
   { id: 'activity', label: 'Активность' },
+  { id: 'diagnostics', label: 'Диагностика' },
 ];
 
 export default function PluginsTab(props: PluginsTabProps) {
@@ -72,6 +98,18 @@ export default function PluginsTab(props: PluginsTabProps) {
   const [section, setSection] = useState<Section>('installed');
   const [permissionRow, setPermissionRow] = useState<PluginPermissionRow | null>(null);
   const [selectedPlugin, setSelectedPlugin] = useState<string | null>(null);
+  // PLUG-02 (R-017): диагностика плагинов — прямой read-only fetch (как и остальные tab'ы)
+  const [diagnostics, setDiagnostics] = useState<PluginDiagnostics | null>(null);
+
+  const loadDiagnostics = useCallback(async () => {
+    try {
+      const res = await fetch('/api/plugins/diagnostics');
+      const j = await res.json();
+      if (j?.success) setDiagnostics(j as PluginDiagnostics);
+    } catch {
+      /* диагностика недоступна — покажем пустое состояние */
+    }
+  }, []);
 
   useEffect(() => {
     if (section === 'permissions' && selectedPlugin) {
@@ -79,7 +117,10 @@ export default function PluginsTab(props: PluginsTabProps) {
     } else if (section !== 'permissions') {
       setPermissionRow(null);
     }
-  }, [section, selectedPlugin]);
+    if (section === 'diagnostics') {
+      loadDiagnostics();
+    }
+  }, [section, selectedPlugin, loadDiagnostics]);
   return (
     <div className="space-y-4">
       {dataWarnings?.registry_persist_error && (
@@ -142,9 +183,158 @@ export default function PluginsTab(props: PluginsTabProps) {
           row={permissionRow}
           onSave={props.grantAll}
         />
+      ) : section === 'diagnostics' ? (
+        <DiagnosticsSection diagnostics={diagnostics} onRefresh={loadDiagnostics} />
       ) : (
         <ActivitySection activity={activity} />
       )}
+    </div>
+  );
+}
+
+// PLUG-02 (R-017): self-check при старте, health, версионирование манифестов (read-only).
+function DiagnosticsSection({
+  diagnostics,
+  onRefresh,
+}: {
+  diagnostics: PluginDiagnostics | null;
+  onRefresh: () => void;
+}) {
+  if (!diagnostics) {
+    return (
+      <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-6 text-sm text-gray-500">
+        Диагностика недоступна.{' '}
+        <button type="button" onClick={onRefresh} className="text-cyan-300 underline">
+          Обновить
+        </button>
+      </div>
+    );
+  }
+  const sc = diagnostics.self_check;
+  const failedChecks = (sc?.checks || []).filter(c => !c.ok);
+  const updates = (diagnostics.manifests || []).filter(m => m.update_available);
+  const mismatches = (diagnostics.manifests || []).filter(
+    m => m.manifest_version && m.manifest_version !== m.registry_version,
+  );
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-2">
+          <span
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+              sc?.ok
+                ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+                : 'bg-red-500/10 border-red-500/40 text-red-300'
+            }`}
+          >
+            {sc?.ok ? '✅ self-check OK' : '⚠ self-check есть замечания'}
+          </span>
+          <span className="text-xs text-gray-500 font-mono">
+            Plugin API v{diagnostics.api_version}
+            {sc?.checked_at ? ` · ${sc.checked_at}` : ''}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800/60 border border-gray-700 text-gray-300 hover:border-gray-600"
+        >
+          ⟳ Обновить
+        </button>
+      </div>
+
+      {sc?.status_counts && Object.keys(sc.status_counts).length > 0 && (
+        <div className="flex gap-2 flex-wrap text-[11px] font-mono">
+          {Object.entries(sc.status_counts).map(([status, count]) => (
+            <span key={status} className={`px-2 py-0.5 rounded border border-gray-700 ${STATUS_COLORS[status] || 'text-gray-400'}`}>
+              {status}: {count}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {diagnostics.startup_self_check && (
+        <div className="text-xs text-gray-500">
+          Self-check при старте: {diagnostics.startup_self_check.ok ? 'OK' : '⚠ замечания'} (
+          {Array.isArray(diagnostics.startup_self_check.checks) ? diagnostics.startup_self_check.checks.length : 0} проверок)
+        </div>
+      )}
+
+      {failedChecks.length > 0 && (
+        <div className="rounded-xl border border-red-500/40 bg-red-500/5 p-4 space-y-1">
+          <div className="text-xs font-bold text-red-300 uppercase tracking-wider">Не пройдены проверки</div>
+          {failedChecks.map(c => (
+            <div key={c.name} className="text-xs font-mono text-red-200/90">
+              {c.name} — {c.detail}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {updates.length > 0 && (
+        <div className="rounded-xl border border-yellow-500/40 bg-yellow-500/5 p-4 space-y-1">
+          <div className="text-xs font-bold text-yellow-300 uppercase tracking-wider">Доступно обновление из каталога</div>
+          {updates.map(m => (
+            <div key={m.id} className="text-xs font-mono text-yellow-200/90">
+              {m.id}: установлена v{m.registry_version} → в каталоге v{m.catalog_version}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {mismatches.length > 0 && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 space-y-1">
+          <div className="text-xs font-bold text-amber-300 uppercase tracking-wider">Версия манифеста на диске отличается от registry</div>
+          {mismatches.map(m => (
+            <div key={m.id} className="text-xs font-mono text-amber-200/90">
+              {m.id}: registry v{m.registry_version} vs диск v{m.manifest_version}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-4">
+        <h3 className="text-sm font-bold mb-2">Health плагинов</h3>
+        {diagnostics.health.length === 0 ? (
+          <div className="text-xs text-gray-500">Нет зарегистрированных плагинов.</div>
+        ) : (
+          <div className="space-y-1">
+            {diagnostics.health.map(h => (
+              <div key={h.id} className="flex items-center gap-2 text-xs font-mono">
+                <span className={`font-bold uppercase ${STATUS_COLORS[h.status] || 'text-gray-400'}`}>{h.status}</span>
+                <span className="text-gray-300">{h.id}</span>
+                {h.last_error && <span className="text-red-400 truncate">{h.last_error}</span>}
+                {h.health_error && <span className="text-red-400 truncate">{h.health_error}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-4">
+        <h3 className="text-sm font-bold mb-2">Версионирование манифестов</h3>
+        {(diagnostics.manifests || []).length === 0 ? (
+          <div className="text-xs text-gray-500">Нет манифестов.</div>
+        ) : (
+          <div className="space-y-1">
+            {(diagnostics.manifests || []).map(m => (
+              <div key={m.id} className="text-xs font-mono text-gray-300 flex gap-2 flex-wrap">
+                <span className="text-white">{m.id}</span>
+                <span>registry v{m.registry_version}</span>
+                <span>диск v{m.manifest_version ?? '—'}</span>
+                <span>каталог v{m.catalog_version ?? '—'}</span>
+                <span className={m.api_compatible ? 'text-emerald-400' : 'text-orange-400'}>
+                  api {m.api_compatible ? 'OK' : 'INCOMPATIBLE'}
+                </span>
+                {m.update_available && <span className="text-yellow-300">update_available</span>}
+                {m.manifest_errors.map(e => (
+                  <span key={e} className="text-red-400">{e}</span>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

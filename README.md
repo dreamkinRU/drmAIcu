@@ -43,8 +43,10 @@
 git clone [https://github.com/dreamkinRU/drmAIcu.git](https://github.com/dreamkinRU/drmAIcu.git)
 cd drmAIcu
 pip install -r requirements.txt
-npm install
+npm ci
 ```
+
+Воспроизводимая установка: Python-зависимости — `requirements.txt` (для тестов — ещё `pip install -r requirements-dev.txt` с pytest), frontend — строго по lock-файлу `npm ci` (`package-lock.json`; `npm install` — только если lock менялся локально). Аудит зависимостей — `tests/test_deps_audit.py` (DEP-01): неиспользуемые пакеты из `package.json` удалены, lock синхронизирован.
 
 ## Запуск
 
@@ -57,6 +59,7 @@ launcher.bat
 ## Тестирование движка патчей
 
 ```bash
+pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest tests -v
 ```
 

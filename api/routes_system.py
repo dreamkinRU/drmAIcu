@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from patch_engine import safe_path, read_text
 from guards import is_doc_rel
 from version import VERSION as _VER
+from core import obs as _obs
 from .shared import (
     BASE, RESTART_FLAG, LOG, log, load_cfg,
     audit_mutating_routes, check_local_browser_request, GuardRejected,
@@ -266,6 +267,38 @@ def s_md_post(name, payload: dict, request: Request = None):
 def s_security_audit(request: Request):
     """SEC-01 карта доверия: аудит всех mutating API (/api/*) и их guard."""
     return JSONResponse(audit_mutating_routes(request.app))
+
+
+# --- OBS-01 (R-024): read-only эндпоинты наблюдаемости (core/obs.py) ---
+
+
+@router.get('/api/obs/events')
+def s_obs_events(request: Request, limit: int = 200, kind: str = '', correlation_id: str = '',
+                 level: str = '', search: str = ''):
+    """OBS-01: структурированные события (ring buffer, retention, redaction, correlation IDs).
+
+    Read-only. correlation_id берётся из X-Correlation-ID (или генерируется) и возвращается в ответе;
+    фильтры: kind / correlation_id / level / search."""
+    cid = _obs.correlation_from_request(request)
+    _obs.bind_correlation_id(cid)
+    _obs.emit('api.obs.events', 'read obs events', level='info', correlation_id=cid,
+              path='/api/obs/events', limit=limit)
+    return JSONResponse({'success': True, 'correlation_id': cid,
+                         'events': _obs.query(limit=limit, kind=kind or None,
+                                              correlation_id=correlation_id or None,
+                                              level=level or None, search=search or None)})
+
+
+@router.get('/api/obs/metrics')
+def s_obs_metrics(request: Request):
+    """OBS-01: метрики — counters/gauges, история запусков LLM (TTFT/provenance), ресурсы RAM/VRAM.
+
+    Read-only. «unsupported ≠ 0»: на неподдерживаемой платформе ресурсы отдаются как
+    {'supported': false, ...: null}, а не 0."""
+    cid = _obs.correlation_from_request(request)
+    _obs.bind_correlation_id(cid)
+    _obs.emit('api.obs.metrics', 'read obs metrics', level='info', correlation_id=cid, path='/api/obs/metrics')
+    return JSONResponse({'success': True, 'correlation_id': cid, 'metrics': _obs.snapshot_metrics()})
 
 
 @router.post('/api/system/restart')

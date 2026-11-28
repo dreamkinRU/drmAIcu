@@ -18,7 +18,8 @@ from .api import PendingConfirmation, PluginAPI
 from .confirmations import ConfirmationError, ConfirmationManager
 from .events import ActivityJournal, EventBus
 from .loader import Loader, load_entry, read_manifest, unload
-from .models import (PLUGIN_API_VERSION, PluginRecord, PluginStatus, api_compatible, validate_manifest)
+from .models import (PLUGIN_API_VERSION, PluginRecord, PluginStatus, api_compatible, validate_manifest,
+                     version_tuple)
 from .permissions import PermissionLevel, PermissionManager, permission_level
 from .secrets import SecretManager
 from .settings import SettingsManager, SettingsValidationError
@@ -325,6 +326,104 @@ class PluginManager:
             except Exception as e:
                 result['health_error'] = str(e)
         return result
+
+    # ------------------------------------------------------------------ diagnostics (PLUG-02 / R-017)
+
+    def health_all(self):
+        """PLUG-02: health всех зарегистрированных плагинов (read-only)."""
+        out = []
+        for rec in self.registry.all():
+            try:
+                h = self.health(rec.id)
+            except Exception as e:
+                h = {'status': rec.status, 'enabled': rec.enabled, 'health_error': str(e)}
+            h['id'] = rec.id
+            out.append(h)
+        return out
+
+    def manifest_versions(self):
+        """PLUG-02: версионирование манифестов — registry vs манифест на диске vs builtin-каталог.
+
+        update_available=True, если версия в builtin-каталоге новее установленной."""
+        out = []
+        catalog_by_id = {}
+        for item in self.loader.builtin_manifests():
+            m = item.get('manifest') or {}
+            if m.get('id'):
+                catalog_by_id[m['id']] = m
+        for rec in self.registry.all():
+            entry = {
+                'id': rec.id,
+                'registry_version': rec.version,
+                'api_version': rec.api_version,
+                'api_compatible': api_compatible(rec.api_version),
+                'manifest_version': None,
+                'manifest_api_version': None,
+                'manifest_errors': [],
+                'catalog_version': None,
+                'update_available': False,
+            }
+            try:
+                if rec.path and os.path.isdir(rec.path):
+                    m, _mpath = read_manifest(rec.path)
+                    if m is None:
+                        entry['manifest_errors'].append('manifest file missing or unreadable')
+                    else:
+                        m, errs = validate_manifest(m)
+                        entry['manifest_errors'] = list(errs)
+                        if m:
+                            entry['manifest_version'] = m.get('version')
+                            entry['manifest_api_version'] = m.get('api_version')
+                else:
+                    entry['manifest_errors'].append('plugin path missing: %s' % (rec.path or ''))
+            except Exception as e:
+                entry['manifest_errors'].append(str(e))
+            cat = catalog_by_id.get(rec.id)
+            if cat:
+                entry['catalog_version'] = cat.get('version')
+                if cat.get('version') and version_tuple(cat['version']) > version_tuple(rec.version):
+                    entry['update_available'] = True
+            out.append(entry)
+        return out
+
+    def self_check(self):
+        """PLUG-02: self-check при старте — data-директории, registry, api_version, entry_point, манифесты.
+
+        Read-only: ничего не чинит и не меняет статусы, только репорт."""
+        checks = []
+
+        def check(name, ok, detail=''):
+            checks.append({'name': str(name), 'ok': bool(ok), 'detail': str(detail or '')})
+
+        for sub in ('', 'activity', 'state', 'secrets', 'installed'):
+            p = os.path.join(self.data_dir, sub) if sub else self.data_dir
+            check('data_dir:%s' % (sub or '.'), os.path.isdir(p), p)
+        persist_error = getattr(self.registry, 'persist_error', '')
+        check('registry_load', not persist_error, persist_error)
+        recs = self.registry.all()
+        check('registry_records', True, '%d plugins' % len(recs))
+        for rec in recs:
+            check('api_compatible:%s' % rec.id, api_compatible(rec.api_version),
+                  'requires %s, core %s' % (rec.api_version, PLUGIN_API_VERSION))
+            ep = os.path.join(rec.path, rec.entry_point) if rec.path else ''
+            check('entry_point:%s' % rec.id, bool(ep and os.path.isfile(ep)), ep or 'no path')
+        manifests = self.manifest_versions()
+        mismatches = [m['id'] for m in manifests
+                      if m['manifest_version'] and m['manifest_version'] != m['registry_version']]
+        check('manifest_versions', not any(m['manifest_errors'] for m in manifests),
+              '%d checked, %d version mismatches: %s' % (len(manifests), len(mismatches), ', '.join(mismatches) or '-'))
+        counts = {}
+        for rec in recs:
+            counts[rec.status] = counts.get(rec.status, 0) + 1
+        return {
+            'ok': all(c['ok'] for c in checks),
+            'checked_at': self._ts(),
+            'core_api_version': PLUGIN_API_VERSION,
+            'checks': checks,
+            'manifests': manifests,
+            'status_counts': counts,
+            'data_warnings': self.data_warnings(),
+        }
 
     # ------------------------------------------------------------------ gateway
 
