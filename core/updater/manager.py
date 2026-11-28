@@ -360,6 +360,72 @@ def _find_stash_oid(message):
     return None
 
 
+def _stash_file_lists(backup_ref):
+    """Списки путей из stash-коммита: (изменённые, удалённые, staged, untracked)."""
+    changed, deleted = [], []
+    tokens = _git_ok(["diff", "--name-status", "-z", backup_ref + "^", backup_ref]).split("\0")
+    i = 0
+    while i < len(tokens):
+        status = tokens[i]
+        if not status:
+            i += 1
+            continue
+        path = tokens[i + 1] if i + 1 < len(tokens) else ""
+        i += 3 if status[:1] in ("R", "C") else 2
+        if not path:
+            continue
+        if status == "D":
+            deleted.append(path)
+        else:
+            changed.append(path)
+    staged = [p for p in _git_ok(["diff", "--name-only", "-z", backup_ref + "^", backup_ref + "^2"]).split("\0") if p]
+    untracked = []
+    if _run_git(["rev-parse", "--verify", "--quiet", backup_ref + "^3"]).get("ok"):
+        untracked = [p for p in _git_ok(["ls-tree", "-r", "--name-only", "-z", backup_ref + "^3"]).split("\0") if p]
+    return changed, deleted, staged, untracked
+
+
+def _restore_local_changes(backup_ref, old_head, new_head):
+    """Сначала stash apply --index; при конфликте — детерминированный fallback:
+    worktree приводится к состоянию stash напрямую (без merge-конфликтов),
+    staged — через reset <stash^2> -- path, удаления и untracked — отдельно.
+    Локальные версии конфликтующих путей не теряются: они в backup ref и bundle."""
+    result = _run_git(["stash", "apply", "--index", backup_ref], _TIMEOUT)
+    if result["ok"]:
+        return {"ok": True, "mode": "stash-index", "conflicts": []}
+    changed, deleted, staged, untracked = _stash_file_lists(backup_ref)
+    local_paths = set(changed) | set(deleted)
+    update_files = set()
+    if old_head and new_head:
+        update_files = {p for p in _git_ok(["diff", "--name-only", "-z", old_head, new_head]).split("\0") if p}
+    conflicts = set(local_paths & update_files)
+    if untracked:
+        head_tracked = {p for p in _git_ok(["ls-tree", "-r", "--name-only", "-z", "HEAD"]).split("\0") if p}
+        conflicts |= set(untracked) & head_tracked
+    root = os.path.realpath(BASE)
+    try:
+        for path in changed:
+            _git_ok(["checkout", backup_ref, "--", path])
+        if staged:
+            _git_ok(["reset", "-q", backup_ref + "^2", "--"] + staged)
+        for path in deleted:
+            try:
+                rel = _validate_repo_path(path)
+            except UpdateError:
+                conflicts.add(path)
+                continue
+            full = os.path.join(root, *rel.split("/"))
+            if os.path.lexists(full):
+                info = os.lstat(full)
+                if stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                    os.remove(full)
+        if untracked:
+            _git_ok(["checkout", backup_ref + "^3", "--"] + untracked)
+    except UpdateError as exc:
+        return {"ok": False, "error": str(exc)[:3000], "conflicts": sorted(conflicts)}
+    return {"ok": True, "mode": "checkout-fallback", "conflicts": sorted(conflicts)}
+
+
 def _git_operation_in_progress():
     active = []
     for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
@@ -866,15 +932,21 @@ class UpdateManager:
                             "restore_worktree_dirty",
                         )
                     _ensure_backup_ref(journal)
-                    result = _run_git(["stash", "apply", "--index", journal["backup_ref"]], _TIMEOUT)
-                    if not result["ok"]:
+                    restore = _restore_local_changes(
+                        journal["backup_ref"], journal.get("old_head"),
+                        journal.get("new_head") or journal.get("remote_head"),
+                    )
+                    if not restore["ok"]:
                         raise UpdateError(
                             "Не удалось восстановить локальные изменения без конфликтов. "
                             "Резервная копия сохранена: %s. %s" %
-                            (journal["backup_ref"], (result["stderr"] or result["stdout"]).strip()[:2000]),
+                            (journal["backup_ref"], restore.get("error", "")),
                             "restore_conflict",
                         )
                     journal["local_changes_restored"] = True
+                    journal["restore_mode"] = restore["mode"]
+                    if restore["conflicts"]:
+                        journal["restore_conflicts"] = restore["conflicts"]
                     _save_journal(journal)
                 else:
                     journal["local_changes_restored"] = True
@@ -1016,13 +1088,16 @@ class UpdateManager:
                         "затем подтвердите ручное восстановление отдельной кнопкой. Backup сохранён.",
                         "working_tree_dirty",
                     )
-                result = _run_git(["stash", "apply", "--index", backup_ref], _TIMEOUT)
-                if not result["ok"]:
+                restore = _restore_local_changes(backup_ref, journal.get("old_head"), journal.get("remote_head"))
+                if not restore["ok"]:
                     journal["state"] = "RECOVERY_REQUIRED"
-                    journal["error"] = (result["stderr"] or result["stdout"]).strip()[:3000]
+                    journal["error"] = restore.get("error", "")[:3000]
                     _save_journal(journal)
                     raise UpdateError(journal["error"], "restore_conflict")
                 journal["local_changes_restored"] = True
+                journal["restore_mode"] = restore["mode"]
+                if restore["conflicts"]:
+                    journal["restore_conflicts"] = restore["conflicts"]
             current_head = _git_ok(["rev-parse", "HEAD"])
             if current_head == journal.get("remote_head"):
                 journal["new_head"] = current_head
