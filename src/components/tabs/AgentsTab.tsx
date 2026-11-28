@@ -1,7 +1,35 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Agent, AgentPipeline, AgentPipelineStep, AgentProviderId, TabId } from '../../types';
 import StatusBadge from '../ui/StatusBadge';
 import Modal from '../ui/Modal';
+
+interface GatewayCapability {
+  id: string;
+  permission: string;
+  policy: string;
+  schema?: unknown;
+  description?: string;
+  source?: string;
+}
+
+interface GatewayConfirmation {
+  id: string;
+  capability: string;
+  permission: string;
+  policy: string;
+  params?: unknown;
+}
+
+interface GatewayResult {
+  success: boolean;
+  status?: string;
+  code?: string;
+  error?: string;
+  errors?: string[];
+  capability?: string;
+  result?: unknown;
+  confirmation?: GatewayConfirmation;
+}
 
 interface AgentStoreItem {
   id: string;
@@ -127,6 +155,58 @@ export default function AgentsTab({
     setPipeName('');
     setPipeDesc('');
     setShowPipelineModal(false);
+  };
+
+  const [gwCaps, setGwCaps] = useState<GatewayCapability[]>([]);
+  const [gwCapId, setGwCapId] = useState('agent.context.read');
+  const [gwParams, setGwParams] = useState('{"files": ["README.md"]}');
+  const [gwResult, setGwResult] = useState<GatewayResult | null>(null);
+  const [gwBusy, setGwBusy] = useState(false);
+
+  const loadGwCaps = useCallback(async () => {
+    try {
+      const r = await fetch('/api/agents/capabilities');
+      const j = await r.json();
+      if (j?.success && Array.isArray(j.capabilities)) setGwCaps(j.capabilities);
+    } catch {}
+  }, []);
+
+  useEffect(() => { loadGwCaps(); }, [loadGwCaps]);
+
+  const execGw = async () => {
+    let params: Record<string, unknown> = {};
+    try {
+      params = JSON.parse(gwParams || '{}');
+    } catch {
+      setGwResult({ success: false, code: 'bad_json', error: 'params — не валидный JSON-объект' });
+      return;
+    }
+    setGwBusy(true);
+    try {
+      const r = await fetch('/api/agents/capabilities/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ capability: gwCapId, params }),
+      });
+      setGwResult(await r.json());
+    } catch (e) {
+      setGwResult({ success: false, code: 'network', error: String(e) });
+    } finally {
+      setGwBusy(false);
+    }
+  };
+
+  const decideGw = async (cid: string, approve: boolean) => {
+    try {
+      const r = await fetch(`/api/agents/capabilities/confirmations/${encodeURIComponent(cid)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approve }),
+      });
+      setGwResult(await r.json());
+    } catch (e) {
+      setGwResult({ success: false, code: 'network', error: String(e) });
+    }
   };
 
   const handleLaunchInConsole = (agent: Agent) => {
@@ -747,6 +827,80 @@ export default function AgentsTab({
           </div>
         );
       })}
+
+      <div className="rounded-xl border border-cyan-700/50 bg-gray-900/50 p-6 space-y-3">
+        <h3 className="text-lg font-bold">🛡 Capability Gateway (AI-01)</h3>
+        <p className="text-xs text-gray-400">
+          Структурированные действия агента: capability ID + schema-validated params.
+          READ выполняется сразу (auto), WRITE/CRITICAL — только после подтверждения (single-use token, TTL 15 мин).
+        </p>
+        <div className="flex flex-wrap gap-2 items-center">
+          <select
+            value={gwCapId}
+            onChange={(e) => setGwCapId(e.target.value)}
+            className="px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white text-sm font-mono"
+          >
+            {gwCaps.length === 0 && <option value={gwCapId}>{gwCapId}</option>}
+            {gwCaps.map((c) => (
+              <option key={c.id} value={c.id}>{c.id} · {c.policy} · {c.source}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={loadGwCaps}
+            className="px-3 py-2 rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold"
+          >
+            ↻ Список capabilities
+          </button>
+          <button
+            type="button"
+            onClick={execGw}
+            disabled={gwBusy}
+            className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold disabled:opacity-40"
+          >
+            {gwBusy ? '…' : '▶ Выполнить'}
+          </button>
+        </div>
+        <textarea
+          rows={3}
+          value={gwParams}
+          onChange={(e) => setGwParams(e.target.value)}
+          placeholder='{"files": ["README.md"]}'
+          className="w-full px-3 py-2 rounded-lg bg-gray-950/80 border border-gray-700 text-white font-mono text-xs focus:border-cyan-500 focus:outline-none"
+        />
+        {gwResult && (
+          <div className="rounded-lg border border-gray-700 bg-gray-950/70 p-3 space-y-2">
+            <div className={`text-xs font-bold ${gwResult.success ? 'text-emerald-400' : 'text-red-400'}`}>
+              {gwResult.success ? (gwResult.status === 'done' ? '✅ done' : `⏳ ${gwResult.status}`) : `❌ ${gwResult.code || 'error'}`}
+              {gwResult.error ? ` — ${gwResult.error}` : ''}
+            </div>
+            {gwResult.status === 'confirmation_required' && gwResult.confirmation && (
+              <div className="flex flex-wrap gap-2 items-center">
+                <span className="text-xs text-amber-300 font-mono">
+                  confirmation {gwResult.confirmation.id.slice(0, 12)}… · {gwResult.confirmation.permission} · {gwResult.confirmation.policy}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => decideGw(gwResult.confirmation!.id, true)}
+                  className="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+                >
+                  Approve + выполнить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => decideGw(gwResult.confirmation!.id, false)}
+                  className="px-3 py-1 rounded bg-red-600/80 hover:bg-red-600 text-white text-xs font-bold"
+                >
+                  Отклонить
+                </button>
+              </div>
+            )}
+            <pre className="text-xs text-gray-300 overflow-auto max-h-64 whitespace-pre-wrap">
+              {JSON.stringify(gwResult.result !== undefined ? gwResult.result : gwResult, null, 2)}
+            </pre>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

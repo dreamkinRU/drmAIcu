@@ -224,6 +224,31 @@ export default function ProvidersTab(props: ProvidersTabProps) {
     setCheckingNow(false);
   };
 
+  const [gwPing, setGwPing] = useState<Record<string, LiveStatus> | null>(null);
+  const [gwPingBusy, setGwPingBusy] = useState(false);
+
+  const pingViaGateway = async () => {
+    const payload = PROVIDER_DEFS.filter(d => forms[d.id]?.enabled).map(d => {
+      const f = forms[d.id];
+      return { id: d.id, url: buildUrlFromParts(f.host, f.port, d.suffix) };
+    });
+    setGwPingBusy(true);
+    try {
+      const res = await fetch('/api/agents/capabilities/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ capability: 'providers.status', params: { providers: payload } }),
+      });
+      const j = await res.json();
+      if (j?.success && j.status === 'done') setGwPing(j.result?.statuses || {});
+      else setGwPing(null);
+    } catch {
+      setGwPing(null);
+    } finally {
+      setGwPingBusy(false);
+    }
+  };
+
   const handleSaveSettings = async () => {
     try {
       localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(forms));
@@ -491,12 +516,34 @@ export default function ProvidersTab(props: ProvidersTabProps) {
               </button>
               <button
                 type="button"
+                onClick={pingViaGateway}
+                disabled={gwPingBusy}
+                title="READ-auto capability providers.status через Capability Gateway агента (AI-01)"
+                className="px-3.5 py-2 rounded-lg text-xs font-bold bg-cyan-900/60 hover:bg-cyan-800/60 border border-cyan-700/60 text-cyan-300 disabled:opacity-50"
+              >
+                {gwPingBusy ? '⏳ …' : '🛡 Через gateway'}
+              </button>
+              <button
+                type="button"
                 onClick={handleSaveSettings}
                 className="px-4 py-2 rounded-lg text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white shadow-lg shadow-cyan-500/20"
               >
                 💾 Сохранить
               </button>
             </div>
+            {gwPing && (
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(gwPing).map(([pid, st]) => (
+                  <span
+                    key={pid}
+                    className={`px-2 py-0.5 rounded border text-[11px] font-mono ${st.online ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10' : 'border-red-500/40 text-red-300 bg-red-500/10'}`}
+                    title={st.error || `${st.models.length} моделей, ${st.latency} мс`}
+                  >
+                    {pid}: {st.online ? `online ${st.latency}мс` : 'offline'}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

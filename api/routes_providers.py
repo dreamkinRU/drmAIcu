@@ -9,7 +9,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from guards import validate_url
-from .shared import CONFIG, log, load_cfg, rebuild_engine
+from .shared import CONFIG, log, load_cfg, rebuild_engine, get_engine
 
 router = APIRouter()
 
@@ -163,6 +163,16 @@ def s_providers_config(payload: dict):
         return JSONResponse({'success': True, 'file': 'settings.json'})
     except Exception as e:
         return JSONResponse({'success': False, 'error': str(e)})
+
+
+@router.get('/api/providers/capabilities')
+def s_providers_capabilities():
+    """AI-01 (R-018): READ-auto capabilities шлюза агента для providers/models (read-only)."""
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    caps = [c for c in e.list_capabilities() if str(c.get('id', '')).startswith(('providers.', 'models.'))]
+    return JSONResponse({'success': True, 'capabilities': caps})
 
 
 @router.get('/api/ollama/models')

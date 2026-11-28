@@ -2,11 +2,370 @@
 # Version: единый источник — version.py (B68 FIX P2-21)
 
 import asyncio
+import os
+import re
+import threading
 import time
 import ollama
 from typing import List, Dict, AsyncGenerator
 import traceback
 from version import VERSION as MASS_VERSION
+from core.plugins.confirmations import ConfirmationManager, ConfirmationError
+from core.plugins.permissions import permission_level
+
+
+CAPABILITY_ID_RE = re.compile(r'^[a-z][a-z0-9_]*\.[a-z0-9_.]+$')
+
+GATEWAY_TTL_SECONDS = 900
+
+GATEWAY_POLICY_BY_LEVEL = {'read': 'auto', 'write': 'confirm', 'critical': 'critical'}
+
+
+class GatewayError(Exception):
+    def __init__(self, code, message, errors=None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.errors = errors or []
+
+
+def _type_ok(t, v):
+    if t == 'string':
+        return isinstance(v, str)
+    if t == 'number':
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    if t == 'boolean':
+        return isinstance(v, bool)
+    if t == 'array':
+        return isinstance(v, list)
+    if t == 'object':
+        return isinstance(v, dict)
+    return True
+
+
+def validate_params(schema, params):
+    """Валидатор подмножества JSON Schema: type/required/enum/minimum/maximum/minItems/maxItems/items."""
+    errors = []
+    if schema is None:
+        return errors
+    if not isinstance(params, dict):
+        return ['params must be an object']
+    props = schema.get('properties') or {}
+    for req in schema.get('required') or []:
+        if req not in params:
+            errors.append('missing required param: %s' % req)
+    for key, spec in props.items():
+        if key not in params:
+            continue
+        v = params[key]
+        t = spec.get('type')
+        if t and not _type_ok(t, v):
+            errors.append('param %r must be of type %s' % (key, t))
+            continue
+        if 'enum' in spec and v not in spec['enum']:
+            errors.append('param %r must be one of %r' % (key, spec['enum']))
+        if t == 'number' and isinstance(v, (int, float)):
+            if 'minimum' in spec and v < spec['minimum']:
+                errors.append('param %r must be >= %s' % (key, spec['minimum']))
+            if 'maximum' in spec and v > spec['maximum']:
+                errors.append('param %r must be <= %s' % (key, spec['maximum']))
+        if t == 'array' and isinstance(v, list):
+            if 'minItems' in spec and len(v) < spec['minItems']:
+                errors.append('param %r must have at least %d items' % (key, spec['minItems']))
+            if 'maxItems' in spec and len(v) > spec['maxItems']:
+                errors.append('param %r must have at most %d items' % (key, spec['maxItems']))
+            it = (spec.get('items') or {}).get('type')
+            for i, el in enumerate(v):
+                if it and not _type_ok(it, el):
+                    errors.append('param %r[%d] must be of type %s' % (key, i, it))
+    return errors
+
+
+class AgentCapability:
+    def __init__(self, capability_id, permission, handler, schema=None, description='', source='agent'):
+        self.id = capability_id
+        self.permission = permission
+        self.handler = handler
+        self.schema = schema or None
+        self.description = description
+        self.source = source
+
+
+class CapabilityGateway:
+    """
+    Шлюз структурированных действий AI-агента (AI-01 / R-018).
+
+    capability ID вида `<namespace>.<name>`; params валидируются по schema capability;
+    READ выполняется сразу (auto), WRITE/CRITICAL — только после подтверждения single-use
+    токеном (TTL 15 мин, привязка к params-hash). Capabilities вида `<plugin_id>.<capability>`
+    делегируются в Capability Gateway плагинов (core.plugins, свой confirm/токен).
+    """
+
+    def __init__(self, engine=None, plugin_manager=None, ttl=GATEWAY_TTL_SECONDS, now=None):
+        self._engine = engine
+        self._plugin_manager = plugin_manager
+        self._confirmations = ConfirmationManager(path=None, ttl=ttl, now=now)
+        self._caps = {}
+        self._lock = threading.Lock()
+        self._register_builtin()
+
+    def _cfg(self):
+        return (getattr(self._engine, 'config', None) if self._engine is not None else None) or {}
+
+    def _register_builtin(self):
+        self.register(AgentCapability(
+            'agent.context.read', 'agent.read', self._cap_context_read,
+            schema={
+                'type': 'object',
+                'required': ['files'],
+                'properties': {
+                    'files': {'type': 'array', 'minItems': 1, 'maxItems': 10, 'items': {'type': 'string'}},
+                    'max_chars': {'type': 'number', 'minimum': 100, 'maximum': 40000},
+                },
+            },
+            description='Read-only чтение файлов проекта (safe_path, внутри BASE)'))
+        self.register(AgentCapability(
+            'providers.status', 'providers.read', self._cap_providers_status,
+            schema={
+                'type': 'object',
+                'properties': {
+                    'providers': {'type': 'array', 'maxItems': 8, 'items': {'type': 'object'}},
+                },
+            },
+            description='Read-only ping провайдеров (GET /api/tags|/models, validate_url, без ключей в ответе)'))
+        self.register(AgentCapability(
+            'models.list', 'models.read', self._cap_models_list,
+            schema={
+                'type': 'object',
+                'required': ['provider'],
+                'properties': {
+                    'provider': {'type': 'string', 'enum': ['ollama', 'lmstudio', 'strata', 'bionic']},
+                },
+            },
+            description='Read-only список моделей локального провайдера'))
+
+    def register(self, cap):
+        with self._lock:
+            if cap.id in self._caps:
+                raise ValueError('capability already registered: %s' % cap.id)
+            self._caps[cap.id] = cap
+
+    def _get_plugin_manager(self):
+        pm = self._plugin_manager
+        if callable(pm):
+            try:
+                return pm()
+            except Exception:
+                return None
+        if pm is not None:
+            return pm
+        try:
+            from core.plugins import routes as _plugin_routes
+            return _plugin_routes.get_manager()
+        except Exception:
+            return None
+
+    def _cap_context_read(self, params):
+        from patch_engine import safe_path, read_text
+        max_chars = int(params.get('max_chars') or 12000)
+        out = []
+        for rel in params.get('files') or []:
+            rel = str(rel).strip()
+            fp = safe_path(rel) if rel else None
+            if not fp or not os.path.isfile(fp):
+                out.append({'path': rel, 'error': 'not found or outside project root'})
+                continue
+            try:
+                txt = read_text(fp)
+                truncated = len(txt) > max_chars
+                if truncated:
+                    txt = txt[:max_chars] + '\n... [обрезано по max_chars]'
+                out.append({'path': rel, 'chars': len(txt), 'truncated': truncated, 'content': txt})
+            except Exception as e:
+                out.append({'path': rel, 'error': str(e)[:200]})
+        return {'files': out}
+
+    def _cap_providers_status(self, params):
+        import requests
+        from guards import validate_url
+        cfg = self._cfg()
+        defaults = {
+            'ollama': cfg.get('ollama_url', 'http://127.0.0.1:11434'),
+            'lmstudio': cfg.get('lmstudio_url', 'http://localhost:1234/v1'),
+            'strata': cfg.get('strata_url', 'http://127.0.0.1:47831/v1'),
+            'bionic': cfg.get('bionic_url', 'http://localhost:1235/v1'),
+        }
+        statuses = {}
+        for item in params.get('providers') or []:
+            if not isinstance(item, dict):
+                continue
+            pid = str(item.get('id', '')).strip()
+            if not pid:
+                continue
+            base = str(item.get('url') or defaults.get(pid) or '').strip().rstrip('/')
+            if not base:
+                statuses[pid] = {'online': False, 'latency': 0, 'models': [], 'error': 'no url'}
+                continue
+            ok, why = validate_url(base)
+            if not ok:
+                statuses[pid] = {'online': False, 'latency': 0, 'models': [], 'error': 'URL отклонён: ' + why}
+                continue
+            suffix = '/api/tags' if pid == 'ollama' else '/models'
+            t0 = time.perf_counter()
+            try:
+                r = requests.get(base + suffix, timeout=2.5)
+                ms = int((time.perf_counter() - t0) * 1000)
+                if r.status_code == 200:
+                    if pid == 'ollama':
+                        models = [m.get('name', '') for m in r.json().get('models', []) if m.get('name')]
+                    else:
+                        models = [m.get('id', '') for m in r.json().get('data', []) if m.get('id') and 'embed' not in str(m.get('id')).lower()]
+                    statuses[pid] = {'online': True, 'latency': ms, 'models': models}
+                else:
+                    statuses[pid] = {'online': False, 'latency': ms, 'models': [], 'error': 'HTTP %d' % r.status_code}
+            except Exception as e:
+                statuses[pid] = {'online': False, 'latency': 0, 'models': [], 'error': str(e)[:120]}
+        return {'statuses': statuses}
+
+    def _cap_models_list(self, params):
+        import requests
+        from guards import validate_url
+        cfg = self._cfg()
+        pid = params.get('provider')
+        defaults = {
+            'ollama': (cfg.get('ollama_url', 'http://127.0.0.1:11434'), '/api/tags'),
+            'lmstudio': (cfg.get('lmstudio_url', 'http://localhost:1234/v1'), '/models'),
+            'strata': (cfg.get('strata_url', 'http://127.0.0.1:47831/v1'), '/models'),
+            'bionic': (cfg.get('bionic_url', 'http://localhost:1235/v1'), '/models'),
+        }
+        base, suffix = defaults[pid]
+        ok, why = validate_url(base)
+        if not ok:
+            raise GatewayError('url_rejected', 'URL отклонён: ' + why)
+        r = requests.get(base + suffix, timeout=3)
+        if r.status_code != 200:
+            raise GatewayError('provider_error', 'HTTP %d от %s' % (r.status_code, pid))
+        if pid == 'ollama':
+            models = [{'name': m.get('name', ''), 'size_gb': round(m.get('size', 0) / 1073741824, 2)}
+                      for m in r.json().get('models', []) if m.get('name')]
+        else:
+            models = [{'name': m.get('id', ''), 'size_gb': 0}
+                      for m in r.json().get('data', []) if m.get('id') and 'embed' not in str(m.get('id')).lower()]
+        return {'provider': pid, 'models': models}
+
+    def list_capabilities(self):
+        out = []
+        with self._lock:
+            caps = list(self._caps.values())
+        for c in caps:
+            try:
+                level = permission_level(c.permission)
+            except ValueError:
+                level = c.permission
+            out.append({'id': c.id, 'permission': c.permission, 'level': level,
+                        'policy': GATEWAY_POLICY_BY_LEVEL.get(level, 'confirm'),
+                        'schema': c.schema, 'description': c.description, 'source': c.source})
+        mgr = self._get_plugin_manager()
+        if mgr is not None:
+            try:
+                for rec in mgr.registry.all():
+                    if getattr(rec, 'status', '') != 'running':
+                        continue
+                    try:
+                        info = mgr.info(rec.id)
+                    except Exception:
+                        continue
+                    for pc in info.get('capabilities') or []:
+                        out.append({'id': '%s.%s' % (rec.id, pc.get('name', '')),
+                                    'permission': pc.get('permission'), 'level': pc.get('permission'),
+                                    'policy': pc.get('policy'), 'schema': None,
+                                    'description': pc.get('description', ''), 'source': 'plugin:%s' % rec.id})
+            except Exception:
+                pass
+        return out
+
+    def pending_confirmations(self):
+        return self._confirmations.pending('agent')
+
+    def execute(self, capability_id, params=None, confirmation_token=None):
+        cid = str(capability_id or '').strip()
+        if not CAPABILITY_ID_RE.match(cid):
+            return {'success': False, 'code': 'invalid_capability_id',
+                    'error': 'invalid capability id: %r' % (capability_id,)}
+        params = params if isinstance(params, dict) else {}
+        cap = self._caps.get(cid)
+        if cap is not None:
+            return self._execute_builtin(cap, params, confirmation_token)
+        plugin_id, _, pcap = cid.partition('.')
+        mgr = self._get_plugin_manager()
+        rec = None
+        if mgr is not None:
+            try:
+                rec = mgr.registry.get(plugin_id)
+            except Exception:
+                rec = None
+        if rec is None:
+            return {'success': False, 'code': 'unknown_capability', 'error': 'unknown capability: %s' % cid}
+        try:
+            r = mgr.exec(plugin_id, pcap, params=params, confirmation_token=confirmation_token)
+        except Exception as e:
+            return {'success': False, 'code': 'capability_failed', 'error': str(e)[:200]}
+        out = {'success': True, 'capability': cid, 'source': 'plugin:%s' % plugin_id}
+        if isinstance(r, dict):
+            out.update(r)
+        else:
+            out['status'] = 'done'
+            out['result'] = r
+        return out
+
+    def _execute_builtin(self, cap, params, confirmation_token):
+        errors = validate_params(cap.schema, params)
+        if errors:
+            return {'success': False, 'code': 'invalid_params', 'capability': cap.id,
+                    'errors': errors, 'error': '; '.join(errors)}
+        try:
+            level = permission_level(cap.permission)
+        except ValueError as e:
+            return {'success': False, 'code': 'invalid_permission', 'capability': cap.id, 'error': str(e)}
+        policy = GATEWAY_POLICY_BY_LEVEL.get(level, 'confirm')
+        if policy == 'auto':
+            if confirmation_token:
+                return {'success': False, 'code': 'unexpected_confirmation', 'capability': cap.id,
+                        'error': 'this capability does not require confirmation'}
+            try:
+                result = cap.handler(params)
+            except GatewayError as e:
+                return {'success': False, 'code': e.code, 'capability': cap.id, 'error': e.message}
+            except Exception as e:
+                return {'success': False, 'code': 'capability_failed', 'capability': cap.id, 'error': str(e)[:200]}
+            return {'success': True, 'status': 'done', 'capability': cap.id, 'permission': level, 'result': result}
+        if confirmation_token:
+            try:
+                self._confirmations.consume(confirmation_token, plugin_id='agent', capability=cap.id,
+                                            permission=cap.permission, policy=policy, params=params)
+            except ConfirmationError as e:
+                return {'success': False, 'code': 'confirmation_invalid', 'capability': cap.id, 'error': str(e)}
+            try:
+                result = cap.handler(params)
+            except Exception as e:
+                return {'success': False, 'code': 'capability_failed', 'capability': cap.id, 'error': str(e)[:200]}
+            return {'success': True, 'status': 'done', 'capability': cap.id, 'permission': level, 'result': result}
+        conf = self._confirmations.create('agent', cap.id, params, cap.permission, policy)
+        return {'success': True, 'status': 'confirmation_required', 'capability': cap.id, 'permission': level,
+                'confirmation': conf}
+
+    def decide(self, cid, approve):
+        if approve:
+            item = self._confirmations.peek(cid)
+            if item is None:
+                return {'success': False, 'code': 'confirmation_invalid',
+                        'error': 'unknown or already used confirmation'}
+            return self.execute(item['capability'], params=item.get('params') or {}, confirmation_token=cid)
+        try:
+            self._confirmations.reject(cid)
+            return {'success': True, 'status': 'rejected', 'confirmation_id': cid}
+        except ConfirmationError as e:
+            return {'success': False, 'code': 'confirmation_invalid', 'error': str(e)}
 
 
 class AgentEngine:
@@ -35,6 +394,17 @@ class AgentEngine:
 
         self._clients = {}
         self._init_clients()
+
+        self.gateway = CapabilityGateway(engine=self)
+
+    def list_capabilities(self) -> List[Dict]:
+        return self.gateway.list_capabilities()
+
+    def execute_capability(self, capability_id: str, params: Dict = None, confirmation_token: str = None) -> Dict:
+        return self.gateway.execute(capability_id, params=params, confirmation_token=confirmation_token)
+
+    def decide_capability_confirmation(self, cid: str, approve: bool) -> Dict:
+        return self.gateway.decide(cid, approve)
 
     def _init_clients(self):
         from openai import AsyncOpenAI

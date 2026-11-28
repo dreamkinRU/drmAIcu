@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { OllamaModel, TabId } from '../../types';
 
 interface ModelsTabProps {
@@ -15,6 +16,30 @@ export default function ModelsTab({
   ollamaStatus, newModelName, setNewModelName, isPulling, pullModel,
   installedModels, setConsolePrompt, setActiveTab,
 }: ModelsTabProps) {
+  const [gwModels, setGwModels] = useState<string[] | null>(null);
+  const [gwBusy, setGwBusy] = useState(false);
+
+  const listViaGateway = async () => {
+    setGwBusy(true);
+    try {
+      const res = await fetch('/api/agents/capabilities/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ capability: 'models.list', params: { provider: 'ollama' } }),
+      });
+      const j = await res.json();
+      if (j?.success && j.status === 'done') {
+        setGwModels((j.result?.models || []).map((m: { name: string }) => m.name));
+      } else {
+        setGwModels(null);
+      }
+    } catch {
+      setGwModels(null);
+    } finally {
+      setGwBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <h2 className="text-2xl font-bold">🧠 Управление моделями Ollama</h2>
@@ -82,6 +107,25 @@ export default function ModelsTab({
               </div>
             ))}
           </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-cyan-700/50 bg-gray-900/50 p-6 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold">🛡 models.list через Capability Gateway (AI-01, read-only)</h3>
+          <button
+            type="button"
+            onClick={listViaGateway}
+            disabled={gwBusy}
+            className="px-4 py-2 rounded-lg text-xs font-bold bg-cyan-900/60 hover:bg-cyan-800/60 border border-cyan-700/60 text-cyan-300 disabled:opacity-50"
+          >
+            {gwBusy ? '⏳ …' : '↻ Список через gateway'}
+          </button>
+        </div>
+        {gwModels && (
+          <p className="text-xs text-gray-400 font-mono">
+            {gwModels.length > 0 ? gwModels.join(', ') : 'моделей нет (Ollama offline?)'}
+          </p>
         )}
       </div>
     </div>
