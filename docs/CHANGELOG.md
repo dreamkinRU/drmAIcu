@@ -5,6 +5,11 @@
 - STORE-01 (R-012): инвентаризация всех хранилищ в docs/STORAGE_CONTRACT.md §8.1 (владелец/формат/статус); project-файлы .project-important.json и .project-history.json переведены на envelope {owner, schema_version=1, data} с atomic replace (tmp O_EXCL|O_NOFOLLOW → fsync → os.replace → fsync dir) через guards.atomic_write_json; чтение fail-closed через guards.load_json_storage (unknown schema_version → UNKNOWN_SCHEMA, no downgrade), запись блокируется guards.storage_write_guard.
 - FILE-01 (R-013): symlink/reparse point классифицируется как категория link (action keep, никогда не auto-delete), отклоняется в delete/archive/bulk/restore и как target atomic-записи (guards.is_link_or_reparse); restore при конфликте создаёт backup существующего файла (restore_conflict в истории) вместо отказа/перезаписи; UI ProjectTab показывает badge «ССЫЛКА».
 - Тесты: tests/test_persist_degrade.py (atomic_write_json/load_json_storage/storage_write_guard, symlink-отказ), tests/test_architecture_hardening.py (envelope important/history, fail-closed unknown schema, scan link, delete/archive symlink, restore conflict backup).
+## v3.19.13 Model (Текущая) — 28.11.2026 — Lane C: GIT-01 (R-007), ветка vibe/lane-c-git-sync-df2011; version.py не тронут (запретная зона issue #83)
+
+- GIT-01 (R-007, AUDIT→DONE): branch/upstream identity в Sync — fail closed на detached HEAD и при отсутствии upstream (ясное сообщение вместо тихого push не туда); шаг identity/identity_after_pull в steps; верификация push (push_verified: upstream == HEAD после push); race preview/staging и advisory locks уже покрыты тестами, добавлен tests/test_sync_reliability.py (detached HEAD, no upstream, identity+push_verified, advisory lock через run_git в чужом процессе, snapshot race).
+- UI RepositoriesTab: в результате Sync показывается upstream и «push подтверждён (upstream = HEAD)», при snapshot_changed — предупреждение «обновите статус и подтвердите Sync заново».
+- Git CLI по-прежнему только через allowlist GIT_COMMANDS, argv-список, shell=False, таймауты; force push/reset --hard нет.
 
 ## v.3.19.12 Model (Текущая) — 28.11.2026
 

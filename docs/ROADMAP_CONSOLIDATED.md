@@ -95,7 +95,7 @@
 | R-004 | UPD-04 | Доп. улучшение Update Manager (по mistral) | P2 | OPEN | |
 | R-005 | UPD-05 | Постоянные отчёты Update Manager | P1 | DONE | v3.19.6, в main через PR #75 (из #71) |
 | R-006 | UPD-06 | Намеренные локальные удаления vs сохраняемые изменения | P2 | REVERTED | PR #76/#77/#78 смержены, полный откат в PR #79 (v3.19.12, draft); git/Sync пушит удаления как раньше |
-| R-007 | GIT-01 | Достоверность Sync и планов (race preview/staging, advisory locks, rebase recovery) | P1 | AUDIT | |
+| R-007 | GIT-01 | Достоверность Sync и планов (race preview/staging, advisory locks, rebase recovery) | P1 | DONE | Lane C: identity (detached HEAD / no upstream — fail closed), push_verified (upstream==HEAD), race preview/staging + advisory locks подтверждены тестами; ветка vibe/lane-c-git-sync-df2011 |
 | R-008 | GIT-UX-01 | UX improvement Sync (по mistral) | P2 | AUDIT | |
 
 ### 3.2 PATCHMASTER и хранилища
@@ -624,6 +624,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 
 | LANE-B-PATCH-01/02 | 28.11.2026 | R-009/R-010 AUDIT→DONE: draft PR #91 (vibe/lane-b-patchmaster-df2011) — multi-file snapshot (tsc на overlay всех изменяемых файлов) отклоняет до записи; stale preview (snapshot_id/expected_sha из UI), cross-process TX_LOCK, journal schema, ротация бэкапов с учётом pending recovery, /api/patches/recover |
 | LANE-C-STORE-FILE | 28.11.2026 | R-012/R-013 AUDIT→DONE: STORAGE_CONTRACT §8.1 (полная инвентаризация хранилищ, envelope owner+schema_version, atomic replace, fail closed на unknown schema), FILE-01 symlink/reparse (категория link, отказ в delete/archive/restore) + restore_conflict с backup; guards.py (atomic_write_json/load_json_storage/storage_write_guard/is_link_or_reparse), api/routes_project.py, ProjectTab.tsx, tests/test_persist_degrade.py + tests/test_architecture_hardening.py; ветка vibe/lane-c-store-file-df2011 |
+| LANE-C-GIT-SYNC | 28.11.2026 | R-007 AUDIT→DONE: branch/upstream identity в repo_sync (fail closed на detached HEAD и без upstream), шаг push_verified (upstream == HEAD после push), identity_after_pull; advisory locks и snapshot race подтверждены новыми тестами tests/test_sync_reliability.py; plugins/repos/repos_service.py + RepositoriesTab.tsx; ветка vibe/lane-c-git-sync-df2011 |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 

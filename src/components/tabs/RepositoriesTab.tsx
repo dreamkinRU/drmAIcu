@@ -629,6 +629,8 @@ function OverviewSection({
                 </div>
                 <div className="text-emerald-200/90">
                   ветка <span className="font-mono text-cyan-300">{syncResult.steps.find(x => x.branch)?.branch || '?'}</span> · HEAD <span className="font-mono text-cyan-300">{syncResult.head}</span> — всё, что сейчас есть в GitHub, уже у тебя
+                  {syncResult.upstream ? <> → upstream <span className="font-mono text-cyan-300">{syncResult.upstream}</span></> : null}
+                  {syncResult.steps.some(s => s.step === 'push_verified' && s.ok) ? ' · push подтверждён (upstream = HEAD)' : ''}
                 </div>
                 <div className="text-gray-300">
                   {syncResult.committed
@@ -682,6 +684,7 @@ function OverviewSection({
             {!syncResult.ok && (
               <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm font-sans text-red-300 whitespace-pre-wrap">
                 {syncResult.error || 'синхронизация прервана — смотрите ошибку упавшего шага выше'}
+                {syncResult.snapshot_changed ? '\nРабочие файлы изменились после preview — обновите статус и подтвердите Sync заново.' : ''}
               </div>
             )}
           </div>

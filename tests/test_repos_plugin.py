@@ -180,7 +180,11 @@ def test_full_sync_package(tmp_path):
     res = repos_service.repo_sync(repo, 'feat: новая фича')
     assert res['ok'], res
     step_names = [s['step'] for s in res['steps']]
-    assert step_names == ['status', 'add', 'commit', 'pull --rebase', 'merged_pr_check', 'push'], step_names
+    assert step_names == ['status', 'add', 'commit', 'identity', 'pull --rebase', 'identity_after_pull', 'merged_pr_check', 'push', 'push_verified'], step_names
+    identity_step = [s for s in res['steps'] if s['step'] == 'identity'][0]
+    assert identity_step['branch'] == 'main' and identity_step['upstream'] == 'origin/main'
+    assert res['branch'] == 'main' and res['upstream'] == 'origin/main'
+    assert [s for s in res['steps'] if s['step'] == 'push_verified'][0]['ok'] is True
     assert res['committed'] is True and res['commit_sha']
     # коммит реально на удалённом
     out = subprocess.run(['git', 'log', '--oneline', '-1'], cwd=remote, capture_output=True, text=True, encoding='utf-8', errors='replace')

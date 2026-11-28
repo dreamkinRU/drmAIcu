@@ -492,6 +492,17 @@ def current_branch(path):
     return r['stdout'].strip() or None
 
 
+def _repo_identity_locked(path):
+    """Branch/upstream identity репозитория: {'branch', 'upstream', 'detached'}.
+
+    detached HEAD (branch == 'HEAD') и отсутствующий upstream — fail closed для Sync (R-007/GIT-01)."""
+    branch_r = _r(['rev-parse', '--abbrev-ref', 'HEAD'], path)
+    branch = branch_r.get('stdout', '').strip() if branch_r.get('ok') else ''
+    up_r = _r(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], path)
+    upstream = up_r.get('stdout', '').strip() if up_r.get('ok') else ''
+    return {'branch': branch or None, 'upstream': upstream or None, 'detached': branch == 'HEAD'}
+
+
 def upstream_of(path, branch):
     r = _r(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], path)
     if r['ok'] and r['stdout'].strip():
@@ -642,6 +653,17 @@ def _repo_sync_locked(path, message, expected_snapshot=None):
     else:
         steps.append({'step': 'add', 'ok': True, 'skipped': True, 'note': 'изменений нет'})
 
+    identity = _repo_identity_locked(path)
+    if identity['detached']:
+        return {'ok': False,
+                'error': 'detached HEAD — Sync запрещён (fail closed): сначала вернитесь на ветку, например git checkout %s' % (identity['upstream'] or 'main'),
+                'steps': steps}
+    if not identity['upstream']:
+        return {'ok': False,
+                'error': 'у ветки %s нет upstream — Sync fail closed: настройте tracking, например git push -u origin %s (или git branch --set-upstream-to)' % (identity['branch'] or '?', identity['branch'] or '?'),
+                'steps': steps}
+    steps.append({'step': 'identity', 'ok': True, 'branch': identity['branch'], 'upstream': identity['upstream']})
+
     hb = _r(['rev-parse', 'HEAD'], path)
     head_before = hb.get('stdout', '').strip() if hb.get('ok') else ''
 
@@ -650,6 +672,13 @@ def _repo_sync_locked(path, message, expected_snapshot=None):
     if not rp.get('ok'):
         return {'ok': False, 'error': rp.get('error', 'pull failed'),
                 'rebase_conflict': rp.get('rebase_conflict', False), 'steps': steps}
+
+    identity_after = _repo_identity_locked(path)
+    if identity_after['branch'] != identity['branch'] or identity_after['detached']:
+        return {'ok': False,
+                'error': 'ветка сменилась во время pull --rebase (%s -> %s) — Sync прерван, проверьте репозиторий вручную' % (identity['branch'], identity_after['branch']),
+                'steps': steps}
+    steps.append({'step': 'identity_after_pull', 'ok': True, 'branch': identity_after['branch'], 'upstream': identity_after['upstream']})
 
     # Что пришло с remote (для честного уведомления «Актуально»): HEAD сдвинулся —
     # перечисляем коммиты между old..new (получено pull --rebase).
@@ -694,9 +723,23 @@ def _repo_sync_locked(path, message, expected_snapshot=None):
         return {'ok': False, 'error': rpush.get('error', 'push failed'),
                 'push_rejected': rpush.get('rejected', False), 'steps': steps}
 
+    head_now = _r(['rev-parse', 'HEAD'], path)
+    up_now = _r(['rev-parse', '@{u}'], path)
+    head_sha = head_now.get('stdout', '').strip() if head_now.get('ok') else ''
+    up_sha = up_now.get('stdout', '').strip() if up_now.get('ok') else ''
+    push_verified = bool(head_sha and up_sha and head_sha == up_sha)
+    steps.append({'step': 'push_verified', 'ok': push_verified,
+                  'head': head_sha[:12], 'upstream_sha': up_sha[:12]})
+    if not push_verified:
+        return {'ok': False,
+                'error': 'push не подтверждён: upstream (%s) != HEAD (%s) после push — проверьте remote вручную' % (up_sha[:12] or '?', head_sha[:12] or '?'),
+                'steps': steps}
+
     r = _r(['log', '-1', '--oneline'], path)
+    commit_step = next((s for s in steps if s.get('step') == 'commit'), None)
     return {'ok': True, 'steps': steps, 'head': r.get('stdout', '').strip(),
-            'committed': changes, 'commit_sha': steps[-4]['sha'] if (changes and len(steps) >= 4) else None,
+            'branch': identity['branch'], 'upstream': identity['upstream'],
+            'committed': changes, 'commit_sha': commit_step.get('sha') if (changes and commit_step) else None,
             'pulled': pulled, 'pulled_count': len(pulled),
             'pulled_files': pulled_files, 'refresh_hints': refresh_hints}
 
