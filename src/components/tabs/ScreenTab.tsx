@@ -154,7 +154,7 @@ export default function ScreenTab() {
       )}
 
       <div className="flex gap-2 flex-wrap">
-        {status && Object.entries(status.backends).map(([k, v]) =>
+        {status && Object.entries(status.backends as Record<string, any>).map(([k, v]) =>
           typeof v === 'boolean' ? (
             <span key={k}>{chip(v, k)}</span>
           ) : (
@@ -185,7 +185,7 @@ export default function ScreenTab() {
               title="vision-модель (пусто — VRAM-aware авто-выбор tier)"
             >
               <option value="">auto (VRAM-aware)</option>
-              {status && Object.entries(status.vision_tiers).map(([tier, t]) => (
+              {status && Object.entries(status.vision_tiers as Record<string, any>).map(([tier, t]) => (
                 <option key={tier} value={t.model}>{tier}: {t.model} (~{t.vram_gb} GB)</option>
               ))}
             </select>
@@ -209,9 +209,9 @@ export default function ScreenTab() {
                 </div>
                 {describe.elements && describe.elements.length > 0 && (
                   <ul className="text-[11px] text-gray-300 space-y-0.5 max-h-40 overflow-auto">
-                    {describe.elements.map((el, i) => (
+                    {describe.elements.map((el: any, i: number) => (
                       <li key={i} className="font-mono">
-                        [{el.role}] {el.label} {el.bbox ? `@ ${el.bbox.map((n) => n.toFixed(2)).join(',')}` : ''}
+                        [{el.role}] {el.label} {Array.isArray(el.bbox) ? `@ ${(el.bbox as number[]).map((n: number) => n.toFixed(2)).join(',')}` : ''}
                       </li>
                     ))}
                   </ul>
@@ -239,10 +239,10 @@ export default function ScreenTab() {
           <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-3">
             <div className="text-xs font-semibold text-gray-400 uppercase mb-1">Метрики screen.* (OBS-01)</div>
             <div className="flex gap-1.5 flex-wrap">
-              {metrics && Object.entries(metrics.counters).map(([k, v]) => (
+              {metrics && Object.entries(metrics.counters as Record<string, any>).map(([k, v]) => (
                 <span key={k} className="px-2 py-0.5 rounded-md text-[11px] border bg-gray-800 border-gray-700 text-cyan-300 font-mono">{k}={v}</span>
               ))}
-              {metrics && Object.entries(metrics.gauges).map(([k, v]) => (
+              {metrics && Object.entries(metrics.gauges as Record<string, any>).map(([k, v]) => (
                 <span key={k} className="px-2 py-0.5 rounded-md text-[11px] border bg-gray-800 border-gray-700 text-amber-300 font-mono">{k}={typeof v === 'number' ? Math.round(v * 1000) / 1000 : v}</span>
               ))}
               {!metrics && <span className="text-xs text-gray-500">—</span>}
@@ -255,7 +255,7 @@ export default function ScreenTab() {
         <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-3">
           <div className="text-xs font-semibold text-gray-400 uppercase mb-1">Модели (каталог + installed)</div>
           <ul className="text-[11px] text-gray-300 space-y-0.5 max-h-40 overflow-auto">
-            {models?.models?.map((m) => (
+            {models?.models?.map((m: any) => (
               <li key={m.id} className="font-mono">
                 {m.installed ? '●' : '○'} [{m.kind}{m.tier ? '/' + m.tier : ''}] {m.model || m.engine || m.id}
                 {m.vram_gb ? ` ~${m.vram_gb}GB` : ''}{m.langs ? ` ${m.langs}` : ''}
@@ -266,7 +266,7 @@ export default function ScreenTab() {
         <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-3">
           <div className="text-xs font-semibold text-gray-400 uppercase mb-1">Журнал (что захватили/описали/распознали)</div>
           <ul className="text-[11px] text-gray-400 space-y-0.5 max-h-40 overflow-auto font-mono">
-            {journal.map((j, i) => (
+            {journal.map((j: any, i: number) => (
               <li key={i}>
                 {j.ts} [{j.kind}] {j.backend || j.engine || j.model || ''} {j.width ? `${j.width}x${j.height}` : ''} {j.chars ? `${j.chars} chars` : ''} {j.elements !== undefined ? `${j.elements} el` : ''}
               </li>

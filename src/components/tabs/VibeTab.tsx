@@ -314,7 +314,7 @@ export default function VibeTab() {
                   <div>
                     <div className="font-semibold text-gray-300 mb-1">attempts ({selected.run.attempts.length})</div>
                     <div className="space-y-1">
-                      {selected.run.attempts.map(a => (
+                      {selected.run.attempts.map((a: any) => (
                         <div key={a.attempt} className={`rounded-md border px-2 py-1 ${a.ok ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-red-500/30 bg-red-500/5'}`}>
                           <span className="font-mono text-gray-400">#{a.attempt}</span>{' '}
                           <span className="font-mono">{a.provider}/{a.model}</span>{' '}
@@ -356,7 +356,7 @@ export default function VibeTab() {
             )}
             {!selected && (
               <div className="space-y-0.5 font-mono text-[11px] text-gray-500">
-                {journal.map((e, i) => (
+                {journal.map((e: any, i: number) => (
                   <div key={i}>{e.ts} {e.kind} {e.run_id ? String(e.run_id).slice(-12) : ''} {String(e.step || '')}</div>
                 ))}
               </div>

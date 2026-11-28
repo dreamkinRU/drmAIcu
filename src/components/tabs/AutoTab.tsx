@@ -176,7 +176,7 @@ export default function AutoTab() {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h2 className="text-2xl font-bold">🖱️ OS-автоматизация (SCREEN-03/04)</h2>
         <div className="flex items-center gap-2 flex-wrap">
-          {status && Object.entries(status.backends).map(([k, v]) => (
+          {status && Object.entries(status.backends as Record<string, any>).map(([k, v]) => (
             <span key={k}>{chip(v.available, k)}</span>
           ))}
           {status && chip(status.gate.available, 'vlm-gate')}
@@ -253,7 +253,7 @@ export default function AutoTab() {
           <div className="text-sm font-bold">Журнал (redacted, без содержимого ввода)</div>
           <div className="space-y-1 max-h-96 overflow-auto text-[11px] font-mono">
             {journal.length === 0 && <div className="text-gray-500">пусто</div>}
-            {journal.slice().reverse().map((j, i) => (
+            {journal.slice().reverse().map((j: any, i: number) => (
               <div key={i} className={`border-l-2 pl-2 ${j.result === 'ok' ? 'border-emerald-500/60 text-gray-300' : 'border-red-500/60 text-red-300/80'}`}>
                 {j.ts} · {j.action || '?'} → {j.result || '?'}{j.reason ? ` (${j.reason})` : ''}{j.backend ? ` · ${j.backend}` : ''}{j.point ? ` · @${j.point.join(',')}` : ''}
               </div>

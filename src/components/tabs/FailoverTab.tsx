@@ -136,14 +136,14 @@ export default function FailoverTab() {
         <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-2">
           <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">Цепочка (куда уйдёт запрос)</h3>
           <ol className="space-y-1.5 text-xs">
-            {chain.map((h, idx) => {
+            {chain.map((h: any, idx: any) => {
               const order = 'order' in h ? h.order : idx + 1;
               const breakerState = typeof h.breaker === 'object' && h.breaker !== null ? h.breaker.state : h.breaker;
               return (
                 <li key={h.provider + ':' + h.model} className="rounded-lg border border-gray-800 bg-gray-950 px-2 py-1.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-gray-500 font-mono w-5">{order}</span>
-                    <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${TIER_STYLE[h.tier]}`}>{TIER_LABEL[h.tier]}</span>
+                    <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${TIER_STYLE[h.tier as FailoverTier]}`}>{TIER_LABEL[h.tier as FailoverTier]}</span>
                     <span className="font-mono text-gray-200">{h.provider}:{h.model || '(default)'}</span>
                     {breakerState === 'open' && (
                       <span className="px-1.5 py-0.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-[10px] font-semibold">breaker open</span>
@@ -193,9 +193,9 @@ export default function FailoverTab() {
         <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-2">
           <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">Метрики router.* (OBS-01)</h3>
           <div className="text-xs text-gray-400 space-y-1 font-mono">
-            <div>runs: {counters['router.runs'] ?? 0} · hops: {Object.entries(counters).filter(([k]) => k.startsWith('router.hops:')).reduce((a, [, v]) => a + v, 0)}</div>
-            <div>switches (429): {Object.entries(counters).filter(([k]) => k.startsWith('router.switches')).reduce((a, [, v]) => a + v, 0)} · breaker trips: {counters['router.breaker.trips:provider=ollama'] ?? Object.entries(counters).filter(([k]) => k.startsWith('router.breaker.trips')).reduce((a, [, v]) => a + v, 0)}</div>
-            <div>no_switch (не-429): {Object.entries(counters).filter(([k]) => k.startsWith('router.non_trigger_failures')).reduce((a, [, v]) => a + v, 0)} · skipped: {Object.entries(counters).filter(([k]) => k.startsWith('router.breaker.skipped')).reduce((a, [, v]) => a + v, 0)}</div>
+            <div>runs: {counters['router.runs'] ?? 0} · hops: {Object.entries(counters as Record<string, any>).filter(([k]) => k.startsWith('router.hops:')).reduce((a, [, v]) => a + v, 0)}</div>
+            <div>switches (429): {Object.entries(counters as Record<string, any>).filter(([k]) => k.startsWith('router.switches')).reduce((a, [, v]) => a + v, 0)} · breaker trips: {counters['router.breaker.trips:provider=ollama'] ?? Object.entries(counters as Record<string, any>).filter(([k]) => k.startsWith('router.breaker.trips')).reduce((a, [, v]) => a + v, 0)}</div>
+            <div>no_switch (не-429): {Object.entries(counters as Record<string, any>).filter(([k]) => k.startsWith('router.non_trigger_failures')).reduce((a, [, v]) => a + v, 0)} · skipped: {Object.entries(counters as Record<string, any>).filter(([k]) => k.startsWith('router.breaker.skipped')).reduce((a, [, v]) => a + v, 0)}</div>
             <div>chain len: {gauges['router.chain.len'] ?? '—'} · last latency: {gauges['router.last_latency_ms'] ?? '—'} мс</div>
           </div>
         </div>
@@ -211,7 +211,7 @@ export default function FailoverTab() {
           className="w-full rounded-lg bg-gray-950 border border-gray-700 px-3 py-2 text-sm text-gray-100 focus:border-cyan-500 outline-none"
         />
         <div className="flex gap-2 flex-wrap items-center">
-          {Object.keys(SCRIPT_PRESETS).map((k) => (
+          {Object.keys(SCRIPT_PRESETS).map((k: any) => (
             <button key={k} type="button" onClick={() => setPreset(k)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${preset === k ? 'border-cyan-400/70 bg-cyan-500/15 text-cyan-300' : 'border-gray-700 text-gray-300 hover:border-gray-500'}`}>
               {k}
@@ -231,10 +231,10 @@ export default function FailoverTab() {
               {run.result ? <> · ответ: <span className="text-gray-200">{String(run.result).slice(0, 120)}</span></> : null}
               {run.error ? <> · ошибка: <span className="text-red-300">{run.error}</span></> : null}
             </div>
-            {(run.attempts || []).map((a, i) => (
+            {(run.attempts || []).map((a: any, i: number) => (
               <div key={i} className="rounded-md border border-gray-800 px-2 py-1 flex items-center gap-2 flex-wrap">
                 <span className="text-gray-500 font-mono">#{i + 1}</span>
-                <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${TIER_STYLE[a.hop.tier]}`}>{TIER_LABEL[a.hop.tier]}</span>
+                <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${TIER_STYLE[a.hop.tier as FailoverTier]}`}>{TIER_LABEL[a.hop.tier as FailoverTier]}</span>
                 <span className="font-mono text-gray-300">{a.hop.provider}:{a.hop.model || '(default)'}</span>
                 {a.skipped ? (
                   <span className="text-amber-300">пропущен ({a.skipped})</span>
@@ -258,7 +258,7 @@ export default function FailoverTab() {
         <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">Журнал переключений (data/router/journal.jsonl)</h3>
         <div className="space-y-1 max-h-64 overflow-y-auto text-xs">
           {journal.length === 0 && <div className="text-gray-500">Пока пусто</div>}
-          {journal.slice().reverse().map((j, i) => (
+          {journal.slice().reverse().map((j: any, i: number) => (
             <div key={i} className="rounded-md bg-gray-950 border border-gray-800 px-2 py-1 flex items-center gap-2 flex-wrap">
               <span className="text-gray-500 font-mono text-[10px]">{j.ts}</span>
               <span className={`font-semibold ${j.kind === 'switch' ? 'text-amber-300' : j.kind === 'no_switch' ? 'text-red-300' : j.kind === 'hop_ok' ? 'text-emerald-300' : 'text-gray-300'}`}>{j.kind}</span>

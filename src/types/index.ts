@@ -160,12 +160,13 @@ export type TabId =
   | 'updates'
   | 'voice'
   | 'mcp'
-  | 'screen'
   | 'skills'
+  | 'screen'
   | 'auto'
   | 'router'
   | 'failover'
   | 'vibe';
+;
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
 
@@ -860,22 +861,599 @@ export interface SkillImportResult {
   skill?: SkillInfo;
 }
 
-// === Router task kinds (lane4 ROUTER/FAILOVER, issue #108/#109) ===
+export interface ScreenCaptureResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  png_b64?: string;
+  width?: number;
+  height?: number;
+  at?: string;
+  monitor?: number;
+  backend?: string;
+  bytes?: number;
+  cache_path?: string | null;
+}
+
+export interface ScreenJournalEntry {
+  ts: string;
+  kind: string;
+  monitor?: number;
+  backend?: string;
+  engine?: string;
+  model?: string;
+  tier?: string;
+  width?: number;
+  height?: number;
+  bytes?: number;
+  chars?: number;
+  boxes?: number;
+  elements?: number;
+  elapsed_ms?: number;
+  vram_mb?: number;
+  cached?: boolean;
+  langs?: string;
+}
+
+export interface ScreenJournalResponse {
+  success: boolean;
+  correlation_id?: string;
+  journal: ScreenJournalEntry[];
+  error?: string;
+}
+
+export interface ScreenMetricsResponse {
+  success: boolean;
+  correlation_id?: string;
+  counters: Record<string, number>;
+  gauges: Record<string, number>;
+  events: Array<Record<string, unknown>>;
+  resources: ScreenResources;
+  targets: { vram_budget_utilization_max: number; ocr_cer_max_ru_en: number };
+  error?: string;
+}
+
+export interface ScreenShotMeta {
+  file: string;
+  bytes: number;
+  at: string;
+}
+
+export interface ScreenModelsResponse {
+  success: boolean;
+  correlation_id?: string;
+  catalog: Record<string, unknown>;
+  models: ScreenModelEntry[];
+  error?: string;
+}
+
+export interface ScreenOcrResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  text?: string;
+  engine?: string;
+  boxes?: ScreenOcrBox[];
+  langs?: string;
+  words?: number;
+  elapsed_ms?: number;
+  shot?: ScreenShotInfo | null;
+}
+
+export interface ScreenResources {
+  ram: { supported: boolean; used_gb: number | null; total_gb: number | null };
+  vram: { supported: boolean; used_gb: number | null; total_gb: number | null; gpus?: number };
+  platform: string;
+  sampled_at?: string;
+}
+
+export interface ScreenBackendInfo {
+  [backend: string]: boolean | string[];
+}
+
+export interface ScreenOcrBox {
+  text: string;
+  conf: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  line: number;
+}
+
+export interface ScreenModelEntry {
+  id: string;
+  kind: string;
+  tier?: string;
+  model?: string;
+  engine?: string;
+  vram_gb?: number;
+  repo?: string;
+  langs?: string;
+  file?: string;
+  installed: boolean;
+  bytes: number;
+}
+
+export interface ScreenVisionTier {
+  model: string;
+  vram_gb: number;
+  repo?: string;
+}
+
+export interface ScreenShotsResponse {
+  success: boolean;
+  correlation_id?: string;
+  shots: ScreenShotMeta[];
+  error?: string;
+}
+
+export interface ScreenDescribeResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  text?: string;
+  elements?: ScreenVisionElement[];
+  model?: string;
+  vram_mb?: number;
+  tier?: string;
+  elapsed_ms?: number;
+  shot?: ScreenShotInfo | null;
+}
+
+export interface ScreenVisionElement {
+  label: string;
+  role: string;
+  bbox: [number, number, number, number] | null;
+}
+
+export interface ScreenStatusResponse {
+  success: boolean;
+  correlation_id?: string;
+  backends: Record<string, unknown>;
+  config: Record<string, unknown>;
+  resources: ScreenResources;
+  vision_tiers: Record<string, ScreenVisionTier>;
+  ocr_engines: string[];
+  error?: string;
+}
+
+export interface ScreenShotInfo {
+  width: number;
+  height: number;
+  at: string;
+  cache_path: string | null;
+}
+
+export interface ScreenAutoExecResponse {
+  success: boolean;
+  correlation_id?: string;
+  status?: string;
+  code?: string;
+  error?: string;
+  errors?: string[];
+  capability?: string;
+  confirmation?: unknown;
+  permission?: string;
+  result?: unknown;
+  action?: string;
+  backend?: string;
+  point?: number[] | null;
+  gate?: unknown;
+  elapsed_ms?: number;
+  completed?: number;
+  total?: number;
+  steps?: unknown[];
+}
+
+export interface ScreenAutoGateInfo {
+  available: boolean;
+  target_success_rate_min: number;
+}
+
+export interface ScreenAutoJournalResponse {
+  success: boolean;
+  correlation_id: string;
+  journal: ScreenAutoJournalEntry[];
+}
+
+export interface ScreenAutoCapability {
+  id: string;
+  permission: string;
+  level: string;
+  policy: string;
+  schema?: unknown;
+  description?: string;
+  source?: string;
+}
+
+export interface ScreenAutoGateStats {
+  passed: number;
+  blocked: number;
+  total: number;
+  success_rate: number | null;
+  target_min: number;
+}
+
+export interface ScreenAutoMetricsResponse {
+  success: boolean;
+  correlation_id: string;
+  counters: Record<string, number>;
+  gauges: Record<string, number>;
+  events: unknown[];
+  resources: ScreenAutoResources;
+  gate: ScreenAutoGateStats;
+  targets: { computer_use_success_rate_min: number; max_batch_steps: number; max_text_len: number };
+}
+
+export interface ScreenAutoBackendInfo {
+  available: boolean;
+}
+
+export interface ScreenAutoResources {
+  ram: ScreenAutoResourceSample;
+  vram: ScreenAutoResourceSample;
+  platform: string;
+  sampled_at: string;
+}
+
+export interface ScreenAutoStatusResponse {
+  success: boolean;
+  correlation_id: string;
+  backends: Record<string, ScreenAutoBackendInfo>;
+  autonomous: boolean;
+  abort_set: boolean;
+  screen: { width: number | null; height: number | null; monitor: number } | null;
+  capabilities: ScreenAutoCapability[];
+  gate: ScreenAutoGateInfo;
+  limits: { max_text_len: number; max_clipboard_len: number; max_batch_steps: number };
+  resources: ScreenAutoResources;
+}
+
+export interface ScreenAutoResourceSample {
+  supported: boolean;
+  used_gb: number | null;
+  total_gb: number | null;
+  gpus?: number;
+}
+
+export interface ScreenAutoGateCheckResponse {
+  success: boolean;
+  correlation_id?: string;
+  verdict?: {
+    allowed: boolean;
+    reason: string;
+    action?: string;
+    target?: string | null;
+    critical?: boolean;
+    coords?: number[] | null;
+    match_score?: number;
+    model?: string | null;
+    elapsed_ms?: number;
+    correlation_id?: string;
+  };
+}
+
+export interface ScreenAutoJournalEntry {
+  ts: string;
+  action?: string;
+  result?: string;
+  backend?: string;
+  point?: number[] | null;
+  critical?: boolean;
+  reason?: string;
+  elapsed_ms?: number;
+  [key: string]: unknown;
+}
+
+export interface ScreenAutoCapabilitiesResponse {
+  success: boolean;
+  correlation_id: string;
+  capabilities: ScreenAutoCapability[];
+}
+
+export interface RouterResultResponse {
+  success: boolean;
+  result: {
+    success: boolean;
+    provider: string;
+    model: string;
+    attempts: number;
+    success_rate: number | null;
+    avg_latency_ms: number | null;
+    local_model_utilization_rate: number | null;
+  };
+  error?: string;
+}
 
 export type RouterTaskKind =
-  | 'local'
-  | 'cloud_free'
-  | 'cloud_paid'
   | 'chat'
   | 'code'
   | 'reasoning'
   | 'vision'
   | 'tools'
   | 'summarize'
-  | 'long_context'
-  | 'cloud';
+  | 'long_context';
 
-// === Vibe (lane4 VIBE Phase C, issue #110, R-054..R-056) — /api/vibe/* (api/routes_vibe.py) ===
+export interface RouterDecision {
+  model: string;
+  provider: string;
+  reason: string;
+  latency_ms: number;
+  candidates?: number;
+}
+
+export interface RouterMatrixStats {
+  models: number;
+  total_runs: number;
+  local_runs: number;
+  total_tokens: number;
+  local_tokens: number;
+  lookups: number;
+  local_model_utilization_rate: number | null;
+  vram_free_gb: number | null;
+  load_error: string;
+}
+
+export interface RouterTask {
+  kind: RouterTaskKind | string;
+  context_tokens?: number;
+  requires_vision?: boolean;
+  requires_tools?: boolean;
+}
+
+export interface RouterStatusResponse {
+  success: boolean;
+  matrix: RouterMatrixStats;
+  quota: RouterQuotaRemaining[];
+  metrics: { counters: Record<string, number>; gauges: Record<string, number> };
+  resources?: { vram?: { supported: boolean; used_gb: number | null; total_gb: number | null } };
+  error?: string;
+}
+
+export interface RouterLookupResponse {
+  success: boolean;
+  task: RouterTask;
+  decision: RouterDecision;
+  error?: string;
+}
+
+export interface RouterModelEntry {
+  provider: string;
+  model: string;
+  name: string;
+  kind: 'local' | 'cloud';
+  capabilities: string[];
+  vram_gb: number | null;
+  context_tokens: number | null;
+  free: boolean;
+  enabled: boolean;
+  attempts: number;
+  successes: number;
+  success_rate: number | null;
+  avg_latency_ms: number | null;
+}
+
+export interface RouterQuotaResponse {
+  success: boolean;
+  providers: RouterQuotaRemaining[];
+  error?: string;
+}
+
+export interface RouterSyncResponse {
+  success: boolean;
+  added: Array<{ provider: string; model: string; vram_gb?: number | null; capabilities?: string[] }>;
+  probe?: { ok: boolean; count: number; error: string; latency_ms: number };
+  count: number;
+  models: number;
+  error?: string;
+}
+
+export interface RouterQuotaRemaining {
+  provider: string;
+  tokens_hour: number | null;
+  req_day: number | null;
+  daily_cost_cap_usd: number | null;
+  used_tokens_hour: number;
+  used_req_day: number;
+  used_cost_day_usd: number;
+  free: boolean;
+  hard_stopped: boolean;
+  reason: string;
+  limits: { tokens_hour: number | null; req_day: number | null };
+  load_error?: string;
+}
+
+export interface RouterMatrixResponse {
+  success: boolean;
+  models: RouterModelEntry[];
+  stats: RouterMatrixStats;
+  error?: string;
+}
+
+export interface FailoverJournalEntry {
+  ts: string;
+  kind: string;
+  correlation_id?: string;
+  hop?: string;
+  from?: string;
+  to?: string | null;
+  trigger?: string | null;
+  tier?: string;
+  status_code?: number | null;
+  error_kind?: string;
+  error?: string;
+  attempt?: number;
+  paid_enabled?: boolean;
+  note?: string;
+  rate_limit?: Record<string, unknown> | null;
+  skipped?: string;
+}
+
+export interface FailoverAttempt {
+  hop: FailoverHop;
+  ok?: boolean;
+  skipped?: string;
+  latency_ms?: number;
+  status_code?: number | null;
+  kind?: string | null;
+  trigger?: string | null;
+  rate_limit?: Record<string, unknown> | null;
+}
+
+export type FailoverTier = 'local' | 'cloud_free' | 'cloud_paid';
+
+export interface FailoverHop {
+  provider: string;
+  model: string;
+  tier: FailoverTier;
+  reason?: string;
+  breaker?: string;
+}
+
+export interface FailoverConsent {
+  enabled: boolean;
+  note?: string;
+  at?: string;
+}
+
+export interface FailoverExplainResponse {
+  success: boolean;
+  correlation_id?: string;
+  task?: Record<string, unknown>;
+  policy: {
+    switch_trigger: string;
+    switch_triggers: string[];
+    adr: string;
+    cooldown_sec: number;
+    max_hops: number;
+    paid_opt_in: boolean;
+    cloud_free_enabled: boolean;
+  };
+  matrix_primary: unknown;
+  first_hop: { provider: string; model: string; tier: FailoverTier } | null;
+  chain: FailoverExplainHop[];
+  excluded: Array<{ provider: string; model: string; tier: FailoverTier; reason: string }>;
+  breakers: Record<string, unknown>;
+  error?: string;
+}
+
+export interface FailoverMetricsResponse {
+  success: boolean;
+  correlation_id?: string;
+  counters: Record<string, number>;
+  gauges: Record<string, number>;
+  events: Array<Record<string, unknown>>;
+  resources?: VoiceResources;
+  targets: { switch_trigger: string; max_hops: number; cooldown_sec: number };
+  error?: string;
+}
+
+export interface FailoverRunResponse {
+  success: boolean;
+  mode?: string;
+  correlation_id?: string;
+  hop?: FailoverHop;
+  result?: string;
+  error?: string;
+  exhausted?: boolean;
+  hops_used?: number;
+  chain_len?: number;
+  attempts?: FailoverAttempt[];
+  status_code?: number | null;
+  kind?: string | null;
+  trigger?: string | null;
+}
+
+export interface FailoverStatusResponse {
+  success: boolean;
+  correlation_id?: string;
+  config: Record<string, unknown>;
+  consent: FailoverConsent;
+  chain: FailoverHop[];
+  excluded_paid: Array<{ provider: string; model: string; reason?: string }>;
+  breakers: Record<string, { state: string; trips: number; until: number; last_trigger?: string }>;
+  quota: Record<string, unknown>;
+  policy: { switch_trigger: string; cooldown_sec: number; max_hops: number };
+  resources?: VoiceResources;
+  error?: string;
+}
+
+export interface FailoverExplainHop {
+  order: number;
+  provider: string;
+  model: string;
+  tier: FailoverTier;
+  reason?: string;
+  breaker: { state: string; trips: number; until: number };
+  quota: unknown;
+}
+
+export interface VibeStatus {
+  runs_total: number;
+  active: string[];
+  max_runs: number;
+  metrics: VibeMetrics;
+  modes: VibeMode[];
+}
+
+export interface VibeAttempt {
+  attempt: number;
+  model?: string | null;
+  provider?: string | null;
+  ok: boolean;
+  signal?: string;
+  patch_id?: string;
+  error?: string;
+  raw_excerpt?: string;
+}
+
+export interface VibeRoute {
+  model?: string | null;
+  provider?: string | null;
+  reason?: string;
+}
+
+export interface VibeRunsResponse {
+  success: boolean;
+  runs: VibeRun[];
+  error?: string;
+}
+
+export interface VibeRunDetailResponse {
+  success: boolean;
+  run: VibeRun;
+  journal: VibeJournalEntry[];
+  error?: string;
+}
+
+export interface VibeRun {
+  run_id: string;
+  request: string;
+  mode: VibeMode;
+  status: VibeRunStatus;
+  step: string;
+  skill: { name: string; description?: string } | null;
+  route: VibeRoute | null;
+  attempts: VibeAttempt[];
+  patch: { patch_id?: string; operations?: Array<Record<string, unknown>>; description?: string } | null;
+  preview: Record<string, unknown> | null;
+  self_check: Record<string, unknown> | null;
+  applied: Record<string, unknown> | null;
+  error: string;
+  confirmation_required: boolean;
+  apply_requested: boolean;
+  max_iterations: number;
+  created_at: string;
+  updated_at: string;
+  finished_at: string;
+  orchestration?: unknown;
+}
+
+export type VibeMode = 'single' | 'orchestrated';
 
 export type VibeRunStatus =
   | 'running'
@@ -885,3 +1463,48 @@ export type VibeRunStatus =
   | 'failed'
   | 'escalated'
   | 'cancelled';
+
+export interface VibeJournalEntry {
+  ts?: string;
+  kind?: string;
+  run_id?: string;
+  [key: string]: unknown;
+}
+
+export interface VibeRunResponse {
+  success: boolean;
+  run?: VibeRun;
+  code?: string;
+  error?: string;
+  escalated?: boolean;
+  attempts?: number;
+  confirmation_id?: string;
+  expires_in?: number;
+  critical_targets?: string[];
+  already_applied?: boolean;
+}
+
+export interface VibeMetrics {
+  counters: Record<string, number>;
+  vibe_first_iteration_success_rate: number | null;
+  target_first_iteration_success: number;
+}
+
+export interface VibeStatusResponse {
+  success: boolean;
+  status: VibeStatus;
+  correlation_id?: string;
+  error?: string;
+}
+
+export interface VibeMetricsResponse {
+  success: boolean;
+  metrics: VibeMetrics;
+  error?: string;
+}
+
+export interface VibeJournalResponse {
+  success: boolean;
+  journal: VibeJournalEntry[];
+  error?: string;
+}
