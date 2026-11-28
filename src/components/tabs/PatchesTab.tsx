@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { PatchInfo } from '../../types';
 import { PatchStats } from '../../services/api';
 import Modal from '../ui/Modal';
@@ -28,6 +29,20 @@ export default function PatchesTab({
   archivePatch, deletePatch, applyAllPending,
   setSelectedPatch, setPatchPreview,
 }: PatchesTabProps) {
+  const [recoverMsg, setRecoverMsg] = useState('');
+  const statsAny = patchStats as any;
+  const engineBlocked = !!(statsAny.locked || statsAny.journal_pending);
+  const runRecover = async () => {
+    setRecoverMsg('');
+    try {
+      const res = await fetch('/api/patches/recover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await res.json();
+      setRecoverMsg(data.action === 'none' ? 'Pending crash-journal нет' : `Recovery: ${data.action}${data.patch_id ? ' · patch ' + data.patch_id : ''}${data.recovered ? ' · восстановлено: ' + data.recovered.join(', ') : ''}`);
+    } catch {
+      setRecoverMsg('Ошибка сети');
+    }
+  };
+
   const filteredPatches = patches.filter(p => {
     if (patchFilter === 'pending') return !p.is_applied && !p.error;
     if (patchFilter === 'applied') return p.is_applied;
@@ -83,6 +98,12 @@ export default function PatchesTab({
         </div>
       </div>
 
+      {engineBlocked && <section className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 space-y-2">
+        <h3 className="font-bold text-red-300">PATCHMASTER заблокирован / требуется восстановление</h3>
+        <p className="text-sm text-red-200">{statsAny.journal_lock_reason || 'Есть незавершённая транзакция (crash-journal). Восстановите journal/backup до нового применения патчей.'}</p>
+        <button onClick={runRecover} disabled={applyingPatch} className="px-4 py-2 rounded-lg text-sm border border-red-400/50 text-red-200 hover:bg-red-500/10 disabled:opacity-50">Восстановить journal/backup</button>
+        {recoverMsg && <p role="status" className="text-xs text-gray-300">{recoverMsg}</p>}
+      </section>}
       {(applyingPatch || patchLog.length > 0) && <section className="rounded-xl border border-cyan-500/40 p-4 space-y-2">
         <h3 className="font-bold text-cyan-200">Статус применения патчей</h3>
         {applyingPatch && <p role="status" className="text-cyan-300">Операция выполняется. Не запускайте повторное применение.</p>}
@@ -206,6 +227,14 @@ export default function PatchesTab({
             <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
               ✅ {patchPreview.message}
             </div>
+            {patchPreview.snapshot_id && <p className="text-xs font-mono text-gray-400">snapshot_id: {String(patchPreview.snapshot_id).slice(0, 16)}… · multi-file snapshot проверен</p>}
+            {Array.isArray(patchPreview.operations) && patchPreview.operations.length > 0 && (
+              <ul className="font-mono text-xs max-h-32 overflow-auto text-gray-400 space-y-1">
+                {patchPreview.operations.map((op: any, i: number) => (
+                  <li key={i}>{op.target_file} · expected_sha {String(op.expected_sha || '—').slice(0, 12)}</li>
+                ))}
+              </ul>
+            )}
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div className="p-3 rounded bg-gray-800">
                 <div className="text-gray-500 text-xs">Старый размер</div>
@@ -232,7 +261,15 @@ export default function PatchesTab({
               </button>
               <button
                 onClick={() => {
-                  if (selectedPatch) applyPatch(selectedPatch);
+                  if (selectedPatch) {
+                    const pvOps: any[] = Array.isArray(patchPreview?.operations) ? patchPreview.operations : [];
+                    const baseOps: any[] = Array.isArray((selectedPatch as any).operations) && (selectedPatch as any).operations.length ? (selectedPatch as any).operations : [];
+                    const ops = baseOps.map((op: any) => {
+                      const pv = pvOps.find((o: any) => o.target_file === op.target_file);
+                      return pv && pv.base_sha ? { ...op, expected_sha: pv.base_sha } : op;
+                    });
+                    applyPatch({ ...selectedPatch, ...(ops.length ? { operations: ops } : {}) } as any);
+                  }
                   setSelectedPatch(null);
                   setPatchPreview(null);
                 }}

@@ -474,3 +474,255 @@ class TestMidTransactionDefense:
         assert not (box / "c2.py").exists()
         assert list(box.rglob("*.tmp")) == []
         assert engine.load_manifest()["applied"] == []
+
+
+import json as _json
+import re as _re
+import shutil as _shutil
+
+
+class TestSnapshotPreview:
+    """PATCH-01/PATCH-02: превью возвращает snapshot_id и per-op expected_sha; stale preview отклоняется до записи."""
+
+    def test_preview_returns_snapshot_and_shas(self, box):
+        put(box, "a.py", "x = 1\n")
+        pv = engine.preview_patch({"patch_id": "S1", "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})
+        assert pv["success"] and pv["phase"] == "preview"
+        assert _re.fullmatch(r"[0-9a-f]{64}", pv["snapshot_id"])
+        op = pv["operations"][0]
+        assert op["base_sha"] == engine.sha_bytes((box / "a.py").read_bytes())
+        assert op["expected_sha"] == op["base_sha"]
+        assert op["new_sha"] == engine.sha("x = 2\n")
+
+    def test_apply_with_matching_snapshot_id_ok(self, box):
+        put(box, "a.py", "x = 1\n")
+        pv = engine.preview_patch({"patch_id": "S2", "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})
+        res = engine.apply_patch({"patch_id": "S2", "snapshot_id": pv["snapshot_id"], "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})
+        assert res["success"] and res["report"]["stages"] == {"preview": True, "validation": True, "applied": True}
+        assert res["report"]["snapshot_id"] == pv["snapshot_id"]
+        assert read(box / "a.py") == "x = 2\n"
+
+    def test_apply_with_stale_snapshot_id_rejected(self, box):
+        put(box, "a.py", "x = 1\n")
+        pv = engine.preview_patch({"patch_id": "S3", "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})
+        (box / "a.py").write_text("x = 99\n", encoding="utf-8")
+        res = engine.apply_patch({"patch_id": "S3", "snapshot_id": pv["snapshot_id"], "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})
+        assert res["success"] is False and res["code"] == "stale_preview"
+        assert read(box / "a.py") == "x = 99\n"
+        assert engine.load_manifest()["applied"] == []
+
+    def test_apply_with_ui_expected_sha_mismatch_rejected(self, box):
+        put(box, "a.py", "x = 1\n")
+        res = engine.apply_patch({"patch_id": "S4", "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n",
+             "expected_sha": "00" * 32}]})
+        assert res["success"] is False
+        assert "expected_sha" in res["error"]
+        assert read(box / "a.py") == "x = 1\n"
+
+    def test_apply_with_ui_expected_sha_match_ok(self, box):
+        put(box, "a.py", "x = 1\n")
+        base = engine.sha_bytes((box / "a.py").read_bytes())
+        res = engine.apply_patch({"patch_id": "S5", "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n",
+             "expected_sha": base}]})
+        assert res["success"]
+        assert read(box / "a.py") == "x = 2\n"
+
+
+class TestMultiFileSnapshotTsc:
+    """PATCH-01: исходный проект проходит tsc, патч синтаксически корректен, но ломает типы между файлами —
+    preview/apply обязаны отклонить ДО записи исходников (multi-file snapshot, не старое дерево)."""
+
+    def _ts_project(self, box):
+        put(box, "tsconfig.json", _json.dumps({
+            "compilerOptions": {"strict": True, "noEmit": True, "target": "ES2020",
+                                "module": "ESNext", "moduleResolution": "bundler"},
+            "include": ["src"]}))
+        put(box, "src/a.ts", "export const x = 1;\n")
+        put(box, "src/b.ts", "import { x } from './a';\nexport const y: number = x;\n")
+        # per-file валидатор (tools/tscheck.cjs) и typescript из настоящего репозитория
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        tools = os.path.join(str(box), "tools")
+        os.makedirs(tools, exist_ok=True)
+        _shutil.copy2(os.path.join(repo, "tools", "tscheck.cjs"), os.path.join(tools, "tscheck.cjs"))
+        nm = os.path.join(repo, "node_modules")
+        if os.path.isdir(nm):
+            engine._link_dir(nm, os.path.join(str(box), "node_modules"))
+
+    def _tsc(self, monkeypatch):
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        local = os.path.join(repo, "node_modules", "typescript", "bin", "tsc")
+        node = _shutil.which("node")
+        if not (node and os.path.exists(local)):
+            pytest.skip("tsc недоступен (нужны node + node_modules/typescript)")
+        monkeypatch.setattr(engine, "_tsc_cmd", lambda: [node, local])
+
+    def test_cross_file_type_break_rejected_before_write(self, box, monkeypatch):
+        self._tsc(monkeypatch)
+        self._ts_project(box)
+        import tempfile
+        def snap_leftovers():
+            return {n for n in os.listdir(tempfile.gettempdir()) if n.startswith("drmaicu-patch-snapshot-")}
+        before = snap_leftovers()
+        payload = {"patch_id": "TS1", "operations": [
+            {"type": "full_replace", "target_file": "src/a.ts",
+             "full_file_content": "export const x = 'now string';\n"}]}
+        pv = engine.preview_patch(dict(payload))
+        assert pv["success"] is False and pv["code"] == "snapshot_ts_failed"
+        assert read(box / "src/a.ts") == "export const x = 1;\n"
+        ta = engine.test_apply(dict(payload))
+        assert ta["success"] is False and ta["code"] == "snapshot_ts_failed"
+        res = engine.apply_patch(dict(payload))
+        assert res["success"] is False and res["code"] == "snapshot_ts_failed"
+        assert read(box / "src/a.ts") == "export const x = 1;\n"
+        assert read(box / "src/b.ts") == "import { x } from './a';\nexport const y: number = x;\n"
+        assert engine.load_manifest()["applied"] == []
+        assert not (snap_leftovers() - before), "snapshot-оверлей остался в системном temp"
+
+    def test_valid_multi_file_patch_passes_snapshot(self, box, monkeypatch):
+        self._tsc(monkeypatch)
+        self._ts_project(box)
+        payload = {"patch_id": "TS2", "operations": [
+            {"type": "full_replace", "target_file": "src/a.ts", "full_file_content": "export const x = 2;\n"},
+            {"type": "full_replace", "target_file": "src/b.ts",
+             "full_file_content": "import { x } from './a';\nexport const y: number = x * 2;\n"}]}
+        pv = engine.preview_patch(dict(payload))
+        assert pv["success"] and _re.fullmatch(r"[0-9a-f]{64}", pv["snapshot_id"])
+        assert len(pv["operations"]) == 2
+        res = engine.apply_patch(dict(payload))
+        assert res["success"]
+        assert read(box / "src/a.ts") == "export const x = 2;\n"
+
+
+class TestCrossProcessTxLock:
+    """PATCH-02: file lock — второй «процесс» (другой fd) не входит в транзакцию; preview/test-apply берут shared lock."""
+
+    def test_apply_and_preview_blocked_while_exclusive_lock_held(self, box):
+        put(box, "a.py", "x = 1\n")
+        with engine._file_tx_lock(exclusive=True) as locked:
+            assert locked is True
+            res = engine.apply_patch({"patch_id": "TX1", "operations": [
+                {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})
+            assert res["success"] is False and res["code"] == "tx_locked"
+            pv = engine.preview_patch({"patch_id": "TX1", "operations": [
+                {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})
+            assert pv["success"] is False and pv["code"] == "tx_locked"
+            rb = engine.rollback()
+            assert rb["success"] is False and rb["code"] == "tx_locked"
+        assert read(box / "a.py") == "x = 1\n"
+        assert engine.load_manifest()["applied"] == []
+
+    def test_lock_released_after_context(self, box):
+        put(box, "a.py", "x = 1\n")
+        with engine._file_tx_lock(exclusive=True) as locked:
+            assert locked is True
+        res = engine.apply_patch({"patch_id": "TX2", "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})
+        assert res["success"]
+        assert read(box / "a.py") == "x = 2\n"
+        assert engine.rollback()["success"]
+        assert read(box / "a.py") == "x = 1\n"
+
+
+class TestJournalSchema:
+    """PATCH-02: неизвестная схема crash-journal отклоняется (fail closed); apply пишет schema."""
+
+    def test_unknown_schema_blocks_fail_closed(self, box, monkeypatch):
+        monkeypatch.setattr(engine, "JOURNAL_LOCK", "")
+        put(box, "a.py", "x = 1\n")
+        with open(os.path.join(str(box), "patch_journal.json"), "w", encoding="utf-8") as f:
+            _json.dump({"schema": 99, "op": "apply", "patch_id": "X",
+                        "steps": [{"tgt": "a.py", "done": False}]}, f)
+        assert engine.load_journal() is None
+        assert "schema" in engine.JOURNAL_LOCK
+        res = engine.apply_patch({"patch_id": "SC1", "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})
+        assert res["success"] is False
+        assert read(box / "a.py") == "x = 1\n"
+
+    def test_legacy_journal_without_schema_still_valid(self, box, monkeypatch):
+        monkeypatch.setattr(engine, "JOURNAL_LOCK", "")
+        j = {"op": "apply", "patch_id": "LEG",
+             "steps": [{"path": str(box / "a.py"), "tgt": "a.py", "existed": True, "backs": [], "done": False}]}
+        engine._write_journal(j)
+        loaded = engine.load_journal()
+        assert loaded is not None and loaded["op"] == "apply"
+        assert engine.JOURNAL_LOCK == ""
+
+    def test_apply_journal_carries_schema(self, box, monkeypatch):
+        monkeypatch.setattr(engine, "JOURNAL_LOCK", "")
+        put(box, "a.py", "x = 1\n")
+        seen = []
+        real = engine._write_journal
+        def spy(j):
+            seen.append(dict(j))
+            return real(j)
+        monkeypatch.setattr(engine, "_write_journal", spy)
+        assert engine.apply_patch({"patch_id": "SC3", "operations": [
+            {"type": "full_replace", "target_file": "a.py", "full_file_content": "x = 2\n"}]})["success"]
+        assert seen and all(j.get("schema") == engine.JOURNAL_SCHEMA for j in seen)
+
+
+class TestRotationProtectsPendingRecovery:
+    """PATCH-02: ротация бэкапов не удаляет файлы, на которые ссылается pending crash-journal."""
+
+    def _stamps(self, name):
+        return sorted(f for f in os.listdir(engine.BACKUP_DIR)
+                      if f.startswith(name + "_") and f.endswith(".bak") and not f.endswith("_LATEST.bak"))
+
+    def test_pending_journal_backup_not_rotated(self, box, monkeypatch):
+        monkeypatch.setattr(engine, "JOURNAL_LOCK", "")
+        target = put(box, "rot.py", "v = 1\n")
+        for _ in range(12):
+            engine.backup(str(target))
+        name = os.path.relpath(str(target), str(box)).replace(os.sep, "__")
+        for i in range(3):
+            with open(os.path.join(engine.BACKUP_DIR, name + "_20200101_00000%d_000000.bak" % i), "wb") as f:
+                f.write(b"old")
+        stamps = self._stamps(name)
+        assert len(stamps) == 13
+        protected = stamps[0]
+        engine._write_journal({"schema": engine.JOURNAL_SCHEMA, "op": "apply", "patch_id": "ROT",
+                               "steps": [{"path": str(target), "tgt": "rot.py", "existed": True,
+                                          "backs": [os.path.join(engine.BACKUP_DIR, protected)],
+                                          "backup_sha": None, "done": True}]})
+        engine._rotate_backups(name, keep=10)
+        assert os.path.exists(os.path.join(engine.BACKUP_DIR, protected))
+        assert len(self._stamps(name)) == 11
+        engine._clear_journal()
+
+    def test_rotation_without_journal_deletes_oldest(self, box, monkeypatch):
+        monkeypatch.setattr(engine, "JOURNAL_LOCK", "")
+        target = put(box, "rot2.py", "v = 1\n")
+        for _ in range(12):
+            engine.backup(str(target))
+        name = os.path.relpath(str(target), str(box)).replace(os.sep, "__")
+        for i in range(3):
+            with open(os.path.join(engine.BACKUP_DIR, name + "_20200101_00000%d_000000.bak" % i), "wb") as f:
+                f.write(b"old")
+        assert len(self._stamps(name)) == 13
+        engine._rotate_backups(name, keep=10)
+        assert len(self._stamps(name)) == 10
+
+
+class TestRecoverEndpoint:
+    """PATCH-02: POST /api/patches/recover — ручное восстановление journal/backup."""
+
+    def test_recover_route_reports_action(self, box, monkeypatch):
+        from api import routes_patches
+        monkeypatch.setattr(engine, "recover_journal",
+                            lambda: {"action": "apply-reverted", "patch_id": "R1", "files": ["a.py"]})
+        body = _json.loads(routes_patches.s_precover().body)
+        assert body["action"] == "apply-reverted" and body["patch_id"] == "R1"
+
+    def test_recover_route_none_when_no_journal(self, box, monkeypatch):
+        from api import routes_patches
+        monkeypatch.setattr(engine, "recover_journal", lambda: None)
+        body = _json.loads(routes_patches.s_precover().body)
+        assert body["success"] is True and body["action"] == "none"

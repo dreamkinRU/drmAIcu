@@ -102,8 +102,8 @@
 
 | R-ID | Orig | Задача | P | Статус | Примечание |
 |---|---|---|---|---|---|
-| R-009 | PATCH-01 | Проверка итогового состояния: multi-file snapshot вместо check_ts_full по отдельным файлам | P1 | AUDIT | |
-| R-010 | PATCH-02 | Stale preview, транзакции, UX: expected_sha из UI, TX_LOCK, восстановление journal/backup | P1 | AUDIT | |
+| R-009 | PATCH-01 | Проверка итогового состояния: multi-file snapshot вместо check_ts_full по отдельным файлам | P1 | DONE | draft PR #91 (vibe/lane-b-patchmaster-df2011): overlay-snapshot + tsc в preview/test-apply/apply до записи исходников |
+| R-010 | PATCH-02 | Stale preview, транзакции, UX: expected_sha из UI, TX_LOCK, восстановление journal/backup | P1 | DONE | draft PR #91: snapshot_id/expected_sha + stale_preview, cross-process file TX_LOCK, journal schema=1, POST /api/patches/recover, ротация с pending recovery |
 | R-011 | PATCH-03 | JSON-патчи (patch 173 и др.): diff rev/validate, подпись/хеш в манифесте | P2 | DONE | PR #68 (docs/patches/173.json) |
 | R-012 | STORE-01 | Долговечность данных: инвентаризация всех хранилищ, STORAGE_CONTRACT, fsync, retention, backup | P1 | AUDIT | |
 | R-013 | FILE-01 | Безопасность управления файлами: классификация мусора, symlink/reparse, restore при конфликте | P1 | AUDIT | |
@@ -621,6 +621,8 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE-A-CI-00 | 28.11.2026 | R-026 (CI-00) DONE: зелёный baseline CI — `.gitattributes` `docs/CHANGELOG.md text eol=crlf` + `ci.yml` (pytest ubuntu+windows, typecheck/build); guard-тесты в `tests/test_docs_hygiene.py`; падение run 46043319757 на Ubuntu (`test_changelog_is_crlf`) закрыто commit d3b51df |
 
 | LANE-B-UPD-02/03 | 28.11.2026 | R-002/R-003 AUDIT→DONE: draft PR #87 (vibe/lane-b-updater-df2011) — фактическая версия статического frontend (dist fingerprint/assets) в read-model, структурированная диагностика /api/updates/diagnostics, единый источник обновлений и патчей /api/updates/overview, frontend_fingerprint в journal/history и проверка при restart |
+
+| LANE-B-PATCH-01/02 | 28.11.2026 | R-009/R-010 AUDIT→DONE: draft PR #91 (vibe/lane-b-patchmaster-df2011) — multi-file snapshot (tsc на overlay всех изменяемых файлов) отклоняет до записи; stale preview (snapshot_id/expected_sha из UI), cross-process TX_LOCK, journal schema, ротация бэкапов с учётом pending recovery, /api/patches/recover |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
