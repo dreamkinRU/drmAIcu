@@ -284,7 +284,6 @@ def test_revoke_blocks_reinstall_and_removes_from_index_and_skills(env, monkeypa
 def test_revoke_by_plain_name_and_not_found(env):
     src = _pkg(env.tmp, 'beta')
     s = env.mp.sign_package(src, 'local-dev')
-    env.mp.install_package(src, mgr=env.mgr) if False else None
     rv = env.mp.revoke('beta')
     # beta не в индексе (install не вызывали) — но revoke по имени из revoked/index → not_found
     assert rv['success'] is False and rv['code'] == 'not_found'
@@ -383,3 +382,19 @@ def test_api_sign_verify_install_revoke_flow(client, env):
     assert r.status_code == 404 and r.json()['code'] == 'not_found'
     # установленный навык реально удалён из data/skills
     assert env.mgr.get('gamma') is None
+
+
+def test_install_fail_closed_on_unknown_schema_index(env, monkeypatch):
+    src = _pkg(env.tmp, 'alpha')
+    s = env.mp.sign_package(src, 'local-dev')
+    _stub_sandbox(monkeypatch, {'ok': True, 'reason': 'ok', 'signer': 'sb', 'hash': s['hash']})
+    import json as _json
+    with open(env.mp.index_path, 'w', encoding='utf-8') as f:
+        _json.dump({'owner': MKT_OWNER, 'schema_version': 99, 'data': {'packages': {}}}, f)
+    r = env.mp.install_package(src)
+    assert r['success'] is False and r['code'] == 'index_unavailable'
+    assert env.mgr.get('alpha') is None  # fail closed: до распаковки
+    li = env.mp.list()
+    assert li['success'] is False and li['code'] == 'index_unavailable'
+    rv = env.mp.revoke('alpha@1.0.0')
+    assert rv['success'] is False and rv['code'] == 'index_unavailable'

@@ -36,7 +36,8 @@ import time
 import uuid
 import zipfile
 
-from guards import atomic_write_json, is_link_or_reparse, load_json_storage, storage_envelope
+from guards import (atomic_write_json, is_link_or_reparse, load_json_storage, storage_envelope,
+                    storage_write_guard)
 
 from .manager import (MAX_SCHEMA_BYTES, MAX_SKILL_MD_BYTES, PACKAGE_ALLOWED_FILES, SKILL_MD,
                       TOOL_SCHEMA, _sha256_text)
@@ -68,6 +69,14 @@ def _canonical_payload(name, version, files):
 
 def _content_hash(name, version, files):
     return _sha256_text(_canonical_payload(name, version, files))
+
+
+def _audit(base, event):
+    """Best-effort audit-запись (как _index_upsert в manager): падение аудита не роняет операцию."""
+    try:
+        provenance.record(base, event)
+    except Exception:
+        pass
 
 
 def _sandbox_verify(path):
@@ -359,7 +368,7 @@ class Marketplace:
                 raise
             signed_path = out
         pid = '%s@%s' % (name, version)
-        provenance.record(self.base, {
+        _audit(self.base, {
             'event': 'sign', 'package_id': pid, 'name': name, 'version': version,
             'hash': content_hash, 'signer': key_id, 'source': str(path),
         })
@@ -374,7 +383,7 @@ class Marketplace:
         sandbox-контракт lane5 обязателен (недоступен → sandbox_unavailable); revoked → revoked."""
         v = self.verify_package_manifest(path)
         if not v.get('ok'):
-            provenance.record(self.base, {
+            _audit(self.base, {
                 'event': 'install_rejected', 'reason': v.get('reason'),
                 'source': str(path or ''), 'signer': None, 'hash': None,
             })
@@ -383,7 +392,7 @@ class Marketplace:
         pid = '%s@%s' % (v['package']['name'], v['package']['version'])
         sv = _sandbox_verify(path)
         if not sv.get('ok'):
-            provenance.record(self.base, {
+            _audit(self.base, {
                 'event': 'install_rejected', 'package_id': pid, 'name': v['package']['name'],
                 'version': v['package']['version'], 'reason': sv.get('reason') or 'sandbox_rejected',
                 'signer': v['signer'], 'hash': v['hash'], 'source': str(path or ''),
@@ -391,19 +400,26 @@ class Marketplace:
             return {'success': False, 'code': sv.get('reason') or 'sandbox_rejected',
                     'error': 'sandbox rejected package: %s' % (sv.get('reason') or '')}
         if sv.get('hash') and sv['hash'] != v['hash']:
-            provenance.record(self.base, {
+            _audit(self.base, {
                 'event': 'install_rejected', 'package_id': pid, 'name': v['package']['name'],
                 'version': v['package']['version'], 'reason': 'hash_mismatch',
                 'signer': v['signer'], 'hash': v['hash'], 'source': str(path or ''),
             })
             return {'success': False, 'code': 'hash_mismatch',
                     'error': 'sandbox hash does not match manifest hash'}
+        for sp in (self.index_path, self.revoked_path):
+            gerr = storage_write_guard(sp, MKT_SCHEMA_VERSION)
+            if gerr:
+                _audit(self.base, {'event': 'install_rejected', 'package_id': pid,
+                                  'reason': 'index_unavailable', 'signer': v['signer'],
+                                  'hash': v['hash'], 'source': str(path or '')})
+                return {'success': False, 'code': 'index_unavailable', 'error': gerr}
         revoked, rerr = self._revoked()
         if rerr:
             return {'success': False, 'code': 'revoked_unavailable', 'error': rerr}
         names_revoked = {r.get('name') for r in revoked.values() if isinstance(r, dict)}
         if pid in revoked or v['package']['name'] in names_revoked:
-            provenance.record(self.base, {
+            _audit(self.base, {
                 'event': 'install_rejected', 'package_id': pid, 'name': v['package']['name'],
                 'version': v['package']['version'], 'reason': 'revoked',
                 'signer': v['signer'], 'hash': v['hash'], 'source': str(path or ''),
@@ -429,7 +445,7 @@ class Marketplace:
         finally:
             shutil.rmtree(staging, ignore_errors=True)
         if not r.get('success'):
-            provenance.record(self.base, {
+            _audit(self.base, {
                 'event': 'install_rejected', 'package_id': pid, 'name': v['package']['name'],
                 'version': v['package']['version'], 'reason': r.get('code') or 'import_failed',
                 'signer': v['signer'], 'hash': v['hash'], 'source': str(path or ''),
@@ -446,26 +462,37 @@ class Marketplace:
             pid, v['package']['name'], v['package']['version'], v['signer'], v['key_id'],
             str(path), v['hash'], v['files'], v['alg'],
             sandbox=sv.get('reason') or 'ok', author=author)
-        with self._lock:
-            packages, ierr = self._packages()
-            if ierr:
-                return {'success': False, 'code': 'index_unavailable', 'error': ierr}
-            entry = {
-                'package_id': pid,
-                'name': v['package']['name'],
-                'version': v['package']['version'],
-                'hash': v['hash'],
-                'signer': v['signer'],
-                'key_id': v['key_id'],
-                'alg': v['alg'],
-                'source': str(path),
-                'installed_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
-                'files': dict(v['files']),
-                'provenance': prov,
-            }
-            packages[pid] = entry
-            self._save_packages(packages)
-        provenance.record(self.base, {
+        try:
+            with self._lock:
+                packages, ierr = self._packages()
+                if ierr:
+                    raise RuntimeError(ierr)
+                entry = {
+                    'package_id': pid,
+                    'name': v['package']['name'],
+                    'version': v['package']['version'],
+                    'hash': v['hash'],
+                    'signer': v['signer'],
+                    'key_id': v['key_id'],
+                    'alg': v['alg'],
+                    'source': str(path),
+                    'installed_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                    'files': dict(v['files']),
+                    'provenance': prov,
+                }
+                packages[pid] = entry
+                self._save_packages(packages)
+        except Exception as e:
+            # fail closed: индекс маркетплейса не записан -> откатываем установку навыка
+            try:
+                mgr.delete_skill(v['package']['name'])
+            except Exception:
+                pass
+            _audit(self.base, {'event': 'install_rejected', 'package_id': pid,
+                              'reason': 'index_unavailable', 'signer': v['signer'],
+                              'hash': v['hash'], 'source': str(path or '')})
+            return {'success': False, 'code': 'index_unavailable', 'error': str(e)[:200]}
+        _audit(self.base, {
             'event': 'install', 'package_id': pid, 'name': v['package']['name'],
             'version': v['package']['version'], 'hash': v['hash'], 'signer': v['signer'],
             'source': str(path), 'sandbox': sv.get('reason') or 'ok', 'provenance': prov,
@@ -515,8 +542,11 @@ class Marketplace:
                 revoked_ids.append(pid)
                 names.add(name)
                 packages.pop(pid, None)
-            self._save_packages(packages)
-            self._save_revoked(revoked)
+            try:
+                self._save_packages(packages)
+                self._save_revoked(revoked)
+            except Exception as e:
+                return {'success': False, 'code': 'storage_error', 'error': str(e)[:200]}
         removed = []
         try:
             from .manager import get_skill_manager
@@ -529,7 +559,7 @@ class Marketplace:
         except Exception:
             pass
         for pid in revoked_ids:
-            provenance.record(self.base, {
+            _audit(self.base, {
                 'event': 'revoke', 'package_id': pid,
                 'name': next((e.get('name') for p, e in targets if p == pid), ''),
                 'reason': str(reason or ''), 'removed_skills': removed,
