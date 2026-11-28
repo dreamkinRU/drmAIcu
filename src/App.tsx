@@ -27,6 +27,7 @@ import PatchesTab from './components/tabs/PatchesTab';
 import PluginsTab from './components/tabs/PluginsTab';
 import RepositoriesTab from './components/tabs/RepositoriesTab';
 import UpdateWizardTab from './components/tabs/UpdateWizardTab';
+import VoiceTab from './components/tabs/VoiceTab';
 import { usePlugins } from './hooks/usePlugins';
 import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
 
@@ -412,6 +413,8 @@ export default function App() {
             addLog={addLog}
           />
         )}
+
+        {activeTab === 'voice' && <VoiceTab />}
 
         <div hidden={activeTab !== 'updates'}>
           <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} />

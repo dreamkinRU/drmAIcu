@@ -163,6 +163,13 @@ export default function Header(props: HeaderProps) {
               </button>
             </Tooltip>
 
+            <Tooltip text="Голосовой интерфейс: локальные ASR/TTS + voice loop через Capability Gateway (local-first)" position="bottom">
+              <button onClick={() => setActiveTab('voice')} className={navBtnClass('voice')}>
+                <span>🎙</span>
+                <span>Голос</span>
+              </button>
+            </Tooltip>
+
             <div className="flex items-center gap-1 shrink-0">
               <Tooltip text="Открыть мастер обновления" position="bottom">
                 <button onClick={() => setActiveTab('updates')} className={navBtnClass('updates')}>

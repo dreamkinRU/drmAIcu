@@ -679,3 +679,15 @@
 - Анализ кода с предложениями по исправлению.
 
 
+
+## v3.19.15 Model — 28.11.2026 — lane3 VOICE (Phase B, issue #102, draft PR, ветка vibe/lane3-voice-phase-b-df2011)
+
+**Lane3 VOICE (R-033..R-037) → DONE** — голосовой интерфейс, local-first, VRAM-aware; облако только opt-in (R-037):
+- **R-033 VOICE-01 (hybrid ASR)**: `core/voice/asr.py` — faster-whisper tiers small/medium/large, VRAM-aware выбор tier, LRU-eviction backend'ов при VRAM ≥ 85%, длинное аудио/низкая confidence → large-v3 (hybrid), `wer()`; метрики OBS `voice.asr.*`; POST /api/voice/transcribe.
+- **R-034 VOICE-02 (VAD + PTT + wake word)**: `core/voice/vad.py` — energy-VAD (stdlib, PCM16), push-to-talk, openWakeWord lazy и ВЫКЛ по умолчанию; false-trigger counter `voice.vad.false_triggers`.
+- **R-035 VOICE-03 (TTS local)**: `core/voice/tts.py` — Piper (Kokoro fallback), выбор голоса из `data/voice/models.json`, clamp скорости, строго offline, journal «что сказано», p95 gauge; POST /api/voice/synthesize.
+- **R-036 VOICE-04 (voice loop)**: `core/voice/loop.py` — речь → ASR → intent → structured action через Capability Gateway R-018 (WRITE/CRITICAL → confirmation_required, явное подтверждение) → TTS-ответ; barge-in; e2e p50 gauge `voice.e2e_ms.p50` (цель ≤ 1500 мс); POST /api/voice/turn; `agent_engine.py` не менялся (gateway через api.shared.get_engine, lazy).
+- **R-037 VOICE-05 (cloud ASR fallback)**: opt-in только через POST /api/voice/cloud-consent (consent.json, по умолчанию ВЫКЛ); SSRF-gate validate_url + запрет loopback/private; ключ — env/OS credential store, redaction + journal + counter `voice.asr.cloud`.
+- Файлы: `core/voice/{__init__,store,asr,vad,tts,loop}.py`, `api/routes_voice.py` (+1 строка `ALL_ROUTERS` в `api/__init__.py`), `src/components/tabs/VoiceTab.tsx` + `TabId 'voice'` + tab в `App.tsx` + кнопка в `Header.tsx`, `data/voice/{README.md,models.json}` (бинарники/ключи/journal — в .gitignore), `docs/VOICE.md`, `tests/test_voice_{asr,vad,tts,loop,api}.py` (моки ASR/TTS, без скачиваний; e2e REST без nicegui).
+- ROADMAP_CONSOLIDATED §4.1: R-033..R-037 → DONE + journal-строка LANE3-VOICE в §13. Версия не bump'ается (владелец релиза).
+- Проверено локально: `python -m pytest tests -q` (555 passed, 3 skipped), `npm run typecheck`, `npm run build`, `npm run test:frontend`; CI — green.

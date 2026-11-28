@@ -157,7 +157,8 @@ export type TabId =
   | 'project'
   | 'plugins'
   | 'repositories'
-  | 'updates';
+  | 'updates'
+  | 'voice';
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
 
@@ -575,4 +576,133 @@ export interface UpdateProgressResponse {
   progress?: UpdateProgress;
   error?: string;
   code?: string;
+}
+
+// === Voice (lane3 VOICE, R-033..R-037) — /api/voice/* (api/routes_voice.py) ===
+
+export interface VoiceBackendInfo {
+  available: boolean;
+  detail: string;
+}
+
+export interface VoiceResourceSample {
+  supported: boolean;
+  used_gb: number | null;
+  total_gb: number | null;
+  gpus?: number;
+}
+
+export interface VoiceResources {
+  ram: VoiceResourceSample;
+  vram: VoiceResourceSample;
+  platform: string;
+  sampled_at?: string;
+}
+
+export interface VoiceConsent {
+  enabled: boolean;
+  note?: string;
+  at?: string;
+}
+
+export interface VoiceTierInfo {
+  model: string;
+  vram_gb: number;
+  repo?: string;
+}
+
+export interface VoiceStatusResponse {
+  success: boolean;
+  correlation_id?: string;
+  backends: Record<string, VoiceBackendInfo>;
+  config: Record<string, unknown>;
+  consent: VoiceConsent;
+  resources: VoiceResources;
+  tiers: Record<string, VoiceTierInfo>;
+  error?: string;
+}
+
+export interface VoiceModelEntry {
+  id: string;
+  kind: string;
+  tier?: string;
+  model?: string;
+  voice?: string;
+  language?: string;
+  vram_gb?: number;
+  repo?: string;
+  url?: string;
+  file: string;
+  installed: boolean;
+  bytes: number;
+}
+
+export interface VoiceModelsResponse {
+  success: boolean;
+  catalog: Record<string, unknown>;
+  models: VoiceModelEntry[];
+  error?: string;
+}
+
+export interface VoiceMetricsResponse {
+  success: boolean;
+  counters: Record<string, number>;
+  gauges: Record<string, number>;
+  events: Array<Record<string, unknown>>;
+  resources: VoiceResources;
+  targets: { asr_wer_max: number; tts_p95_ms_max: number; voice_e2e_p50_ms_max: number };
+  error?: string;
+}
+
+export interface VoiceJournalEntry {
+  ts: string;
+  kind: string;
+  correlation_id?: string;
+  heard?: string;
+  answer?: string;
+  text?: string;
+  intent?: string;
+  capability?: string | null;
+  confirmation_required?: boolean;
+  backend?: string;
+  tier?: string;
+  voice?: string;
+  e2e_ms?: number;
+  elapsed_ms?: number;
+  cloud_asr_enabled?: boolean;
+  note?: string;
+}
+
+export interface VoiceJournalResponse {
+  success: boolean;
+  journal: VoiceJournalEntry[];
+  error?: string;
+}
+
+export interface VoiceTurnResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  transcript?: string;
+  intent?: string;
+  capability?: string | null;
+  action?: unknown;
+  confirmation_required?: boolean;
+  answer?: string;
+  audio_b64?: string | null;
+  e2e_ms?: number;
+  asr?: Record<string, unknown>;
+}
+
+export interface VoiceSynthResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  audio_b64?: string;
+  format?: string;
+  voice?: string;
+  speed?: number;
+  elapsed_ms?: number;
+  correlation_id?: string;
 }
