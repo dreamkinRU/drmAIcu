@@ -360,8 +360,33 @@ export default function ProvidersTab(props: ProvidersTabProps) {
 
   const modelsList = getModelsForSelected();
 
+  // AI-02 (R-019): read-only матрица протоколов провайдеров + fallback-цепочка + TTFT-метрики запусков
+  const [protocolsData, setProtocolsData] = useState<ProtocolsData | null>(null);
+  const [showProtocols, setShowProtocols] = useState(false);
+
+  const loadProtocols = useCallback(async () => {
+    try {
+      const res = await fetch('/api/providers/protocols?limit=10');
+      const j = await res.json();
+      if (j?.success) setProtocolsData(j as ProtocolsData);
+    } catch {
+      /* провайдеры недоступны — панель останется пустой */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showProtocols) loadProtocols();
+  }, [showProtocols, loadProtocols]);
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="space-y-6">
+      <ProtocolsPanel
+        data={protocolsData}
+        open={showProtocols}
+        onToggle={() => setShowProtocols(v => !v)}
+        onRefresh={loadProtocols}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <div className="lg:col-span-5 space-y-3">
         <div className="flex items-center justify-between px-1 mb-2">
           <div className="flex items-center gap-2">
@@ -690,6 +715,148 @@ export default function ProvidersTab(props: ProvidersTabProps) {
           )}
         </div>
       </div>
+      </div>
+    </div>
+  );
+}
+
+// AI-02 (R-019): матрица протоколов провайдеров (read-only /api/providers/protocols)
+interface ProtocolEntry {
+  id: string;
+  kind: string;
+  protocol: string;
+  streaming: string;
+  auth: string;
+  api_key_configured: boolean;
+  base_url: string;
+  health_path: string;
+  timeout_sec: number;
+  limits: string | null;
+  enabled: boolean;
+}
+
+interface ProtocolRun {
+  mode: string;
+  provider: string;
+  model: string;
+  elapsed_sec: number;
+  ttft_sec: number;
+  tokens: number;
+  tps: number;
+  provenance?: Record<string, unknown>;
+}
+
+interface ProtocolsData {
+  protocols: ProtocolEntry[];
+  fallback_chain: { order: number; provider: string; model: string; name: string }[];
+  runs: ProtocolRun[];
+}
+
+function ProtocolsPanel({
+  data,
+  open,
+  onToggle,
+  onRefresh,
+}: {
+  data: ProtocolsData | null;
+  open: boolean;
+  onToggle: () => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="rounded-xl border border-gray-800 bg-gray-900/50">
+      <div className="flex items-center justify-between px-4 py-3">
+        <button type="button" onClick={onToggle} className="flex items-center gap-2 text-sm font-bold text-white">
+          <span>{open ? '▾' : '▸'}</span>
+          🧭 Протоколы провайдеров (AI-02) + fallback-цепочка + TTFT
+        </button>
+        {open && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="px-3 py-1 rounded-lg text-xs font-semibold bg-gray-800/60 border border-gray-700 text-gray-300 hover:border-gray-600"
+          >
+            ⟳ Обновить
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="px-4 pb-4 space-y-3">
+          {!data ? (
+            <div className="text-xs text-gray-500">Загрузка…</div>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px] font-mono">
+                  <thead>
+                    <tr className="text-gray-500 text-left">
+                      <th className="pr-3 py-1">провайдер</th>
+                      <th className="pr-3 py-1">kind</th>
+                      <th className="pr-3 py-1">протокол</th>
+                      <th className="pr-3 py-1">stream</th>
+                      <th className="pr-3 py-1">auth</th>
+                      <th className="pr-3 py-1">key</th>
+                      <th className="pr-3 py-1">timeout</th>
+                      <th className="pr-3 py-1">base_url</th>
+                      <th className="pr-3 py-1">статус</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.protocols.map(p => (
+                      <tr key={p.id} className="border-t border-gray-800/70 text-gray-300">
+                        <td className="pr-3 py-1 text-white">{p.id}</td>
+                        <td className="pr-3 py-1">{p.kind}</td>
+                        <td className="pr-3 py-1">{p.protocol}</td>
+                        <td className="pr-3 py-1">{p.streaming}</td>
+                        <td className="pr-3 py-1">{p.auth}</td>
+                        <td className="pr-3 py-1">{p.api_key_configured ? '✓ настроен' : p.auth === 'required' ? '✗ нет' : '—'}</td>
+                        <td className="pr-3 py-1">{p.timeout_sec}s</td>
+                        <td className="pr-3 py-1 max-w-[220px] truncate" title={p.base_url}>{p.base_url}</td>
+                        <td className={`pr-3 py-1 ${p.enabled ? 'text-emerald-400' : 'text-gray-500'}`}>
+                          {p.enabled ? 'on' : 'off'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="text-[11px] text-gray-400">
+                <span className="text-gray-500 font-sans font-bold">Fallback-цепочка (local-first): </span>
+                <span className="font-mono">
+                  {data.fallback_chain.map(c => `${c.order}.${c.provider}/${c.model}`).join(' → ')}
+                </span>
+              </div>
+              {data.runs.length > 0 && (
+                <div className="overflow-x-auto">
+                  <div className="text-[11px] text-gray-500 font-sans font-bold mb-1">Последние запуски (TTFT):</div>
+                  <table className="w-full text-[11px] font-mono">
+                    <thead>
+                      <tr className="text-gray-500 text-left">
+                        <th className="pr-3 py-1">режим</th>
+                        <th className="pr-3 py-1">модель</th>
+                        <th className="pr-3 py-1">TTFT</th>
+                        <th className="pr-3 py-1">elapsed</th>
+                        <th className="pr-3 py-1">tps</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.runs.slice(-8).reverse().map((r, i) => (
+                        <tr key={i} className="border-t border-gray-800/70 text-gray-300">
+                          <td className="pr-3 py-1">{r.mode}</td>
+                          <td className="pr-3 py-1">{r.provider}/{r.model}</td>
+                          <td className="pr-3 py-1 text-cyan-300">{r.ttft_sec}s</td>
+                          <td className="pr-3 py-1">{r.elapsed_sec}s</td>
+                          <td className="pr-3 py-1">{r.tps}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

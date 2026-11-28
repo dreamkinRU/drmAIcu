@@ -151,3 +151,11 @@ def api_compatible(required, current=PLUGIN_API_VERSION):
     if a.group(1) != b.group(1):
         return False
     return int(a.group(2)) <= int(b.group(2))
+
+
+def version_tuple(version):
+    """PLUG-02: 'X.Y.Z' -> (X, Y, Z) для сравнения версий манифестов; некорректная -> (0, 0, 0)."""
+    m = RP_VERSION.match(str(version or ''))
+    if not m:
+        return (0, 0, 0)
+    return tuple(int(p) for p in str(version).split('.'))

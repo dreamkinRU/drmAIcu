@@ -1,0 +1,36 @@
+# Observability (OBS-01) — drmAIcu
+
+Структурированные события и метрики ядра: `core/obs.py` (stdlib-only на уровне import) + read-only REST-эндпоинты в `api/routes_system.py`. Контракт безопасности: redaction через `api.shared.redact_text` (SEC-02), секреты — только в OS credential store.
+
+## События (core/obs.py)
+
+Каждое событие: `{seq, ts (UTC ISO), kind, level, correlation_id, message, fields}`. Всё redacted: message проходит `redact_text`, поля — по значению (secret-like ключи `password|token|secret|api_key|authorization|...` маскируются целиком в `***`).
+
+- Correlation IDs: `X-Correlation-ID` запроса (валидный `[A-Za-z0-9_-]{1,64}`) или генерируется (`new_correlation_id()`); contextvar `bind_correlation_id()` / `current_correlation_id()`.
+- Retention: in-memory ring buffer `MAX_EVENTS = 1000` + prune по возрасту `MAX_EVENT_AGE_SEC = 6h`; счётчики метрикbounded (`MAX_COUNTERS`), история запусков `MAX_RUNS = 100`.
+- Emit: `obs.emit(kind, message, level, correlation_id, **fields)`; query: `obs.query(limit, kind, correlation_id, level, search)`.
+
+## Метрики
+
+`obs.record_run({mode, provider, model, elapsed_sec, ttft_sec, tokens, tps, provenance})` — история запусков LLM (AI-02 TTFT / AI-03 provenance), counter `llm.runs`, gauges `llm.ttft_sec.last` / `llm.tps.last`, событие `llm.run`. `obs.snapshot_metrics()` — counters, gauges, runs, ресурсы, retention, uptime.
+
+Ресурсы `obs.sample_resources()`: RAM (Windows — `GlobalMemoryStatusEx`, Linux — `/proc/meminfo`), VRAM (`nvidia-smi`). Принцип «unsupported ≠ 0»: на неподдерживаемой платформе отдаётся `{'supported': false, 'used_gb': null, 'total_gb': null}`, а не `0.0`.
+
+## REST (read-only)
+
+| Метод | Endpoint | Назначение |
+|---|---|---|
+| GET | `/api/obs/events?limit=&kind=&correlation_id=&level=&search=` | события ring buffer; correlation запроса — из `X-Correlation-ID`, возвращается в ответе |
+| GET | `/api/obs/metrics` | counters/gauges, история запусков LLM (TTFT + provenance), ресурсы RAM/VRAM (`supported` флаги), retention, uptime |
+
+Оба эндпоинта сами пишут событие `api.obs.events` / `api.obs.metrics` с correlation ID запроса. Mutating-методов нет (guard `local_origin_guard` распространяется на mutating `/api/*`).
+
+## Интеграции
+
+- PLUG-02 (R-017): `startup_plugins()` после `load_all()` гоняет `PluginManager.self_check()` и эмитит `plugins.self_check` (ok/checks/status_counts).
+- AI-02 (R-019): `agent_engine._record_run` → `obs.record_run` из `stream_task` / `stream_council` / `stream_pipeline`; матрица протоколов и fallback-цепочка — `GET /api/providers/protocols`.
+- AI-03 (R-020): provenance в meta-событиях SSE и в `GET /api/agents/runs` (режим, провайдер/модель, `prompt_sha256`, агенты/judge/критерии/winner, шаги pipeline).
+
+## UI
+
+Статусы/метрики потребляют read-only эндпоинты напрямую из табов: PluginsTab («Диагностика»), ProvidersTab («Протоколы провайдеров»), ModelsTab (TTFT по моделям), AgentsTab («Запуски агентов — provenance»).

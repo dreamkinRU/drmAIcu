@@ -15,6 +15,7 @@ except RuntimeError:
 
 import patch_engine as _pe
 from api import ALL_ROUTERS
+from api.routes_plugins import router as plugins_diag_router
 from api.shared import log, load_cfg, get_engine, local_origin_guard
 from core.plugins.routes import plugin_router, startup_plugins
 
@@ -28,6 +29,9 @@ except RuntimeError:
     pass
 
 # Монтаж маршрутов: плагины (как раньше) + доменные роутеры API-слоя.
+# PLUG-02 (R-017): diagnostics-роутер плагинов — ДО plugin_router, чтобы
+# /api/plugins/{diagnostics,health,manifests} не перехватывались маршрутом /{pid}.
+app.include_router(plugins_diag_router)
 app.include_router(plugin_router)
 for _router in ALL_ROUTERS:
     app.include_router(_router)

@@ -295,9 +295,31 @@ async def _json(request: Request):
         return {}
 
 
+_LAST_SELF_CHECK = None
+
+
+def get_last_self_check():
+    """PLUG-02 (R-017): последний self-check при старте (None — если ещё не выполнялся)."""
+    return _LAST_SELF_CHECK
+
+
 def startup_plugins():
     """Запуск включённых плагинов при старте приложения (ошибки изолированы)."""
+    global _LAST_SELF_CHECK
     try:
-        get_manager().load_all()
+        mgr = get_manager()
+        mgr.load_all()
+        _LAST_SELF_CHECK = mgr.self_check()
+        try:
+            from core import obs as _obs
+            _obs.emit('plugins.self_check',
+                      'self_check ok=%s checks=%d plugins=%d' % (
+                          _LAST_SELF_CHECK['ok'], len(_LAST_SELF_CHECK['checks']),
+                          sum(_LAST_SELF_CHECK.get('status_counts', {}).values())),
+                      level='info' if _LAST_SELF_CHECK['ok'] else 'warn',
+                      ok=_LAST_SELF_CHECK['ok'], checks=len(_LAST_SELF_CHECK['checks']),
+                      status_counts=_LAST_SELF_CHECK.get('status_counts', {}))
+        except Exception:
+            pass
     except Exception:
         pass

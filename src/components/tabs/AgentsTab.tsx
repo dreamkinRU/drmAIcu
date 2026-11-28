@@ -11,6 +11,27 @@ interface BootstrapDocInfo {
 import StatusBadge from '../ui/StatusBadge';
 import Modal from '../ui/Modal';
 
+// AI-03 (R-020): read-only история запусков с provenance (/api/agents/runs)
+interface AgentRunEntry {
+  mode: string;
+  provider: string;
+  model: string;
+  elapsed_sec: number;
+  ttft_sec: number;
+  tokens: number;
+  tps: number;
+  provenance?: {
+    mode?: string;
+    prompt_sha256?: string;
+    agents?: { name?: string; provider?: string; model?: string; ok?: boolean }[];
+    judge?: { name?: string; provider?: string; model?: string } | null;
+    criteria?: string[];
+    winner_index?: number | null;
+    steps?: { step: number; name?: string; provider?: string; model?: string }[];
+    chain?: string;
+  };
+}
+
 interface GatewayCapability {
   id: string;
   permission: string;
@@ -254,6 +275,28 @@ export default function AgentsTab({
     if (setActiveTab) setActiveTab('console');
   };
 
+  // AI-03 (R-020): запуски council/judge/pipeline/stream с provenance и TTFT (read-only)
+  const [runs, setRuns] = useState<AgentRunEntry[]>([]);
+  const [showRuns, setShowRuns] = useState(false);
+
+  const loadRuns = useCallback(async () => {
+    try {
+      const res = await fetch('/api/agents/runs?limit=10');
+      const j = await res.json();
+      if (j?.success && Array.isArray(j.runs)) setRuns(j.runs as AgentRunEntry[]);
+    } catch {
+      /* недоступно */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showRuns) {
+      loadRuns();
+      const t = setInterval(loadRuns, 8000);
+      return () => clearInterval(t);
+    }
+  }, [showRuns, loadRuns]);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap justify-between items-center gap-3">
@@ -304,6 +347,8 @@ export default function AgentsTab({
           </button>
         </div>
       </div>
+
+      <RunsPanel runs={runs} open={showRuns} onToggle={() => setShowRuns(v => !v)} onRefresh={loadRuns} />
 
       {pipelines.length > 0 && (
         <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/15 p-4 space-y-3">
@@ -961,6 +1006,76 @@ export default function AgentsTab({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// AI-03 (R-020): панель последних запусков — provenance (кто/модель/prompt-sha) + критерии судьи + TTFT
+function RunsPanel({
+  runs,
+  open,
+  onToggle,
+  onRefresh,
+}: {
+  runs: AgentRunEntry[];
+  open: boolean;
+  onToggle: () => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="rounded-xl border border-gray-800 bg-gray-900/50">
+      <div className="flex items-center justify-between px-4 py-3">
+        <button type="button" onClick={onToggle} className="flex items-center gap-2 text-sm font-bold text-white">
+          <span>{open ? '▾' : '▸'}</span>
+          🧾 Запуски агентов — provenance (AI-03) {runs.length > 0 && <span className="text-gray-500 font-mono text-xs">({runs.length})</span>}
+        </button>
+        {open && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="px-3 py-1 rounded-lg text-xs font-semibold bg-gray-800/60 border border-gray-700 text-gray-300 hover:border-gray-600"
+          >
+            ⟳ Обновить
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="px-4 pb-4">
+          {runs.length === 0 ? (
+            <div className="text-xs text-gray-500">Запусков пока нет — выполните задачу/консилиум/цепочку в Консоли.</div>
+          ) : (
+            <div className="space-y-2">
+              {runs.slice().reverse().map((r, i) => {
+                const p = r.provenance || {};
+                return (
+                  <div key={i} className="rounded-lg border border-gray-800 bg-gray-950/50 p-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 font-mono">
+                      <span className="px-2 py-0.5 rounded bg-gray-800 text-cyan-300 font-bold uppercase">{r.mode}</span>
+                      <span className="text-gray-300">{r.provider}/{r.model}</span>
+                      <span className="text-gray-500">TTFT {r.ttft_sec}s · {r.elapsed_sec}s · {r.tps} tps</span>
+                      {p.prompt_sha256 && <span className="text-gray-600">prompt #{p.prompt_sha256}</span>}
+                    </div>
+                    {p.mode === 'council' && (
+                      <div className="mt-1.5 text-[11px] text-gray-400 font-mono">
+                        агенты: {(p.agents || []).map(a => `${a.name}(${a.provider}/${a.model})${a.ok ? '' : ' ✗'}`).join(', ') || '—'}
+                        {p.judge && <> · судья: {p.judge.name} ({p.judge.provider}/{p.judge.model})</>}
+                        {p.winner_index != null && <> · победитель: #{p.winner_index + 1}</>}
+                        {p.criteria && <div className="text-gray-600">критерии: {p.criteria.join(', ')}</div>}
+                      </div>
+                    )}
+                    {p.mode === 'pipeline' && (
+                      <div className="mt-1.5 text-[11px] text-gray-400 font-mono">
+                        шаги: {(p.steps || []).map(s => `${s.step}.${s.name || ''}(${s.provider}/${s.model})`).join(' → ')}
+                        {p.chain && <div className="text-gray-600">{p.chain}</div>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

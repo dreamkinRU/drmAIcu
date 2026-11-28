@@ -68,6 +68,20 @@ def s_agents_confirmation_decide(cid: str, payload: dict):
         return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
     r = e.decide_capability_confirmation(cid, bool(payload.get('approve')))
     return JSONResponse(r)
+@router.get('/api/agents/runs')
+def s_agents_runs(limit: int = 20):
+    """AI-03 (R-020): read-only история запусков агента (council/judge/pipeline/stream) с provenance —
+    кто/какая модель/какой prompt (sha256) и метриками TTFT."""
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    try:
+        limit = max(1, min(int(limit), 50))
+    except (TypeError, ValueError):
+        limit = 20
+    return JSONResponse({'success': True, 'runs': e.run_metrics(limit=limit)})
+
+
 @router.get('/api/agents/bootstrap-context')
 def s_agents_bootstrap_context(docs: str = '', max_chars: int = 12000):
     """AI-04 (R-021): bootstrap-контекст агента (ROADMAP+HANDOFF из allowlist), read-only."""

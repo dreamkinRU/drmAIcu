@@ -17,6 +17,7 @@
 | Event System | `core/plugins/events.py` | Публикация/подписка событий |
 | Activity Journal | `core/plugins/events.py` | JSONL-журнал, redact секретов |
 | HTTP API | `core/plugins/routes.py` | REST-маршруты `/api/plugins/*`, локальный browser-origin guard для mutations |
+| Plugin Diagnostics (PLUG-02) | `api/routes_plugins.py` + `core/plugins/manager.py` (`self_check`, `health_all`, `manifest_versions`) | Self-check при старте, health-эндпоинты, версионирование манифестов (registry vs диск vs каталог) — read-only `GET /api/plugins/{diagnostics,health,manifests}`, роутер монтируется в main.py ДО plugin_router |
 
 Оркестрация — `core/plugins/manager.py` (`PluginManager`). Данные — `data/plugins/` (реестр, права, настройки, состояние, секреты, журнал — в раздельных файлах, не смешиваются).
 
