@@ -1,0 +1,412 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { SkillsCtl } from '../../hooks/useSkills';
+import type { SkillExecResult, SkillInfo, SkillPreviewResult } from '../../types';
+import { fetchSkillSource } from '../../services/skills';
+
+interface SkillsTabProps {
+  ctl: SkillsCtl;
+  addLog: (entry: { time: string; level: 'info' | 'warn' | 'error' | 'success'; message: string; source: string }) => void;
+}
+
+const NEW_SKILL_MD = '---\nname: my-skill\nversion: 1.0.0\ndescription: Описание навыка\ncapabilities: [repos.status]\n---\n\n# my-skill\n\nИнструкции для агента...\n';
+const NEW_SKILL_SCHEMA = '{\n  "type": "object",\n  "properties": {\n    "path": { "type": "string" }\n  }\n}\n';
+
+const inputCls =
+  'w-full rounded-lg border border-gray-700/70 bg-gray-950/70 px-3 py-2 text-xs text-gray-200 font-mono focus:border-cyan-500/60 focus:outline-none';
+const btnCls =
+  'px-3 py-1.5 rounded-lg text-xs font-bold border transition-all disabled:opacity-50';
+const btnPrimary = `${btnCls} bg-cyan-500/15 border-cyan-400/50 text-cyan-300 hover:bg-cyan-500/25`;
+const btnGhost = `${btnCls} bg-gray-800/60 border-gray-700/60 text-gray-300 hover:border-gray-500`;
+const btnDanger = `${btnCls} bg-red-500/15 border-red-500/40 text-red-300 hover:bg-red-500/25`;
+
+function levelBadge(permission: string | null | undefined): string {
+  const p = (permission || '').split('.').pop() || '';
+  if (p === 'read') return 'READ';
+  if (p === 'write') return 'WRITE';
+  if (p === 'critical') return 'CRITICAL';
+  return p || '—';
+}
+
+export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
+  const { skills, capabilities, metrics, index, notice, setNotice } = ctl;
+  const [selected, setSelected] = useState<string | null>(null);
+  const [editMd, setEditMd] = useState('');
+  const [editSchema, setEditSchema] = useState('');
+  const [diff, setDiff] = useState<SkillPreviewResult | null>(null);
+  const [validateErrors, setValidateErrors] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newMd, setNewMd] = useState(NEW_SKILL_MD);
+  const [newSchema, setNewSchema] = useState(NEW_SKILL_SCHEMA);
+  const [execCap, setExecCap] = useState('');
+  const [execParams, setExecParams] = useState('{}');
+  const [execToken, setExecToken] = useState('');
+  const [execResult, setExecResult] = useState<SkillExecResult | null>(null);
+  const [importSource, setImportSource] = useState('');
+  const [importResult, setImportResult] = useState<SkillPreviewResult | null>(null);
+
+  const skill: SkillInfo | null = useMemo(
+    () => skills.find(s => s.name === selected) ?? null,
+    [skills, selected],
+  );
+
+  const skillCaps = useMemo(
+    () => capabilities.filter(c => c.skill === selected),
+    [capabilities, selected],
+  );
+
+  const loadSource = useCallback(async (name: string) => {
+    const src = await fetchSkillSource(name);
+    if (src) {
+      setEditMd(src.skill_md);
+      setEditSchema(src.tool_schema);
+      setDiff(null);
+      setValidateErrors(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selected) {
+      void loadSource(selected);
+      setExecResult(null);
+      setDiff(null);
+      setValidateErrors(null);
+      const caps = capabilities.filter(c => c.skill === selected);
+      if (caps.length > 0) setExecCap(caps[0].id);
+    }
+  }, [selected, capabilities, loadSource]);
+
+  const run = useCallback(async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const onValidate = useCallback(() => {
+    if (!selected) return;
+    void run(async () => {
+      const r = await ctl.validate(selected, editMd, editSchema);
+      setValidateErrors(r.errors);
+      setNotice(r.success ? { kind: 'ok', text: `${selected}: валидация OK` } : { kind: 'err', text: `${selected}: ${r.errors.join('; ')}` });
+    });
+  }, [ctl, selected, editMd, editSchema, run, setNotice]);
+
+  const onPreview = useCallback(() => {
+    if (!selected) return;
+    void run(async () => {
+      const r = await ctl.preview(selected, editMd, editSchema);
+      setDiff(r);
+      setValidateErrors(r.errors ?? null);
+    });
+  }, [ctl, selected, editMd, editSchema, run]);
+
+  const onSave = useCallback(() => {
+    if (!selected) return;
+    void run(async () => {
+      const okSave = await ctl.update(selected, editMd, editSchema);
+      addLog({
+        time: new Date().toLocaleTimeString(),
+        level: okSave ? 'success' : 'error',
+        message: okSave ? `Навык ${selected} сохранён (rev-бэкап)` : `Навык ${selected} не сохранён`,
+        source: 'Skills',
+      });
+      if (okSave) await loadSource(selected);
+    });
+  }, [ctl, selected, editMd, editSchema, run, addLog, loadSource]);
+
+  const onCreate = useCallback(() => {
+    void run(async () => {
+      const okC = await ctl.create(newName.trim(), newMd, newSchema);
+      if (okC) {
+        setShowNew(false);
+        setSelected(newName.trim());
+      }
+    });
+  }, [ctl, newName, newMd, newSchema, run]);
+
+  const onExec = useCallback(() => {
+    if (!execCap) return;
+    let params: unknown = {};
+    try {
+      params = execParams.trim() ? JSON.parse(execParams) : {};
+    } catch {
+      setExecResult({ success: false, error: 'params: невалидный JSON' });
+      return;
+    }
+    void run(async () => {
+      const r = await ctl.exec(execCap, params, execToken.trim() || undefined);
+      setExecResult(r);
+      if (r.status === 'confirmation_required' && r.confirmation) {
+        setExecToken(r.confirmation.id);
+      }
+    });
+  }, [ctl, execCap, execParams, execToken, run]);
+
+  const onImport = useCallback(() => {
+    if (!importSource.trim()) return;
+    void run(async () => {
+      const r = await ctl.importPkg(importSource.trim());
+      setImportResult(r as SkillPreviewResult);
+    });
+  }, [ctl, importSource, run]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="text-lg font-bold text-white">🧩 Навыки (markdown-first)</h2>
+          <p className="text-xs text-gray-400">
+            Формат: <span className="font-mono">data/skills/&lt;name&gt;/skill.md</span> +{' '}
+            <span className="font-mono">tool.schema.json</span>. Capabilities вызываются только через Gateway:{' '}
+            <span className="font-mono">&lt;skill&gt;.&lt;cap&gt;</span> → target. exec p50:{' '}
+            <span className="font-mono text-cyan-300">
+              {metrics?.skill_execution_latency_p50_ms != null ? `${metrics.skill_execution_latency_p50_ms.toFixed(1)} ms` : '—'}
+            </span>{' '}
+            (цель ≤ 200 ms) · вызовов: {metrics?.exec_count ?? 0} · ошибок: {metrics?.exec_errors ?? 0}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" className={btnGhost} onClick={() => void ctl.refresh()} disabled={busy}>
+            ⟳ Обновить
+          </button>
+          <button type="button" className={btnPrimary} onClick={() => setShowNew(v => !v)}>
+            + Новый навык
+          </button>
+        </div>
+      </div>
+
+      {notice && (
+        <div
+          role={notice.kind === 'err' ? 'alert' : 'status'}
+          className={`px-4 py-2.5 rounded-lg border text-sm ${
+            notice.kind === 'ok'
+              ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+              : 'bg-red-500/10 border-red-500/40 text-red-300'
+          }`}
+        >
+          <span className="flex-1">{notice.text}</span>
+          <button type="button" className="ml-3 opacity-70 hover:opacity-100" onClick={() => setNotice(null)}>
+            ✕
+          </button>
+        </div>
+      )}
+
+      {showNew && (
+        <div className="rounded-xl border border-cyan-500/30 bg-gray-900/70 p-4 space-y-2">
+          <div className="text-sm font-bold text-cyan-300">Новый навык</div>
+          <input
+            className={inputCls}
+            placeholder="имя (name): [a-z][a-z0-9_-]*"
+            value={newName}
+            onChange={e => setNewName(e.target.value)}
+          />
+          <textarea className={`${inputCls} h-40`} value={newMd} onChange={e => setNewMd(e.target.value)} aria-label="skill.md" />
+          <textarea className={`${inputCls} h-28`} value={newSchema} onChange={e => setNewSchema(e.target.value)} aria-label="tool.schema.json" />
+          <div className="flex gap-2">
+            <button type="button" className={btnPrimary} onClick={onCreate} disabled={busy || !newName.trim()}>
+              Создать
+            </button>
+            <button type="button" className={btnGhost} onClick={() => setShowNew(false)}>
+              Отмена
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-3 space-y-2 lg:max-h-[70vh] lg:overflow-y-auto">
+          {ctl.loading && <div className="text-xs text-gray-500">Загрузка…</div>}
+          {!ctl.loading && skills.length === 0 && (
+            <div className="text-xs text-gray-500">Навыков нет — создайте первый.</div>
+          )}
+          {skills.map(s => (
+            <button
+              key={s.name}
+              type="button"
+              onClick={() => setSelected(s.name)}
+              className={`w-full text-left rounded-lg border px-3 py-2 transition-all ${
+                selected === s.name
+                  ? 'border-cyan-400/60 bg-cyan-500/10'
+                  : 'border-gray-800 bg-gray-950/50 hover:border-gray-600'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-sm text-white">{s.name}</span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                    s.valid
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                      : 'bg-red-500/15 text-red-300 border-red-500/40'
+                  }`}
+                >
+                  {s.valid ? `OK v${s.version}` : 'ОШИБКА'}
+                </span>
+              </div>
+              <div className="text-[11px] text-gray-400 mt-0.5 line-clamp-2">{s.description}</div>
+              <div className="text-[10px] text-gray-500 mt-0.5 font-mono">
+                {s.capabilities.map(c => c.id).join(', ') || '—'}
+              </div>
+              {s.errors.length > 0 && (
+                <div className="text-[10px] text-red-400 mt-0.5 font-mono">{s.errors[0]}</div>
+              )}
+            </button>
+          ))}
+        </div>
+
+        <div className="lg:col-span-2 space-y-4">
+          {skill && (
+            <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="font-mono text-sm text-white">
+                  {skill.name} <span className="text-gray-500">v{skill.version}</span>
+                </div>
+                <div className="flex gap-2 flex-wrap">
+                  <button type="button" className={btnGhost} onClick={() => void loadSource(skill.name)} disabled={busy}>
+                    ⟳ Загрузить
+                  </button>
+                  <button type="button" className={btnGhost} onClick={onValidate} disabled={busy}>
+                    ✓ Валидация
+                  </button>
+                  <button type="button" className={btnGhost} onClick={onPreview} disabled={busy}>
+                    ◫ Preview diff
+                  </button>
+                  <button type="button" className={btnPrimary} onClick={onSave} disabled={busy}>
+                    💾 Сохранить
+                  </button>
+                  <button
+                    type="button"
+                    className={btnGhost}
+                    onClick={() => void run(async () => { await ctl.rollback(skill.name); await loadSource(skill.name); })}
+                    disabled={busy}
+                  >
+                    ↩ Откат
+                  </button>
+                  <button
+                    type="button"
+                    className={btnDanger}
+                    onClick={() => {
+                      if (window.confirm(`Удалить навык ${skill.name}? (бэкап сохраняется)`)) {
+                        void run(async () => {
+                          await ctl.remove(skill.name);
+                          setSelected(null);
+                        });
+                      }
+                    }}
+                    disabled={busy}
+                  >
+                    🗑 Удалить
+                  </button>
+                </div>
+              </div>
+
+              {validateErrors && (
+                <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300 font-mono whitespace-pre-wrap">
+                  {validateErrors.length > 0 ? validateErrors.join('\n') : 'Валидация пройдена'}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Capabilities (через Gateway)</div>
+                {skillCaps.length === 0 && <div className="text-xs text-gray-500">Нет зарегистрированных capabilities.</div>}
+                {skillCaps.map(c => (
+                  <div key={c.id} className="flex items-center gap-2 text-xs font-mono rounded-lg border border-gray-800 bg-gray-950/60 px-2 py-1.5 flex-wrap">
+                    <span className="text-cyan-300">{c.id}</span>
+                    <span className="text-gray-500">→</span>
+                    <span className="text-gray-300">{c.target}</span>
+                    <span className="px-1.5 py-0.5 rounded border bg-blue-500/15 text-blue-300 border-blue-500/30">{levelBadge(c.permission)}</span>
+                    <span className="text-gray-500">{c.policy ?? '—'}</span>
+                    <span className={`ml-auto ${c.schema ? 'text-emerald-400' : 'text-amber-400'}`}>
+                      {c.schema ? 'schema OK' : 'schema —'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                <div>
+                  <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">skill.md</div>
+                  <textarea className={`${inputCls} h-64`} value={editMd} onChange={e => setEditMd(e.target.value)} aria-label="Редактор skill.md" />
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">tool.schema.json</div>
+                  <textarea className={`${inputCls} h-64`} value={editSchema} onChange={e => setEditSchema(e.target.value)} aria-label="Редактор tool.schema.json" />
+                </div>
+              </div>
+
+              {diff && (
+                <div>
+                  <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Preview diff</div>
+                  <pre className="max-h-56 overflow-auto rounded-lg border border-gray-800 bg-gray-950/80 p-3 text-[11px] font-mono text-gray-300 whitespace-pre-wrap">
+                    {diff.diff || '(без изменений)'}
+                  </pre>
+                </div>
+              )}
+
+              <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3 space-y-2">
+                <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Exec capability</div>
+                <div className="flex gap-2 flex-wrap">
+                  <select className={`${inputCls} w-auto`} value={execCap} onChange={e => setExecCap(e.target.value)} aria-label="Capability">
+                    {skillCaps.map(c => (
+                      <option key={c.id} value={c.id}>{c.id}</option>
+                    ))}
+                  </select>
+                  <input className={`${inputCls} w-48`} placeholder="confirmation token" value={execToken} onChange={e => setExecToken(e.target.value)} aria-label="confirmation token" />
+                  <button type="button" className={btnPrimary} onClick={onExec} disabled={busy || !execCap}>
+                    ▶ Выполнить
+                  </button>
+                </div>
+                <textarea className={`${inputCls} h-20`} value={execParams} onChange={e => setExecParams(e.target.value)} aria-label="params JSON" />
+                {execResult && (
+                  <pre role="status" className={`max-h-40 overflow-auto rounded-lg border p-3 text-[11px] font-mono whitespace-pre-wrap ${
+                    execResult.success ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200' : 'border-red-500/40 bg-red-500/5 text-red-200'
+                  }`}>
+                    {JSON.stringify(execResult, null, 2)}
+                  </pre>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4 space-y-2">
+            <div className="text-sm font-bold text-white">📦 Локальный индекс пакетов (SKILL-04)</div>
+            <p className="text-[11px] text-gray-500">
+              Импорт = diff rev/validate + sha256 в index.json. Injection отключён: только skill.md + tool.schema.json, код не исполняется. Публикации нет (ADR-07).
+            </p>
+            <div className="flex gap-2">
+              <input className={`${inputCls} flex-1`} placeholder="путь к локальному пакету (каталог со skill.md + tool.schema.json)" value={importSource} onChange={e => setImportSource(e.target.value)} />
+              <button type="button" className={btnPrimary} onClick={onImport} disabled={busy || !importSource.trim()}>
+                ⇩ Импорт
+              </button>
+            </div>
+            {importResult && (
+              <pre role="status" className={`max-h-40 overflow-auto rounded-lg border p-3 text-[11px] font-mono whitespace-pre-wrap ${
+                importResult.success ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200' : 'border-red-500/40 bg-red-500/5 text-red-200'
+              }`}>
+                {importResult.success ? `OK: ${importResult.name ?? ''}\n${importResult.diff ?? ''}` : JSON.stringify(importResult, null, 2)}
+              </pre>
+            )}
+            <div className="space-y-1">
+              {index && Object.keys(index.packages).length === 0 && (
+                <div className="text-xs text-gray-500">Индекс пуст.</div>
+              )}
+              {index && Object.entries(index.packages).map(([name, e]) => (
+                <div key={name} className="text-xs font-mono rounded-lg border border-gray-800 bg-gray-950/60 px-2 py-1.5 flex gap-2 flex-wrap">
+                  <span className="text-gray-200">{name}</span>
+                  <span className="text-gray-500">v{e.version}</span>
+                  {Object.entries(e.files).map(([f, sha]) => (
+                    <span key={f} className="text-gray-500">{f}:{sha.slice(0, 12)}…</span>
+                  ))}
+                  <span className="text-gray-600 ml-auto">{e.source === 'local' ? 'local' : e.source ?? ''}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

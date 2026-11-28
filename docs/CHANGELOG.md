@@ -679,3 +679,11 @@
 - Анализ кода с предложениями по исправлению.
 
 
+
+## v3.19.15 Model — 28.11.2026 — lane3 SKILL Phase B (issue #100, ветка vibe/lane3-skill-phase-b-df2011, draft PR)
+
+- SKILL-01 (R-038) DONE: markdown-first формат навыка — `data/skills/<name>/skill.md` (строгий frontmatter: name/version/description/author/capabilities) + `tool.schema.json`; schema validation при load (`core/skills/schema.py`); Python-плагины отдельным слоем (ADR-11); seed `data/skills/repo-status/`; `docs/SKILLS.md`.
+- SKILL-02 (R-039) DONE: `core/skills/manager.py` — load + cache + hot-reload (сигнатуры mtime_ns,size); capabilities `<skill>.<cap>` только через Capability Gateway (`GET /api/skills/capabilities`, `POST /api/skills/exec` → PluginManager.exec); unknown/malformed/replay → структурные ошибки; метрика skill_execution_latency_p50 ≤ 200 ms (`/api/skills/metrics` + core/obs).
+- SKILL-03 (R-040) DONE: UI-редактор .md-навыков — таб «Навыки» (`SkillsTab.tsx`, TabId `skills`, Header/App), превью capabilities, dry-run валидация, preview diff, rev-бэкапы + откат; REST в `api/routes_skills.py` (один роутер в ALL_ROUTERS).
+- SKILL-04 (R-041) DONE: локальный индекс пакетов `data/skills/index.json` (envelope, fail closed) + импорт = diff rev/validate + sha256 в манифесте; injection отключён; без публикации v1.0 (ADR-07).
+- Тесты: `tests/test_skills_format.py`, `test_skills_loader.py`, `test_skills_api.py`, `test_skills_index.py`, `test_skills_ui.py` (35 passed); ROADMAP_CONSOLIDATED §4.2 R-038..R-041 → DONE, §13 append LANE3-SKILL.

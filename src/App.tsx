@@ -25,9 +25,11 @@ import LogsTab from './components/tabs/LogsTab';
 import TasksTab from './components/tabs/TasksTab';
 import PatchesTab from './components/tabs/PatchesTab';
 import PluginsTab from './components/tabs/PluginsTab';
+import SkillsTab from './components/tabs/SkillsTab';
 import RepositoriesTab from './components/tabs/RepositoriesTab';
 import UpdateWizardTab from './components/tabs/UpdateWizardTab';
 import { usePlugins } from './hooks/usePlugins';
+import { useSkills } from './hooks/useSkills';
 import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
 
 export default function App() {
@@ -39,6 +41,7 @@ export default function App() {
   const [incomingBusy, setIncomingBusy] = useState(false);
   useEffect(() => { void loadAppVersionApi().then(v => setAppVersion(v)); }, []);
   const pluginCtl = usePlugins();
+  const skillsCtl = useSkills();
   const { codeIssues, fixCodeIssue, fixAll } = useCodeIssues();
   const {
     taskList, newTaskText, setNewTaskText,
@@ -411,6 +414,10 @@ export default function App() {
             setActiveTab={setActiveTab}
             addLog={addLog}
           />
+        )}
+
+        {activeTab === 'skills' && (
+          <SkillsTab ctl={skillsCtl} addLog={addLog} />
         )}
 
         <div hidden={activeTab !== 'updates'}>

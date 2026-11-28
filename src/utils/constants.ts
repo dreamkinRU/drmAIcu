@@ -157,6 +157,7 @@ export const mdFiles: MDFile[] = [
 // страницу и «дёргали» элементы/счётчики каждые 3–10 секунд.
 export const POLL_INTERVALS = {
   PLUGINS: 15000,
+  SKILLS: 15000,
   OLLAMA: 15000,
   LOGS: 10000,
   MODELS: 30000,

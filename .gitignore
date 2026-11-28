@@ -56,3 +56,8 @@ restart.flag
 data/plugins/
 data/updater/
 .pytest_atomicio_tmp/
+
+# === Skills runtime (lane3 SKILL, R-038..R-041): локальный индекс, staging, бэкапы ===
+data/skills/index.json
+data/skills/.staging/
+data/skills/.backups/
