@@ -162,7 +162,8 @@ export type TabId =
   | 'mcp'
   | 'screen'
   | 'skills'
-  | 'auto';
+  | 'auto'
+  | 'router';
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
 
@@ -1152,4 +1153,123 @@ export interface ScreenAutoGateCheckResponse {
     elapsed_ms?: number;
     correlation_id?: string;
   };
+}
+
+export type RouterTaskKind =
+  | 'chat'
+  | 'code'
+  | 'reasoning'
+  | 'vision'
+  | 'tools'
+  | 'summarize'
+  | 'long_context';
+
+export interface RouterTask {
+  kind: RouterTaskKind | string;
+  context_tokens?: number;
+  requires_vision?: boolean;
+  requires_tools?: boolean;
+}
+
+export interface RouterDecision {
+  model: string;
+  provider: string;
+  reason: string;
+  latency_ms: number;
+  candidates?: number;
+}
+
+export interface RouterModelEntry {
+  provider: string;
+  model: string;
+  name: string;
+  kind: 'local' | 'cloud';
+  capabilities: string[];
+  vram_gb: number | null;
+  context_tokens: number | null;
+  free: boolean;
+  enabled: boolean;
+  attempts: number;
+  successes: number;
+  success_rate: number | null;
+  avg_latency_ms: number | null;
+}
+
+export interface RouterMatrixStats {
+  models: number;
+  total_runs: number;
+  local_runs: number;
+  total_tokens: number;
+  local_tokens: number;
+  lookups: number;
+  local_model_utilization_rate: number | null;
+  vram_free_gb: number | null;
+  load_error: string;
+}
+
+export interface RouterMatrixResponse {
+  success: boolean;
+  models: RouterModelEntry[];
+  stats: RouterMatrixStats;
+  error?: string;
+}
+
+export interface RouterQuotaRemaining {
+  provider: string;
+  tokens_hour: number | null;
+  req_day: number | null;
+  daily_cost_cap_usd: number | null;
+  used_tokens_hour: number;
+  used_req_day: number;
+  used_cost_day_usd: number;
+  free: boolean;
+  hard_stopped: boolean;
+  reason: string;
+  limits: { tokens_hour: number | null; req_day: number | null };
+  load_error?: string;
+}
+
+export interface RouterQuotaResponse {
+  success: boolean;
+  providers: RouterQuotaRemaining[];
+  error?: string;
+}
+
+export interface RouterStatusResponse {
+  success: boolean;
+  matrix: RouterMatrixStats;
+  quota: RouterQuotaRemaining[];
+  metrics: { counters: Record<string, number>; gauges: Record<string, number> };
+  resources?: { vram?: { supported: boolean; used_gb: number | null; total_gb: number | null } };
+  error?: string;
+}
+
+export interface RouterLookupResponse {
+  success: boolean;
+  task: RouterTask;
+  decision: RouterDecision;
+  error?: string;
+}
+
+export interface RouterResultResponse {
+  success: boolean;
+  result: {
+    success: boolean;
+    provider: string;
+    model: string;
+    attempts: number;
+    success_rate: number | null;
+    avg_latency_ms: number | null;
+    local_model_utilization_rate: number | null;
+  };
+  error?: string;
+}
+
+export interface RouterSyncResponse {
+  success: boolean;
+  added: Array<{ provider: string; model: string; vram_gb?: number | null; capabilities?: string[] }>;
+  probe?: { ok: boolean; count: number; error: string; latency_ms: number };
+  count: number;
+  models: number;
+  error?: string;
 }

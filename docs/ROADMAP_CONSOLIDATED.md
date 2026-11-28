@@ -246,11 +246,11 @@
 
 ### 5.2 Роутер моделей (LLM-ROUTER)
 
-#### R-050 · LLM-ROUTER-01 — Capability matrix (tasks × models × quotas × VRAM × success-rate) — P1, PROPOSED
+#### R-050 · LLM-ROUTER-01 — Capability matrix (tasks × models × quotas × VRAM × success-rate) — P1, DONE (lane4 ROUTER Phase C, issue #108)
 - **Суть:** матрица «задача → модель» с автообновлением по метрикам; lookup ≤ 5 ms (ADR-12).
 - **Поля:** зависимости: R-019, R-024; метрики: local_model_utilization_rate ≥ 80%; приёмка: fake-server тесты (обрывы, медленный стрим, таймаут).
 
-#### R-051 · LLM-ROUTER-02 — Cloud quota tracker per provider — P1, PROPOSED
+#### R-051 · LLM-ROUTER-02 — Cloud quota tracker per provider — P1, DONE (lane4 ROUTER Phase C, issue #108)
 - **Суть:** трекинг дневных/недельных лимитов free-tier провайдеров (Groq 30k tok/h + 14.4k req/day, OpenRouter, Together, HF, Gemini free) с auto-refresh из rate-limit headers (ADR-16); Quota Ledger (SQLite) по claude.
 - **Поля:** зависимости: R-050; метрики: cloud_quota_burn_rate < 30k tok/h (Groq free); приёмка: hard-stop по daily cost cap, никакого silent fallback на paid.
 
@@ -656,6 +656,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | HOTFIX-3.19.17 | 28.11.2026 | UI: header nav flex-wrap вместо overflow-x-auto — кнопки табов не уходят за край (после +3 табов Phase B) |
 | LANE4-SCREEN-CAP | 28.11.2026 | Issue #106, ветка `vibe/lane4-screen-cap-phase-c-df2011` (draft PR): R-046/R-047 PROPOSED→DONE — `core/screen/{__init__,capture,vision,ocr}.py` (capture mss→pillow→pyautogui + stdlib-PNG + кэш shots MAX 20; vision Qwen2-VL tiers small/large через локальный Ollama, VRAM-aware pick_tier + eviction/unload при ≥85%, `describe() -> {text,elements,model,vram_mb}`; OCR цепочка tesseract rus+eng → PaddleOCR, `cer()`), `api/routes_screen.py` (+1 строка в `api/__init__.py` ALL_ROUTERS), `ScreenTab.tsx` + TabId `screen` + App.tsx + Header.tsx + types, `data/screen/{README.md,models.json}` + .gitignore runtime, `docs/SCREEN.md`, `tests/test_screen_*.py` (34, моки без моделей); ROADMAP §5.1 R-046/R-047 → DONE; CHANGELOG append (CRLF); local-first, облако — нет; CI green (pytest 658 passed + typecheck/build) |
 | LANE4-SCREEN-AUTO | 28.11.2026 | Issue #107, ветка `vibe/lane4-screen-auto-phase-c-df2011` (draft PR): R-048/R-049 PROPOSED→DONE — `core/screen/automation.py` (SCREEN-03: UIA-first + vision-fallback, capabilities `screen.*` через Gateway R-018, WRITE→confirm / CRITICAL→token, batch fail-fast + abort, autonomous off) + `core/screen/gate.py` (SCREEN-04: VLM pre-check CRITICAL, wrong-element blocked, gauge computer_use_success_rate ≥ 60%), `api/routes_screen_auto.py` (+1 строка ALL_ROUTERS), `src/components/tabs/AutoTab.tsx` + TabId `auto` + Header, `data/screen/` runtime в .gitignore, `docs/SCREEN_AUTOMATION.md`, `tests/test_screen_auto_*.py` (56, моки UIA/vision); ROADMAP §5.1 R-048/R-049 → DONE; CHANGELOG append (CRLF); CI green (pytest 682 passed, 1 skipped + typecheck/build) |
+| LANE4-ROUTER | 28.11.2026 | Issue #108, ветка `vibe/lane4-router-phase-c-df2011` (draft PR): R-050/R-051 PROPOSED→DONE — `core/router/` (matrix.py: lookup ≤ 5 мс, local-first ADR-12, VRAM-fit, record_result auto-update success-rate; quota.py: per-provider free-tier лимиты Groq 30k tok/h + 14.4k req/day и др., hard-stop по daily cost cap, ADR-16 headers, без silent paid-fallback), REST `api/routes_router.py` + ALL_ROUTERS, UI `RouterTab.tsx` + TabId `router` + кнопка в Header, `data/router/` (matrix.json + quota.json, envelope STORAGE_CONTRACT §8.1, .gitignore + README), `docs/ROUTER.md`, тесты `tests/test_router_*.py` (44, fake-server без реальных облачных вызовов); R-052/R-053 (failover.py/triggers.py) — отдельная lane4 FAILOVER |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

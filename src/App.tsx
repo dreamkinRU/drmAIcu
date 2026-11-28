@@ -32,6 +32,7 @@ import UpdateWizardTab from './components/tabs/UpdateWizardTab';
 import VoiceTab from './components/tabs/VoiceTab';
 import ScreenTab from './components/tabs/ScreenTab';
 import AutoTab from './components/tabs/AutoTab';
+import RouterTab from './components/tabs/RouterTab';
 import { usePlugins } from './hooks/usePlugins';
 import { useSkills } from './hooks/useSkills';
 import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
@@ -424,6 +425,7 @@ export default function App() {
         {activeTab === 'mcp' && <McpTab />}
         {activeTab === 'screen' && <ScreenTab />}
         {activeTab === 'auto' && <AutoTab />}
+        {activeTab === 'router' && <RouterTab />}
         {activeTab === 'skills' && (
           <SkillsTab ctl={skillsCtl} addLog={addLog} />
         )}

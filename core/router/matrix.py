@@ -1,0 +1,476 @@
+# -*- coding: utf-8 -*-
+"""core.router.matrix — R-050 / LLM-ROUTER-01: capability matrix «задача → модель» (ADR-12).
+
+Матрица: task × models × quotas × VRAM × success-rate. lookup(task) — чистый in-memory
+(≤ 5 мс, без I/O): фильтр по capability/VRAM/quota, скоринг с local-first-бонусом
+(local побеждает всегда, когда способен и ему хватает ресурсов; cloud — только когда
+локального кандидата нет или он заблокирован VRAM/квотой). record_result(...) —
+auto-update success-rate/attempts/latency и метрика local_model_utilization_rate.
+
+Персистентность: data/router/matrix.json — STORAGE_CONTRACT §8.1 envelope
+(owner 'core/router', schema_version=1, atomic_write_json, fail closed на unknown schema).
+
+Модуль stdlib-only на import (urllib для probe — lazy); чужих тяжёлых зависимостей нет.
+Секреты/API-ключи НИГДЕ не хранятся (только OS credential store, SEC-02) — в matrix.json
+только счётчики и флаги.
+"""
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from guards import atomic_write_json, load_json_storage, storage_envelope, storage_write_guard, validate_url
+from core import obs
+from .quota import get_quota_tracker
+
+MATRIX_SCHEMA_VERSION = 1
+MATRIX_OWNER = 'core/router'
+
+TASK_KINDS = ('chat', 'code', 'reasoning', 'vision', 'tools', 'summarize', 'long_context')
+
+LOCAL_PROVIDERS = {'ollama', 'bionic', 'lmstudio', 'strata'}
+CLOUD_PROVIDERS = {'groq', 'openrouter', 'together', 'huggingface', 'gemini'}
+
+VRAM_RESERVE_GB = 1.0
+LOCAL_FIRST_BONUS = 1000.0
+SUCCESS_WEIGHT = 10.0
+LATENCY_WEIGHT = 1.0
+COST_WEIGHT = 5.0
+
+LOOKUP_BUDGET_MS = 5
+
+_DEFAULT_MODELS = [
+    {'provider': 'ollama', 'model': 'qwen2.5-coder:1.5b', 'capabilities': ['chat', 'code', 'summarize'], 'vram_gb': 2.0, 'context_tokens': 32768},
+    {'provider': 'ollama', 'model': 'qwen2.5-coder:14b', 'capabilities': ['chat', 'code', 'reasoning'], 'vram_gb': 10.0, 'context_tokens': 32768},
+    {'provider': 'groq', 'model': 'llama-3.1-8b-versatile', 'capabilities': ['chat', 'summarize', 'tools'], 'free': True},
+    {'provider': 'groq', 'model': 'llama-3.1-70b-versatile', 'capabilities': ['chat', 'reasoning', 'tools'], 'free': True},
+    {'provider': 'openrouter', 'model': 'meta-llama/llama-3.1-8b-instruct:free', 'capabilities': ['chat', 'summarize'], 'free': True},
+    {'provider': 'openrouter', 'model': 'qwen/qwen-2.5-coder-32b-instruct:free', 'capabilities': ['chat', 'code', 'reasoning'], 'free': True},
+    {'provider': 'gemini', 'model': 'gemini-1.5-flash', 'capabilities': ['chat', 'vision', 'tools', 'summarize'], 'free': True},
+    {'provider': 'together', 'model': 'meta-llama/Llama-3.1-8B-Instruct-Turbo', 'capabilities': ['chat', 'summarize']},
+    {'provider': 'together', 'model': 'Qwen/Qwen2.5-Coder-32B-Instruct', 'capabilities': ['chat', 'code', 'reasoning']},
+    {'provider': 'huggingface', 'model': 'meta-llama/Llama-3.1-8B-Instruct', 'capabilities': ['chat'], 'free': True},
+    {'provider': 'huggingface', 'model': 'Qwen/Qwen2.5-Coder-32B-Instruct', 'capabilities': ['chat', 'code'], 'free': True},
+    {'provider': 'bionic', 'model': '', 'capabilities': ['chat']},
+    {'provider': 'lmstudio', 'model': '', 'capabilities': ['chat']},
+    {'provider': 'strata', 'model': '', 'capabilities': ['chat']},
+]
+
+
+def _default_base():
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _model_key(provider, model):
+    return '%s/%s' % (str(provider or ''), str(model or ''))
+
+
+def _guess_capabilities(model_name):
+    """Эвристика capabilities по имени модели (для probe/sync локальных серверов)."""
+    low = str(model_name or '').lower()
+    caps = ['chat', 'summarize']
+    if 'coder' in low or 'code' in low:
+        caps.append('code')
+    if any(t in low for t in ('vl', 'vision', 'llava', 'qwen2-vl', 'minicpm-v')):
+        caps.append('vision')
+    if '70b' in low or '72b' in low or 'deepseek' in low or 'r1' in low:
+        caps.append('reasoning')
+    if 'tool' in low or 'function' in low or '70b' in low or '8b' in low:
+        caps.append('tools')
+    return caps
+
+
+def probe_local_models(base_url, timeout=2.0):
+    """fake-server-friendly probe локального OpenAI/Ollama-совместимого сервера: GET <base>/api/tags.
+
+    Возвращает {'ok': bool, 'models': [{'model', 'size_gb'}], 'error': str, 'latency_ms': int}.
+    SSRF-guard: validate_url (link-local/metadata/private без allowlist — отказ). Обрывы,
+    таймауты, пустые и битые ответы — ok=False/[] без исключений наружу.
+    """
+    t0 = time.perf_counter()
+    base = str(base_url or '').strip().rstrip('/')
+    ok_url, why = validate_url(base) if base else (False, 'empty url')
+    if not ok_url:
+        return {'ok': False, 'models': [], 'error': 'URL отклонён: ' + why, 'latency_ms': int((time.perf_counter() - t0) * 1000)}
+    try:
+        req = urllib.request.Request(base + '/api/tags', headers={'Accept': 'application/json'})
+        with urllib.request.urlopen(req, timeout=float(timeout)) as resp:
+            raw = resp.read(1024 * 1024)
+        ms = int((time.perf_counter() - t0) * 1000)
+        data = json.loads(raw.decode('utf-8', 'replace') or '{}')
+        models = []
+        for m in data.get('models', []) or []:
+            name = m.get('name') or m.get('model')
+            if not name:
+                continue
+            size_gb = round(float(m.get('size', 0) or 0) / 1073741824, 2)
+            models.append({'model': str(name), 'size_gb': size_gb})
+        return {'ok': True, 'models': models, 'error': '', 'latency_ms': ms}
+    except Exception as e:
+        ms = int((time.perf_counter() - t0) * 1000)
+        return {'ok': False, 'models': [], 'error': '%s: %s' % (type(e).__name__, str(e)[:120]), 'latency_ms': ms}
+
+
+class CapabilityMatrix:
+    """In-memory matrix + envelope-персистентность. lookup — без I/O (≤ 5 мс)."""
+
+    def __init__(self, data_dir):
+        self.data_dir = os.path.abspath(data_dir)
+        os.makedirs(self.data_dir, exist_ok=True)
+        self.matrix_path = os.path.join(self.data_dir, 'matrix.json')
+        self._lock = threading.RLock()
+        self._models = {}
+        self._stats = {'total_runs': 0, 'local_runs': 0, 'total_tokens': 0, 'local_tokens': 0, 'lookups': 0}
+        self._vram_free_gb = None
+        self._vram_sampled_at = 0.0
+        self._load_error = ''
+        self._load()
+        if not self._models:
+            self._seed_defaults()
+
+    # ---------------------------------------------------------- persistence
+
+    def _load(self):
+        res = load_json_storage(self.matrix_path, MATRIX_SCHEMA_VERSION)
+        if res['state'] == 'OK' and isinstance(res['data'], dict):
+            models = res['data'].get('models')
+            stats = res['data'].get('stats')
+            if isinstance(models, dict):
+                self._models = {str(k): dict(v) for k, v in models.items() if isinstance(v, dict)}
+            if isinstance(stats, dict):
+                self._stats.update({k: v for k, v in stats.items() if isinstance(v, (int, float))})
+            self._load_error = ''
+        elif res['state'] == 'MISSING':
+            self._load_error = ''
+        else:
+            self._load_error = '%s: %s' % (res['state'], res.get('error', ''))
+
+    def _save(self):
+        guard_err = storage_write_guard(self.matrix_path, MATRIX_SCHEMA_VERSION)
+        if guard_err:
+            self._load_error = (self._load_error + ' | ' if self._load_error else '') + guard_err
+            return False
+        payload = storage_envelope(MATRIX_OWNER, {'models': self._models, 'stats': self._stats}, MATRIX_SCHEMA_VERSION)
+        atomic_write_json(self.matrix_path, payload)
+        return True
+
+    # ---------------------------------------------------------- models CRUD
+
+    def _seed_defaults(self):
+        with self._lock:
+            for m in _DEFAULT_MODELS:
+                self._upsert_model(m['provider'], m['model'], m.get('capabilities') or ['chat'],
+                                    vram_gb=m.get('vram_gb'), context_tokens=m.get('context_tokens'),
+                                    free=bool(m.get('free', False)), persist=False)
+            self._save()
+
+    def _upsert_model(self, provider, model, capabilities, vram_gb=None, context_tokens=None,
+                      free=None, enabled=True, persist=True, name=None):
+        key = _model_key(provider, model)
+        kind = 'local' if provider in LOCAL_PROVIDERS else 'cloud'
+        prev = self._models.get(key) or {}
+        entry = {
+            'provider': str(provider), 'model': str(model),
+            'name': str(name or prev.get('name') or key),
+            'kind': kind,
+            'capabilities': sorted({str(c) for c in (capabilities or ['chat'])}),
+            'vram_gb': float(vram_gb) if vram_gb is not None else prev.get('vram_gb'),
+            'context_tokens': int(context_tokens) if context_tokens else prev.get('context_tokens'),
+            'free': bool(free) if free is not None else bool(prev.get('free', False)),
+            'enabled': bool(enabled) if enabled is not None else bool(prev.get('enabled', True)),
+            'attempts': int(prev.get('attempts', 0)),
+            'successes': int(prev.get('successes', 0)),
+            'total_latency_ms': int(prev.get('total_latency_ms', 0)),
+            'total_tokens': int(prev.get('total_tokens', 0)),
+        }
+        self._models[key] = entry
+        if persist:
+            self._save()
+        return entry
+
+    def register_model(self, provider, model, capabilities=None, vram_gb=None, context_tokens=None, free=None, enabled=True):
+        with self._lock:
+            return self._upsert_model(provider, model, capabilities or ['chat'], vram_gb=vram_gb,
+                                      context_tokens=context_tokens, free=free, enabled=enabled)
+
+    def sync_local_models(self, base_url, timeout=2.0):
+        """probe локального сервера (fake-server в тестах) → регистрация моделей с эвристикой capabilities."""
+        res = probe_local_models(base_url, timeout=timeout)
+        added = []
+        if res['ok']:
+            provider = 'ollama'
+            try:
+                from urllib.parse import urlparse
+                port = urlparse(str(base_url)).port or 11434
+                provider = {1234: 'lmstudio', 1235: 'bionic', 47831: 'strata'}.get(port, 'ollama')
+            except Exception:
+                pass
+            with self._lock:
+                for m in res['models']:
+                    if 'embed' in m['model'].lower():
+                        continue
+                    entry = self._upsert_model(provider, m['model'], _guess_capabilities(m['model']),
+                                               vram_gb=m['size_gb'], persist=False)
+                    added.append({'provider': entry['provider'], 'model': entry['model'],
+                                  'vram_gb': entry['vram_gb'], 'capabilities': entry['capabilities']})
+                if added:
+                    self._save()
+        return {'ok': res['ok'], 'added': added, 'error': res['error'], 'latency_ms': res['latency_ms'], 'count': len(added)}
+
+    def sync_from_engine(self, engine):
+        """Мягкий sync кандидатов из agent_engine (lazy; engine может быть None)."""
+        added = []
+        try:
+            candidates = engine._get_candidates() if engine is not None else []
+        except Exception:
+            candidates = []
+        with self._lock:
+            for c in candidates:
+                provider = str(c.get('provider', ''))
+                model = str(c.get('model', ''))
+                if not provider:
+                    continue
+                if _model_key(provider, model) in self._models:
+                    continue
+                entry = self._upsert_model(provider, model, _guess_capabilities(model or provider), persist=False)
+                added.append({'provider': provider, 'model': model})
+            if added:
+                self._save()
+        return added
+
+    # ---------------------------------------------------------- resources
+
+    def refresh_resources(self, max_age_sec=5.0):
+        """Кэш VRAM (nvidia-smi может быть медленным — вызывать не чаще max_age_sec)."""
+        now = time.time()
+        with self._lock:
+            if now - self._vram_sampled_at < max_age_sec and self._vram_sampled_at:
+                return self._vram_free_gb
+            try:
+                vram = obs.sample_resources().get('vram') or {}
+                if vram.get('supported'):
+                    self._vram_free_gb = round(float(vram.get('total_gb') or 0) - float(vram.get('used_gb') or 0), 1)
+                else:
+                    self._vram_free_gb = None
+            except Exception:
+                self._vram_free_gb = None
+            self._vram_sampled_at = now
+            return self._vram_free_gb
+
+    def set_vram_free_gb(self, value):
+        with self._lock:
+            self._vram_free_gb = None if value is None else float(value)
+            self._vram_sampled_at = time.time()
+
+    # ---------------------------------------------------------- lookup
+
+    def _required_capabilities(self, task):
+        caps = set()
+        kind = str((task or {}).get('kind') or 'chat')
+        caps.add(kind if kind in TASK_KINDS else 'chat')
+        if (task or {}).get('requires_vision'):
+            caps.add('vision')
+        if (task or {}).get('requires_tools'):
+            caps.add('tools')
+        return caps
+
+    def lookup(self, task):
+        """task: {kind, context_tokens?, requires_vision?, requires_tools?} -> decision dict (≤ 5 мс, без I/O)."""
+        t0 = time.perf_counter()
+        task = task if isinstance(task, dict) else {}
+        required = self._required_capabilities(task)
+        ctx_tokens = int(task.get('context_tokens') or 0)
+        with self._lock:
+            models = list(self._models.values())
+            vram_free = self._vram_free_gb
+            stats = dict(self._stats)
+        quota = get_quota_tracker()
+        scored = []
+        skipped = []
+        for m in models:
+            if not m.get('enabled', True):
+                continue
+            if not required <= set(m.get('capabilities') or []):
+                skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'capability'})
+                continue
+            if ctx_tokens and m.get('context_tokens') and ctx_tokens > int(m['context_tokens']):
+                skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'context_window'})
+                continue
+            if m['kind'] == 'local' and vram_free is not None and m.get('vram_gb') is not None:
+                if float(m['vram_gb']) + VRAM_RESERVE_GB > vram_free:
+                    skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'vram'})
+                    continue
+            if m['kind'] == 'cloud':
+                rem = quota.remaining(m['provider'])
+                if rem.get('hard_stopped'):
+                    skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'quota:' + str(rem.get('reason', ''))})
+                    continue
+            attempts = int(m.get('attempts', 0))
+            successes = int(m.get('successes', 0))
+            success_rate = (successes / attempts) if attempts else 0.5
+            avg_latency = (m.get('total_latency_ms', 0) / attempts) if attempts else 0.0
+            latency_score = 1.0 / (1.0 + avg_latency / 1000.0) if attempts else 0.5
+            cost = 0.0 if m['kind'] == 'local' else (0.0 if m.get('free') else 1.0)
+            score = SUCCESS_WEIGHT * success_rate + LATENCY_WEIGHT * latency_score - COST_WEIGHT * cost
+            if m['kind'] == 'local':
+                score += LOCAL_FIRST_BONUS
+            scored.append({'entry': m, 'score': score})
+        scored.sort(key=lambda s: s['score'], reverse=True)
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        with self._lock:
+            self._stats['lookups'] = int(self._stats.get('lookups', 0)) + 1
+        if scored:
+            best = scored[0]['entry']
+            reason_parts = ['local-first' if best['kind'] == 'local' else 'cloud (нет локального кандидата или он заблокирован VRAM/quota)']
+            reason_parts.append('capabilities=%s' % ','.join(sorted(required)))
+            if skipped:
+                reason_parts.append('skipped: ' + '; '.join('%s(%s)' % (s['key'], s['why']) for s in skipped[:4]))
+            decision = {'model': best['model'], 'provider': best['provider'], 'reason': '; '.join(reason_parts),
+                        'latency_ms': latency_ms, 'candidates': len(scored)}
+        else:
+            decision = {'model': '', 'provider': '', 'reason': 'no candidate: ' + ('; '.join('%s(%s)' % (s['key'], s['why']) for s in skipped) or 'matrix empty'),
+                        'latency_ms': latency_ms, 'candidates': 0}
+        try:
+            obs.inc('router.lookup')
+            obs.gauge('router.lookup_ms.last', latency_ms)
+            obs.emit('router.lookup', 'lookup kind=%s -> %s/%s (%d ms, %d candidates)' % (
+                task.get('kind', 'chat'), decision['provider'], decision['model'], latency_ms, decision['candidates']),
+                level='info', kind_task=str(task.get('kind', 'chat')), provider=decision['provider'],
+                model=decision['model'], latency_ms=latency_ms, candidates=decision['candidates'])
+        except Exception:
+            pass
+        return decision
+
+    # ---------------------------------------------------------- record_result
+
+    def record_result(self, task, model, ok, latency_ms, tokens, provider=None):
+        """Auto-update success-rate; возвращает обновлённую запись + метрики."""
+        task = task if isinstance(task, dict) else {}
+        provider = str(provider or '')
+        model = str(model or '')
+        key = _model_key(provider, model)
+        with self._lock:
+            entry = self._models.get(key)
+            if entry is None:
+                entry = self._upsert_model(provider, model, [str(task.get('kind') or 'chat')], persist=False)
+            entry['attempts'] = int(entry.get('attempts', 0)) + 1
+            if ok:
+                entry['successes'] = int(entry.get('successes', 0)) + 1
+            entry['total_latency_ms'] = int(entry.get('total_latency_ms', 0)) + max(0, int(latency_ms or 0))
+            entry['total_tokens'] = int(entry.get('total_tokens', 0)) + max(0, int(tokens or 0))
+            is_local = entry['kind'] == 'local'
+            self._stats['total_runs'] = int(self._stats.get('total_runs', 0)) + 1
+            self._stats['total_tokens'] = int(self._stats.get('total_tokens', 0)) + max(0, int(tokens or 0))
+            if is_local:
+                self._stats['local_runs'] = int(self._stats.get('local_runs', 0)) + 1
+                self._stats['local_tokens'] = int(self._stats.get('local_tokens', 0)) + max(0, int(tokens or 0))
+            saved = self._save()
+            total_tokens = int(self._stats.get('total_tokens', 0))
+            local_tokens = int(self._stats.get('local_tokens', 0))
+            total_runs = int(self._stats.get('total_runs', 0))
+            local_runs = int(self._stats.get('local_runs', 0))
+            util = (local_tokens / total_tokens) if total_tokens else ((local_runs / total_runs) if total_runs else None)
+            attempts = entry['attempts']
+            success_rate = entry['successes'] / attempts if attempts else None
+            avg_latency = entry['total_latency_ms'] / attempts if attempts else None
+        try:
+            obs.inc('router.result', provider=entry['provider'], ok=bool(ok))
+            if util is not None:
+                obs.gauge('router.local_model_utilization_rate', round(util, 4))
+            obs.emit('router.result', 'result %s/%s ok=%s latency=%dms tokens=%d success_rate=%s' % (
+                entry['provider'], entry['model'], bool(ok), int(latency_ms or 0), int(tokens or 0),
+                None if success_rate is None else round(success_rate, 3)),
+                level='info', provider=entry['provider'], model=entry['model'], ok=bool(ok),
+                latency_ms=int(latency_ms or 0), tokens=int(tokens or 0))
+        except Exception:
+            pass
+        return {'success': True, 'saved': saved, 'provider': entry['provider'], 'model': entry['model'],
+                'attempts': attempts, 'success_rate': None if success_rate is None else round(success_rate, 4),
+                'avg_latency_ms': None if avg_latency is None else round(avg_latency, 1),
+                'local_model_utilization_rate': None if util is None else round(util, 4),
+                'load_error': self._load_error}
+
+    # ---------------------------------------------------------- read views
+
+    def list_models(self):
+        with self._lock:
+            out = []
+            for m in self._models.values():
+                attempts = int(m.get('attempts', 0))
+                out.append({
+                    'provider': m['provider'], 'model': m['model'], 'name': m.get('name', ''),
+                    'kind': m['kind'], 'capabilities': list(m.get('capabilities', [])),
+                    'vram_gb': m.get('vram_gb'), 'context_tokens': m.get('context_tokens'),
+                    'free': bool(m.get('free', False)), 'enabled': bool(m.get('enabled', True)),
+                    'attempts': attempts, 'successes': int(m.get('successes', 0)),
+                    'success_rate': round(m['successes'] / attempts, 4) if attempts else None,
+                    'avg_latency_ms': round(m.get('total_latency_ms', 0) / attempts, 1) if attempts else None,
+                })
+            out.sort(key=lambda x: (x['kind'] != 'local', x['provider'], x['model']))
+            return out
+
+    def stats(self):
+        with self._lock:
+            stats = dict(self._stats)
+            stats['models'] = len(self._models)
+            stats['vram_free_gb'] = self._vram_free_gb
+            stats['load_error'] = self._load_error
+            total_runs = int(stats.get('total_runs', 0))
+            local_runs = int(stats.get('local_runs', 0))
+            stats['local_model_utilization_rate'] = round(local_runs / total_runs, 4) if total_runs else None
+            return stats
+
+
+_matrix = None
+_matrix_lock = threading.Lock()
+_data_dir = None
+
+
+def default_data_dir():
+    base = _data_dir or _default_base()
+    return os.path.join(base, 'data', 'router')
+
+
+def configure(data_dir=None):
+    """Тесты/стартап: задать data dir и сбросить синглтоны."""
+    global _data_dir, _matrix
+    with _matrix_lock:
+        _data_dir = os.path.abspath(data_dir) if data_dir else None
+        _matrix = None
+        get_quota_tracker().configure(_data_dir)
+        return default_data_dir()
+
+
+def get_matrix():
+    global _matrix
+    with _matrix_lock:
+        if _matrix is None:
+            _matrix = CapabilityMatrix(default_data_dir())
+        return _matrix
+
+
+def set_matrix(m):
+    global _matrix
+    with _matrix_lock:
+        _matrix = m
+        return _matrix
+
+
+def reset():
+    """Сброс синглтонов (тесты)."""
+    global _matrix
+    with _matrix_lock:
+        _matrix = None
+    get_quota_tracker().reset()
+
+
+def lookup(task):
+    """Модульный shortcut: get_matrix().lookup(task) -> {'model', 'provider', 'reason', 'latency_ms', ...}."""
+    return get_matrix().lookup(task)
+
+
+def record_result(task, model, ok, latency_ms, tokens, provider=None):
+    """Модульный shortcut: auto-update success-rate в matrix."""
+    return get_matrix().record_result(task, model, ok, latency_ms, tokens, provider=provider)

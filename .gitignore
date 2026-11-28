@@ -78,3 +78,7 @@ data/screen/config.json
 # === Screen runtime (lane4 SCREEN-AUTO, R-048/R-049): журнал/скриншоты не коммитим ===
 data/screen/automation.jsonl
 data/screen/shots/
+# === Router runtime (lane4 ROUTER Phase C, R-050/R-051): matrix cache + quota state (envelope STORAGE_CONTRACT §8.1; каталог — data/router/README.md) ===
+data/router/matrix.json
+data/router/quota.json
+data/router/*.tmp
