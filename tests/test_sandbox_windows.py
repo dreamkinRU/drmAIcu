@@ -85,6 +85,18 @@ def test_launch_refused_on_non_windows(monkeypatch):
         win.launch(['python'], {'method': 'appcontainer'})
 
 
+def test_launch_refused_when_platform_mocked_but_os_name_nt(monkeypatch):
+    # Регрессия windows-CI: на реальном Windows os.name == 'nt', is_windows() обязан смотреть только на sys.platform.
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr(os, 'name', 'nt')
+    assert win.is_windows() is False
+    with pytest.raises(NotImplementedError):
+        win.launch(['python'], {'method': 'appcontainer'})
+    assert win._kernel32() is None
+    assert win.appcontainer_available() is False
+    assert win.restricted_token_available() is False
+
+
 def test_launch_refused_when_method_unavailable(fake_win):
     with pytest.raises(RuntimeError):
         win.launch(['python'], {'method': 'none'})

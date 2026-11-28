@@ -9,8 +9,6 @@
 Модуль импортируется везде (CI: ubuntu+windows) — все win32-ctypes только внутри функций, lazy.
 """
 import ctypes
-import os
-import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -30,7 +28,8 @@ _CREATE_UNICODE_ENVIRONMENT = 0x00000400
 
 
 def is_windows():
-    return sys.platform == 'win32' or os.name == 'nt'
+    # Только sys.platform: os.name == 'nt' на реальном Windows мешает monkeypatch'ить платформу в тестах.
+    return sys.platform == 'win32'
 
 
 def _kernel32():
@@ -42,26 +41,25 @@ def _kernel32():
         return None
 
 
-def appcontainer_available() -> bool:
-    """True, если kernel32 предоставляет CreateAppContainerToken (Win8+)."""
+def _kernel32_func(name):
+    """Функция kernel32 или None (fail closed вместо AttributeError: функция может жить в другом DLL)."""
     k = _kernel32()
     if k is None:
-        return False
+        return None
     try:
-        return bool(getattr(k, 'CreateAppContainerToken', None))
-    except Exception:
-        return False
+        return getattr(k, name, None)
+    except AttributeError:
+        return None
+
+
+def appcontainer_available() -> bool:
+    """True, если kernel32 предоставляет CreateAppContainerToken (Win8+)."""
+    return _kernel32_func('CreateAppContainerToken') is not None
 
 
 def restricted_token_available() -> bool:
     """True, если доступен CreateProcessWithTokenW (restricted-token fallback)."""
-    k = _kernel32()
-    if k is None:
-        return False
-    try:
-        return bool(getattr(k, 'CreateProcessWithTokenW', None))
-    except Exception:
-        return False
+    return _kernel32_func('CreateProcessWithTokenW') is not None
 
 
 def _utc_now():
@@ -133,12 +131,12 @@ class _TokenProcess:
     def poll(self):
         if self.returncode is not None:
             return self.returncode
-        k = _kernel32()
-        if k is None:
+        get_exit = _kernel32_func('GetExitCodeProcess')
+        if get_exit is None:
             return None
         try:
             exit_code = ctypes.c_uint32(0)
-            if k.GetExitCodeProcess(self._pi.hProcess, ctypes.byref(exit_code)):
+            if get_exit(self._pi.hProcess, ctypes.byref(exit_code)):
                 if exit_code.value != 259:  # STILL_ACTIVE
                     self.returncode = exit_code.value
                     return self.returncode
@@ -147,11 +145,11 @@ class _TokenProcess:
         return None
 
     def wait(self, timeout=None):
-        k = _kernel32()
+        wait_fn = _kernel32_func('WaitForSingleObject')
         ms = 0xFFFFFFFF if timeout is None else int(timeout * 1000)
-        if k is not None:
+        if wait_fn is not None:
             try:
-                k.WaitForSingleObject(self._pi.hProcess, ms)
+                wait_fn(self._pi.hProcess, ms)
             except Exception:
                 pass
         rc = self.poll()
@@ -160,10 +158,10 @@ class _TokenProcess:
         return rc
 
     def terminate(self):
-        k = _kernel32()
-        if k is not None:
+        term = _kernel32_func('TerminateProcess')
+        if term is not None:
             try:
-                k.TerminateProcess(self._pi.hProcess, 1)
+                term(self._pi.hProcess, 1)
             except Exception:
                 pass
 
@@ -189,77 +187,98 @@ def launch(argv, spec, **popen_kwargs):
 def _launch_appcontainer(argv, spec, popen_kwargs):
     """AppContainer: CreateAppContainerToken -> CreateProcessWithTokenW с PROC_THREAD_ATTRIBUTE_HANDLE_LIST."""
     k = _kernel32()
+    create_token = _kernel32_func('CreateAppContainerToken')
+    if k is None or create_token is None:
+        raise RuntimeError('CreateAppContainerToken unavailable (fail closed)')
     token = ctypes.c_void_p(0)
-    # BOOL CreateAppContainerToken(PHANDLE, PWSTR, PWSTR, PSID, ... ) — сигнатура упрощена: (out token, name)
-    k.CreateAppContainerToken.restype = ctypes.c_int
-    k.CreateAppContainerToken.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_wchar_p]
-    ok = k.CreateAppContainerToken(ctypes.byref(token), APPCONTAINER_NAME)
+    # BOOL CreateAppContainerToken(PHANDLE, PWSTR, ...) — сигнатура упрощена: (out token, name)
+    create_token.restype = ctypes.c_int
+    create_token.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_wchar_p]
+    ok = create_token(ctypes.byref(token), APPCONTAINER_NAME)
     if not ok or not token.value:
         raise RuntimeError('CreateAppContainerToken failed (err=%s)' % ctypes.get_last_error())
     try:
         return _create_process_with_token(argv, token, popen_kwargs, extra_flags=0)
     finally:
-        try:
-            k.CloseHandle(token)
-        except Exception:
-            pass
+        close = _kernel32_func('CloseHandle')
+        if close is not None:
+            try:
+                close(token)
+            except Exception:
+                pass
 
 
 def _launch_restricted_token(argv, spec, popen_kwargs):
     """Restricted token fallback: дублируем собственный token и запускаем с DISABLE_MAX_PRIVILEGES."""
     k = _kernel32()
+    open_token = _kernel32_func('OpenProcessToken')
+    dup_token = _kernel32_func('DuplicateTokenEx')
+    get_proc = _kernel32_func('GetCurrentProcess')
+    if k is None or open_token is None or dup_token is None or get_proc is None:
+        raise RuntimeError('restricted-token API unavailable (fail closed)')
     cur = ctypes.c_void_p(0)
-    k.OpenProcessToken.restype = ctypes.c_int
-    k.OpenProcessToken.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
+    open_token.restype = ctypes.c_int
+    open_token.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
     PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-    if not k.OpenProcessToken(k.GetCurrentProcess(), PROCESS_QUERY_LIMITED_INFORMATION, ctypes.byref(cur)):
+    if not open_token(get_proc(), PROCESS_QUERY_LIMITED_INFORMATION, ctypes.byref(cur)):
         raise RuntimeError('OpenProcessToken failed (err=%s)' % ctypes.get_last_error())
     dup = ctypes.c_void_p(0)
-    k.DuplicateTokenEx.restype = ctypes.c_int
-    k.DuplicateTokenEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)]
+    dup_token.restype = ctypes.c_int
+    dup_token.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)]
     TOKEN_TYPE = 1  # TokenPrimary
     SECURITY_IMPERSONATION_LEVEL = 0  # SecurityAnonymous
     TokenRestricted = 3
-    if not k.DuplicateTokenEx(cur, _TOKEN_DUPLICATE | _TOKEN_QUERY | _TOKEN_ASSIGN_PRIMARY | _TOKEN_ADJUST_DEFAULT,
-                              None, SECURITY_IMPERSONATION_LEVEL, TokenRestricted, ctypes.byref(dup)):
-        try:
-            k.CloseHandle(cur)
-        except Exception:
-            pass
+    if not dup_token(cur, _TOKEN_DUPLICATE | _TOKEN_QUERY | _TOKEN_ASSIGN_PRIMARY | _TOKEN_ADJUST_DEFAULT,
+                     None, SECURITY_IMPERSONATION_LEVEL, TokenRestricted, ctypes.byref(dup)):
+        close = _kernel32_func('CloseHandle')
+        if close is not None:
+            try:
+                close(cur)
+            except Exception:
+                pass
         raise RuntimeError('DuplicateTokenEx failed (err=%s)' % ctypes.get_last_error())
     try:
         return _create_process_with_token(argv, dup, popen_kwargs, extra_flags=_DISABLE_MAX_PRIVILEGES)
     finally:
+        close = _kernel32_func('CloseHandle')
         for h in (cur, dup):
-            try:
-                k.CloseHandle(h)
-            except Exception:
-                pass
+            if close is not None:
+                try:
+                    close(h)
+                except Exception:
+                    pass
 
 
 def _create_process_with_token(argv, token, popen_kwargs, extra_flags=0):
     """CreateProcessWithTokenW с управляемым набором capabilities; без shell, без наследования лишних handle."""
     k = _kernel32()
+    create_proc = _kernel32_func('CreateProcessWithTokenW')
+    resume = _kernel32_func('ResumeThread')
+    close = _kernel32_func('CloseHandle')
+    if k is None or create_proc is None:
+        raise RuntimeError('CreateProcessWithTokenW unavailable (fail closed)')
     cmd = ' '.join('"%s"' % a.replace('"', '\\"') for a in argv)
     si = _startupinfo(popen_kwargs)
     pi = _process_information()
-    k.CreateProcessWithTokenW.restype = ctypes.c_int
-    k.CreateProcessWithTokenW.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p, ctypes.c_wchar_p,
-                                          ctypes.c_uint32, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_void_p,
-                                          ctypes.c_void_p, ctypes.POINTER(type(pi))]
+    create_proc.restype = ctypes.c_int
+    create_proc.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p, ctypes.c_wchar_p,
+                            ctypes.c_uint32, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_void_p,
+                            ctypes.c_void_p, ctypes.POINTER(type(pi))]
     flags = extra_flags | _CREATE_NO_WINDOW | _CREATE_UNICODE_ENVIRONMENT
-    ok = k.CreateProcessWithTokenW(token, _TOKEN_ACCESS, None, cmd, flags, None,
-                                   popen_kwargs.get('cwd'), ctypes.byref(si), ctypes.byref(pi))
+    ok = create_proc(token, _TOKEN_ACCESS, None, cmd, flags, None,
+                     popen_kwargs.get('cwd'), ctypes.byref(si), ctypes.byref(pi))
     if not ok:
         raise RuntimeError('CreateProcessWithTokenW failed (err=%s)' % ctypes.get_last_error())
-    try:
-        k.ResumeThread(pi.hThread)
-    except Exception:
-        pass
-    try:
-        k.CloseHandle(pi.hThread)
-    except Exception:
-        pass
+    if resume is not None:
+        try:
+            resume(pi.hThread)
+        except Exception:
+            pass
+    if close is not None:
+        try:
+            close(pi.hThread)
+        except Exception:
+            pass
     return _TokenProcess(pi, popen_kwargs)
 
 
