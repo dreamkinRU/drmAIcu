@@ -1,5 +1,9 @@
 # drmAIcu — История изменений
 
+## v.3.19.10 Model (Текущая) — 28.11.2026
+
+- Update Manager (UPD-06 fix): staged-удаления (`D ` в index, например после `git rm`) теперь попадают в `deleted_files` и доступны для отметки «намеренное удаление»; mark/apply возвращают запись файла в index из HEAD через path-reset перед `skip-worktree` (worktree не трогается). Также в поставку включён restore-fallback из ветки PR #76 (коммит 495027a). Тест: `test_staged_deletion_is_detected_and_markable`.
+
 ## v.3.19.9 Model (Текущая) — 28.11.2026
 
 - Update Manager (UPD-06): намеренные локальные удаления отделены от сохраняемых изменений — локальный реестр `data/updater/intentional_deletions.json` + `git update-index --skip-worktree`; `check()` возвращает `deleted_files`/`intentional_deletions` и не включает такие файлы в `local_changes`/`local_files`; `apply()` не кладёт их в backup stash и не восстанавливает после fast-forward; unmark восстанавливает файл из индекса. API: GET/POST/DELETE `/api/updates/intentional-deletions`; UI: кнопки «намеренное удаление»/«вернуть файл» в мастере обновления. Тесты: `tests/test_update_intentional_deletions.py` (7 passed).

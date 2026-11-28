@@ -180,3 +180,21 @@ def test_corrupt_intentional_registry_fails_closed(git_fixture):
     with pytest.raises(updater.UpdateError) as error:
         updater.manager.intentional_deletions()
     assert error.value.code == "intentional_corrupt"
+
+
+def test_staged_deletion_is_detected_and_markable(git_fixture):
+    work = git_fixture
+    _git(work, "rm", "app.txt")
+    plan = updater.manager.check()["plan"]
+    assert plan["deleted_files"] == ["app.txt"]
+    assert plan["local_files"] == ["app.txt"]
+    assert plan["local_changes"] is True
+
+    result = updater.manager.mark_intentional_deletion("app.txt")
+    assert result["active"] == ["app.txt"]
+
+    plan = updater.manager.check()["plan"]
+    assert plan["local_changes"] is False
+    assert plan["local_files"] == []
+    assert plan["intentional_deletions"] == ["app.txt"]
+    assert _git(work, "status", "--porcelain") == ""

@@ -479,7 +479,7 @@ def _split_local_changes(status_text):
             parts = line.split(" ", 8)
             if len(parts) == 9:
                 files.append(parts[8])
-                if len(parts[1]) == 2 and parts[1][1] == "D":
+                if "D" in parts[1]:
                     deleted.append(parts[8])
         elif line.startswith("2 "):
             parts = line.split(" ", 9)
@@ -545,6 +545,24 @@ def _save_intentional_deletions(paths):
         stream.flush()
         os.fsync(stream.fileno())
     _replace_journal(temp, _intentional_path())
+
+
+def _is_tracked(rel):
+    """Файл отслеживается, если он есть в index или в HEAD (staged-удаление убирает из index)."""
+    if _run_git(["ls-files", "--error-unmatch", "--", rel]).get("ok"):
+        return True
+    return bool(_git_ok(["ls-tree", "HEAD", "--name-only", "--", rel]).strip())
+
+
+def _ensure_skip_worktree(rel):
+    """Ставит skip-worktree на отслеживаемый файл. Для staged-удаления (файл выпал из index)
+    сначала возвращает запись в index из HEAD через path-reset — worktree при этом не трогается."""
+    if not _run_git(["ls-files", "--error-unmatch", "--", rel]).get("ok"):
+        if not _git_ok(["ls-tree", "HEAD", "--name-only", "--", rel]).strip():
+            return False
+        _git_ok(["reset", "-q", "HEAD", "--", rel])
+    _git_ok(["update-index", "--skip-worktree", "--", rel])
+    return True
 
 
 def _active_intentional_deletions():
@@ -668,7 +686,7 @@ class UpdateManager:
         сохранения и помечается skip-worktree, чтобы Git не считал его изменением."""
         with _LOCK, _process_lock(), _repo_lock():
             rel = _validate_repo_path(path)
-            if not _run_git(["ls-files", "--error-unmatch", "--", rel]).get("ok"):
+            if not _is_tracked(rel):
                 raise UpdateError(
                     "Файл не отслеживается Git: %s. Намеренное удаление применимо только к отслеживаемым файлам; untracked-файлы закрываются через .gitignore." % rel,
                     "not_tracked", 422,
@@ -679,7 +697,7 @@ class UpdateManager:
             paths = set(_load_intentional_deletions())
             paths.add(rel)
             _save_intentional_deletions(paths)
-            _git_ok(["update-index", "--skip-worktree", "--", rel])
+            _ensure_skip_worktree(rel)
             return {"success": True, "paths": sorted(paths), "active": _active_intentional_deletions()}
 
     def unmark_intentional_deletion(self, path):
@@ -857,8 +875,8 @@ class UpdateManager:
             try:
                 intentional = _active_intentional_deletions()
                 for rel in intentional:
-                    if _run_git(["ls-files", "--error-unmatch", "--", rel]).get("ok"):
-                        _git_ok(["update-index", "--skip-worktree", "--", rel])
+                    if _is_tracked(rel):
+                        _ensure_skip_worktree(rel)
                 if intentional:
                     journal["intentional_deletions"] = intentional
                     _save_journal(journal)
