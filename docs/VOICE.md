@@ -1,0 +1,40 @@
+# Voice — голосовой интерфейс drmAIcu (lane3 VOICE, R-033..R-037, issue #102)
+
+Local-first, VRAM-aware голосовой интерфейс: локальные ASR/TTS + voice loop через Capability Gateway (R-018). Облако — только опциональный fallback (R-037) с явным согласием. Все тяжёлые зависимости (faster-whisper / piper / openwakeword) грузятся lazy, поэтому `core/voice/**` импортируется stdlib-only, а в тестах используются моки/fixtures без скачивания моделей.
+
+## Состав (свои файлы lane3)
+
+- `core/voice/__init__.py` — пути `data/voice/**` (config/consent/journal/models).
+- `core/voice/store.py` — конфиг (`data/voice/config.json`), cloud-consent (`data/voice/consent.json`, по умолчанию ВЫКЛ), append-only journal `data/voice/journal.jsonl` (redaction SEC-02, cap 5 МБ), каталог моделей `data/voice/models.json` + `installed_models()` (stat файлов, бинарники не читаем).
+- `core/voice/asr.py` — R-033 hybrid ASR + R-037 cloud fallback: tiers small/medium/large (faster-whisper), VRAM-aware `pick_tier` (при usage ≥ 85% → small + LRU-eviction загруженных backend'ов), длинное аудио → large-v3, низкая confidence → hybrid retry на large; `wer()`; cloud fallback только при consent: `validate_url` + запрет loopback/private, ключ из env `DRMAICU_CLOUD_ASR_KEY`/OS credential store (не в логах), redaction + journal + counter `voice.asr.cloud`.
+- `core/voice/vad.py` — R-034: energy-VAD (stdlib, PCM16 RMS, speech_start/speech_end, hangover), push-to-talk, wake word openWakeWord (lazy, по умолчанию ВЫКЛ); false-trigger counter `voice.vad.false_triggers`.
+- `core/voice/tts.py` — R-035: локальный TTS (Piper primary, Kokoro fallback), выбор голоса из каталога, clamp скорости 0.5–2.0, строго offline (без сети), journal «что сказано», p95 latency gauge.
+- `core/voice/loop.py` — R-036: voice activity loop: речь → ASR → intent → structured action через Capability Gateway (`engine.execute_capability`, WRITE/CRITICAL → `confirmation_required` с single-use token, явное подтверждение голосом «подтверждаю») → TTS-ответ; если intent не capability — ответ локальной LLM (`run_task`, local-first); barge-in (`interrupt()`); метрика e2e p50; journal «что услышано/сказал». `agent_engine.py` не изменяется — loop ходит в gateway через `api.shared.get_engine()` (lazy).
+- `api/routes_voice.py` — REST (ниже); регистрация — одна строка в `api/__init__.py` (`ALL_ROUTERS`).
+- `src/components/tabs/VoiceTab.tsx` + `TabId 'voice'` в `src/types/index.ts` + tab в `src/App.tsx` + кнопка «Голос» в `src/components/layout/Header.tsx`.
+- `data/voice/README.md` + `data/voice/models.json` — каталог моделей и инструкция загрузки; бинарники (`data/voice/models/`), ключи (`data/voice/keys/`), journal/config/consent — в `.gitignore`, НЕ коммитятся.
+- `tests/test_voice_asr.py`, `test_voice_vad.py`, `test_voice_tts.py`, `test_voice_loop.py`, `test_voice_api.py` — моки/fixtures ASR/TTS/gateway, e2e REST в slim-окружении (FastAPI-app без nicegui, как `tests/test_e2e_api.py`), без скачивания моделей.
+
+## REST (api/routes_voice.py)
+
+Read-only (под现金 не требуется): `GET /api/voice/status` (backends-probe, конфиг redacted, consent, ресурсы RAM/VRAM из OBS-01), `GET /api/voice/models` (каталог + installed), `GET /api/voice/metrics` (voice.* counters/gauges, события, ресурсы, targets: WER ≤ 12%, TTS p95 ≤ 800 мс, e2e p50 ≤ 1500 мс), `GET /api/voice/journal?limit=`.
+
+Mutating (POST, guard: глобальный `local_origin_guard` из main.py + локальная проверка как в routes_system): `POST /api/voice/transcribe` {audio_b64, language, tier, duration_sec} → ASR; `POST /api/voice/synthesize` {text, voice, speed} → wav base64; `POST /api/voice/turn` {text, confirmation_token?, synthesize?} → полный voice-turn; `POST /api/voice/cloud-consent` {enabled, note} → R-037 opt-in.
+
+Correlation IDs — из `X-Correlation-ID` (OBS-01), все ответы `{'success': ...}`.
+
+## Модели и загрузка (без автоскачивания, без бинарников в git)
+
+Каталог — `data/voice/models.json`: ASR tiers (`Systran/faster-whisper-{small,medium,large-v3}`, vram_gb 1.0/2.5/6.0), TTS голоса Piper (ru-RU-dmitri-medium, ru-RU-irina-medium, en-US-lessac-medium), wake word hey_jarvis.onnx. Загрузка вручную (huggingface_hub / URL из каталога) в `data/voice/models/{asr,tts,wakeword}/` — см. `data/voice/README.md`. В CI/тестах модели не качаются.
+
+## Метрики (OBS-01, core/obs.py)
+
+Counters: `voice.asr.runs` (tier/backend), `voice.asr.cloud`, `voice.tts.runs` (voice), `voice.turns`, `voice.vad.frames` / `voice.vad.speech_frames` / `voice.vad.false_triggers`, `voice.cloud_consent`. Gauges: `voice.asr.last_ms`, `voice.tts.last_ms` / `voice.tts.p95_ms`, `voice.e2e_ms.last` / `.p50` / `.p95`, `voice.vad.rms.last`. Ресурсы RAM/VRAM — `obs.sample_resources()` с принципом «unsupported ≠ 0» (null, не 0.0). Все события проходят redaction и несут correlation_id.
+
+## Безопасность
+
+Cloud ASR (R-037) — только после явного opt-in (`POST /api/voice/cloud-consent`, запись в consent.json + journal + OBS); endpoint проходит SSRF-gate (`guards.validate_url` + запрет loopback/private/metadata), API-ключ только из env/OS credential store и никогда не логируется; transcript в journal — redacted. Mutating `/api/voice/*` защищены loopback+Origin guard (require_origin). VAD/wake word — локально, без облака; wake word по умолчанию выключен.
+
+## UI
+
+Вкладка «🎙 Голос» (Header → `voice`): статус backends + RAM/VRAM, метрики voice с targets, consent-переключатель cloud ASR, текстовый turn (intent → gateway → TTS-ответ с воспроизведением), TTS-тест, таблица моделей (installed), журнал «что услышано/сказано».

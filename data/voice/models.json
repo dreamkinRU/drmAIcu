@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "note": "Каталог voice-моделей. Бинарники НЕ коммитятся (data/voice/models/, data/voice/keys/ — в .gitignore). Загрузка — вручную, см. data/voice/README.md и docs/VOICE.md. В тестах модели не скачиваются — моки/fixtures.",
+  "asr": {
+    "backend": "faster-whisper (ctranslate2)",
+    "dir": "data/voice/models/asr",
+    "tiers": {
+      "small": {
+        "model": "Systran/faster-whisper-small",
+        "vram_gb": 1.0,
+        "repo": "https://huggingface.co/Systran/faster-whisper-small",
+        "file": "faster-whisper-small"
+      },
+      "medium": {
+        "model": "Systran/faster-whisper-medium",
+        "vram_gb": 2.5,
+        "repo": "https://huggingface.co/Systran/faster-whisper-medium",
+        "file": "faster-whisper-medium"
+      },
+      "large": {
+        "model": "Systran/faster-whisper-large-v3",
+        "vram_gb": 6.0,
+        "repo": "https://huggingface.co/Systran/faster-whisper-large-v3",
+        "file": "faster-whisper-large-v3"
+      }
+    }
+  },
+  "tts": {
+    "backend": "piper (fallback: kokoro)",
+    "dir": "data/voice/models/tts",
+    "voices": [
+      {
+        "id": "ru-RU-dmitri-medium",
+        "language": "ru",
+        "quality": "medium",
+        "file": "ru_RU_dmitri_medium.onnx",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1/ru/ru_RU/dmitri/medium/ru_RU_dmitri_medium.onnx",
+        "config_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1/ru/ru_RU/dmitri/medium/ru_RU_dmitri_medium.onnx.json"
+      },
+      {
+        "id": "ru-RU-irina-medium",
+        "language": "ru",
+        "quality": "medium",
+        "file": "ru_RU_irina_medium.onnx",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1/ru/ru_RU/irina/medium/ru_RU_irina_medium.onnx",
+        "config_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1/ru/ru_RU/irina/medium/ru_RU_irina_medium.onnx.json"
+      },
+      {
+        "id": "en-US-lessac-medium",
+        "language": "en",
+        "quality": "medium",
+        "file": "en_US_lessac_medium.onnx",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1/en/en_US/lessac/medium/en_US_lessac_medium.onnx",
+        "config_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1/en/en_US/lessac/medium/en_US_lessac_medium.onnx.json"
+      }
+    ]
+  },
+  "wakeword": {
+    "backend": "openwakeword",
+    "default_enabled": false,
+    "dir": "data/voice/models/wakeword",
+    "models": {
+      "hey_jarvis": {
+        "file": "hey_jarvis.onnx",
+        "url": "https://github.com/dscripka/openWakeWord/releases/download/v0.5.0/hey_jarvis_v0.1.onnx"
+      }
+    }
+  },
+  "cloud_asr_fallback": {
+    "enabled_by_default": false,
+    "note": "R-037: только opt-in через POST /api/voice/cloud-consent. Ключ — в env DRMAICU_CLOUD_ASR_KEY или OS credential store, никогда не в git/логах.",
+    "example_url": "https://api.groq.com/openai/v1/audio/transcriptions"
+  }
+}

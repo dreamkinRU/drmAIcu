@@ -153,23 +153,28 @@
 
 ### 4.1 Голос (VOICE)
 
-#### R-033 · VOICE-01 — Hybrid ASR stack — P1, PROPOSED
+#### R-033 · VOICE-01 — Hybrid ASR stack — P1, DONE (lane3 VOICE, issue #102)
+- **Реализация (lane3):** `core/voice/asr.py` — faster-whisper tiers small/medium/large, VRAM-aware pick_tier, LRU-eviction при VRAM ≥ 85%, hybrid retry на large-v3 при низкой confidence; `wer()`; метрики OBS `voice.asr.*`; `api/routes_voice.py` POST /api/voice/transcribe; тесты `tests/test_voice_asr.py`.
 - **Суть:** faster-whisper medium для потоковой транскрипции (low latency, low VRAM) + large-v3 для финальной транскрипции сложных запросов + cloud fallback (Groq Whisper) при overload (ADR-14).
 - **Поля:** зависимости: AI-02 (R-019), LOC-05-реестр моделей; метрики: ASR WER ≤ 12% на RU-наборе (цель Phase E — ≤ 6%), streaming p50 ≤ 400 ms; приёмка: реальные записи Windows, без видимых метрик, ASR backend eviction (LRU при VRAM ≥ 85%), custom vocabulary injection, явное согласие на cloud fallback.
 
-#### R-034 · VOICE-02 — Wake word + VAD — P2, PROPOSED
+#### R-034 · VOICE-02 — Wake word + VAD — P2, DONE (lane3 VOICE, issue #102)
+- **Реализация (lane3):** `core/voice/vad.py` — energy-VAD (stdlib, PCM16), push-to-talk, wake word openWakeWord lazy и ВЫКЛ по умолчанию; false-trigger counter `voice.vad.false_triggers`; тесты `tests/test_voice_vad.py`.
 - **Суть:** VAD + push-to-talk + опциональный wake word (openWakeWord); локально, без облака.
 - **Поля:** зависимости: R-033; метрики: false-trigger rate, потребление CPU в idle; приёмка: включение/выключение в UI, индикация состояния в UI.
 
-#### R-035 · VOICE-03 — TTS local (Piper/Kokoro) — P1, PROPOSED
+#### R-035 · VOICE-03 — TTS local (Piper/Kokoro) — P1, DONE (lane3 VOICE, issue #102)
+- **Реализация (lane3):** `core/voice/tts.py` — Piper (lazy) + Kokoro fallback, выбор голоса из каталога `data/voice/models.json`, clamp скорости, строго offline, journal «что сказано», p95 gauge `voice.tts.p95_ms`; POST /api/voice/synthesize; тесты `tests/test_voice_tts.py`.
 - **Суть:** локальный синтез речи, выбор голоса, регулировка скорости, офлайн-режим.
 - **Поля:** зависимости: R-033; метрики: TTS p95 ≤ 800 ms; приёмка: playback без сети, журнал «что ушло в облако» пустой.
 
-#### R-036 · VOICE-04 — Voice activity loop integration — P1, PROPOSED
+#### R-036 · VOICE-04 — Voice activity loop integration — P1, DONE (lane3 VOICE, issue #102)
+- **Реализация (lane3):** `core/voice/loop.py` — речь → ASR → intent → structured action через Capability Gateway R-018 (`engine.execute_capability`, WRITE/CRITICAL → confirmation_required, явное подтверждение) → TTS-ответ; barge-in; e2e p50 gauge `voice.e2e_ms.p50`; journal; POST /api/voice/turn; UI VoiceTab; тесты `tests/test_voice_loop.py` + `tests/test_voice_api.py`.
 - **Суть:** цикл речь → ASR → intent → структурированное действие через Capability Gateway (R-018) → подтверждение WRITE/CRITICAL голосом/на экране → исполнение → TTS-отчёт; полная корреляция в журнале.
 - **Поля:** зависимости: R-018, R-033..R-035; метрики: voice e2e p50 ≤ 1500 ms (Phase B); приёмка: barge-in, явное подтверждение опасных действий, журнал.
 
-#### R-037 · VOICE-05 — Cloud ASR fallback при overload — P2, PROPOSED
+#### R-037 · VOICE-05 — Cloud ASR fallback при overload — P2, DONE (lane3 VOICE, issue #102)
+- **Реализация (lane3):** opt-in ТОЛЬКО через явное согласие (POST /api/voice/cloud-consent → data/voice/consent.json, по умолчанию ВЫКЛ); SSRF-gate `validate_url` + запрет loopback/private, ключ — env/OS credential store (не в логах), redaction + journal + counter `voice.asr.cloud`; см. `core/voice/asr.py::_cloud_fallback`.
 - **Суть:** при исчерпании локальных ресурсов — cloud ASR с явным согласием пользователя и записью в журнал.
 - **Поля:** зависимости: R-033; метрики: доля cloud-fallback запросов; приёмка: opt-in, redaction, запись «что ушло в облако».
 
@@ -636,6 +641,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 
 | RELEASE-3.19.14 | 28.11.2026 | Phase A закрыт: 31/32 DONE + R-006 REVERTED (решение владельца); PR #97–#99 (lane2: CI/OPS, UX, AI/PLUG/OBS/DOC) смержены в main; релиз v3.19.14; далее Phase B (R-033..R-045): SKILL-01/02 → MCP-01 → VOICE |
 | HOTFIX-3.19.15 | 28.11.2026 | updater шаг 2: park large untracked (>32MB) вне stash/bundle, _BACKUP_TIMEOUT=600, active_step backup:park/stash/bundle; возврат в prepare/recover |
+| LANE3-VOICE | 28.11.2026 | Issue #102, ветка `vibe/lane3-voice-phase-b-df2011` (draft PR): R-033..R-037 PROPOSED→DONE — `core/voice/` (store/asr/vad/tts/loop), `api/routes_voice.py` (+1 строка в `api/__init__.py` ALL_ROUTERS), `src/components/tabs/VoiceTab.tsx` + TabId 'voice' + кнопка в Header, `data/voice/` (README + models.json; бинарники/ключи в .gitignore), `docs/VOICE.md`, `tests/test_voice_*.py` (моки ASR/TTS, без скачиваний); ROADMAP §4.1 R-033..R-037 → DONE; CHANGELOG append; local-first VRAM-aware (tiers + LRU eviction ≥85%), cloud ASR только opt-in (R-037); CI green (pytest + typecheck/build) |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

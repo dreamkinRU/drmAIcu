@@ -10,5 +10,6 @@ from .routes_providers import router as providers_router
 from .routes_patches import router as patches_router
 from .routes_project import router as project_router
 from .routes_updates import router as updates_router
+from .routes_voice import router as voice_router
 
-ALL_ROUTERS = (system_router, agents_router, providers_router, patches_router, project_router, updates_router)
+ALL_ROUTERS = (system_router, agents_router, providers_router, patches_router, project_router, updates_router, voice_router)
