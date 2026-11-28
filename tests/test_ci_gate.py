@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""CI-03 (R-029) + CI-02 (R-028) + OPS-01 (R-030), lane2 CI/OPS, issue #94: guard-тесты политики CI в .github/workflows/ci.yml.
+
+Проверяем текстом (без yaml-зависимости, stdlib-only):
+- job `Integration (pytest)` (CI-02) на ubuntu-latest + windows-latest, e2e-тесты, slim-deps без nicegui;
+- адаптивный gate (CI-03): job `change-scope` с path-filter (docs/md-only PR -> docs-gate),
+  полный suite — в nightly (schedule cron) и по label `full-ci`; engine job с двумя условными шагами;
+- job `ops-smoke-parse` (OPS-01): скрипт `scripts/smoke_windows.ps1` только парсится (Parser::ParseFile + ASCII/no-BOM), без запуска.
+"""
+import io
+import os
+import re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CI_YML = os.path.join(ROOT, '.github', 'workflows', 'ci.yml')
+
+
+def _ci_text():
+    # CRLF checkout на Windows не должен ломать regex (нормализуем в LF)
+    return io.open(CI_YML, encoding='utf-8', newline='').read().replace('\r\n', '\n')
+
+
+def _job_block(text, name):
+    m = re.search(r'(?m)^  %s:\n(.*?)(?=^  [a-zA-Z0-9_-]+:|\Z)' % re.escape(name), text, re.S)
+    assert m, 'job %r not found in ci.yml' % name
+    return m.group(1)
+
+
+def test_integration_job_runs_e2e_on_ubuntu_and_windows_with_slim_deps():
+    text = _ci_text()
+    assert 'Integration (pytest)' in text
+    block = _job_block(text, 'integration')
+    assert 'ubuntu-latest' in block and 'windows-latest' in block
+    assert 'tests/test_e2e_api.py' in block
+    assert 'pip install fastapi httpx pytest' in block
+    assert 'requirements.txt' not in block, 'integration job должен ставить минимум без nicegui, не requirements.txt'
+
+
+def test_engine_job_has_adaptive_docs_only_gate_and_full_suite():
+    text = _ci_text()
+    engine = _job_block(text, 'engine')
+    assert 'needs: change-scope' in engine
+    assert "needs.change-scope.outputs.docs_only == 'true'" in engine, 'docs-only step (path-filter) missing'
+    assert 'tests/test_docs_hygiene.py' in engine
+    assert "needs.change-scope.outputs.docs_only != 'true'" in engine, 'full-suite step missing'
+    assert 'python -m pytest tests -v' in engine
+
+
+def test_change_scope_path_filter_docs_md_only_plus_full_ci_label():
+    text = _ci_text()
+    scope = _job_block(text, 'change-scope')
+    assert 'docs_only' in scope
+    assert r'^docs/.*\.md$' in scope, 'path-filter должен матчить только docs/**/*.md'
+    assert 'full-ci' in scope, 'label full-ci должен форсировать полный suite'
+
+
+def test_nightly_schedule_triggers_full_gate():
+    text = _ci_text()
+    assert 'workflow_dispatch' in text
+    assert re.search(r'(?m)^\s*-\s*cron:\s*.\S+', text), 'nightly cron (full suite) missing'
+
+
+def test_ops_smoke_job_parses_script_without_running_it():
+    text = _ci_text()
+    block = _job_block(text, 'ops-smoke-parse')
+    assert 'windows-latest' in block
+    assert 'smoke_windows.ps1' in block
+    assert 'Parser::ParseFile' in block, 'CI должен только парсить скрипт (dry parse)'
+    assert not re.search(r'-File\s+[^\n]*smoke_windows\.ps1', block), 'CI не должен запускать smoke_windows.ps1'

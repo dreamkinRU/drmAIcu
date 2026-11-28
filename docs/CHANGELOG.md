@@ -675,3 +675,10 @@
 - Улучшенные провайдеры с мониторингом RAM/VRAM.
 - Анализ кода с предложениями по исправлению.
 
+
+## Lane2 CI/OPS (R-028/R-029/R-030) — draft PR, ветка vibe/lane2-ci-ops-df2011 — 28.11.2026
+
+- CI-02 (R-028): e2e/integration REST-тесты в CI — `tests/test_e2e_api.py` (FastAPI-app в fixtures без nicegui-импортов, TestClient/httpx; сценарии: `GET /api/updates/overview` read-only, mutating без Origin → 403 `origin_required`, `GET /api/agents/capabilities`, `GET /api/security/audit`) + новый job `Integration (pytest)` в `.github/workflows/ci.yml` на ubuntu-latest + windows-latest со slim-deps (fastapi/httpx/pytest/ollama).
+- CI-03 (R-029): адаптивный test-gate — job `change-scope` (path-filter: PR только с `docs/**/*.md` → docs-gate `tests/test_docs_hygiene.py` + `tests/test_docs_api.py`, иначе полный `python -m pytest tests -v`); полный suite также в nightly (schedule cron) и по label `full-ci` на PR; guard-тесты политики — `tests/test_ci_gate.py`; политика gate описана в PR body; required status checks для merge = зелёный CI.
+- OPS-01 (R-030): smoke реальной Windows/MEGA-машины — `scripts/smoke_windows.ps1` (ASCII-only, без BOM, пути с `$` в одинарных кавычках, git только через `& git $args`, dry-режим по умолчанию, `-Apply` для обновления в IDLE) + чек-лист `docs/OPERATIONS.md` (установка в `G:\Mega\git\drmAIcu`, launcher, апдейт в IDLE, обновление, restart); CI job `ops-smoke-parse` только парсит скрипт (`Parser::ParseFile` + ASCII/no-BOM check), без запуска.
+- ROADMAP_CONSOLIDATED §3.6: R-028/R-029/R-030 → DONE; §13: append-строка LANE2-CI-OPS.
