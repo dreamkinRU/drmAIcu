@@ -29,6 +29,8 @@ _ALLOWED_REMOTE_PATH = "/dreamkinRU/drmAIcu"
 _JOURNAL_DIR = os.path.join(BASE, "data", "updater")
 _JOURNAL_PATH = os.path.join(_JOURNAL_DIR, "journal.json")
 _TIMEOUT = 180
+_BACKUP_TIMEOUT = 600
+_PARK_THRESHOLD = 32 * 1024 * 1024
 
 
 class UpdateError(RuntimeError):
@@ -326,9 +328,9 @@ def _create_backup_bundle(operation_id, backup_ref, backup_oid):
     backup_dir = os.path.join(_JOURNAL_DIR, "backups")
     os.makedirs(backup_dir, exist_ok=True)
     bundle_path = os.path.join(backup_dir, operation_id + ".bundle")
-    _git_ok(["bundle", "create", bundle_path, backup_ref], _TIMEOUT)
-    _git_ok(["bundle", "verify", bundle_path], _TIMEOUT)
-    heads = _git_ok(["bundle", "list-heads", bundle_path], _TIMEOUT)
+    _git_ok(["bundle", "create", bundle_path, backup_ref], _BACKUP_TIMEOUT)
+    _git_ok(["bundle", "verify", bundle_path], _BACKUP_TIMEOUT)
+    heads = _git_ok(["bundle", "list-heads", bundle_path], _BACKUP_TIMEOUT)
     if not any(line.split() == [backup_oid, backup_ref] for line in heads.splitlines()):
         raise UpdateError("Backup bundle не содержит ожидаемую Git-ссылку", "bundle_ref_missing")
     digest = hashlib.sha256()
@@ -487,6 +489,64 @@ def _stash_file_lists(backup_ref):
     if _run_git(["rev-parse", "--verify", "--quiet", backup_ref + "^3"]).get("ok"):
         untracked = [p for p in _git_ok(["ls-tree", "-r", "--name-only", "-z", backup_ref + "^3"]).split("\0") if p]
     return changed, deleted, staged, untracked
+
+
+def _park_large_untracked(journal):
+    """Move large untracked files out of the worktree before stash/bundle so backup stays fast."""
+    parked = []
+    listing = _run_git(["ls-files", "--others", "--exclude-standard", "-z"], _TIMEOUT)
+    if not listing.get("ok"):
+        return parked
+    root = os.path.realpath(BASE)
+    park_dir = os.path.join(_JOURNAL_DIR, "parked", journal["id"])
+    for rel in listing["stdout"].split("\0"):
+        if not rel:
+            continue
+        try:
+            full = os.path.realpath(os.path.join(BASE, _validate_repo_path(rel)))
+        except UpdateError:
+            continue
+        if os.path.commonpath([root, full]) != root:
+            continue
+        try:
+            if os.path.getsize(full) <= _PARK_THRESHOLD:
+                continue
+        except OSError:
+            continue
+        dest = os.path.join(park_dir, *rel.split("/"))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        os.replace(full, dest)
+        parked.append({"path": rel, "parked_path": os.path.relpath(dest, BASE).replace(os.sep, "/")})
+    if parked:
+        journal["parked_files"] = parked
+    return parked
+
+
+def _unpark_files(journal):
+    """Return parked untracked files to the worktree after the operation finishes."""
+    parked = journal.get("parked_files") or []
+    conflicts = []
+    for item in parked:
+        src = os.path.join(BASE, item["parked_path"])
+        if not os.path.exists(src):
+            continue
+        try:
+            dst = os.path.join(BASE, _validate_repo_path(item["path"]))
+        except UpdateError:
+            conflicts.append(item["path"])
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.lexists(dst):
+            os.replace(dst, dst + ".update-conflict")
+            conflicts.append(item["path"])
+        os.replace(src, dst)
+    if parked:
+        journal.pop("parked_files", None)
+    for path in conflicts:
+        journal.setdefault("restore_conflicts", [])
+        if path not in journal["restore_conflicts"]:
+            journal["restore_conflicts"].append(path)
+    return conflicts
 
 
 def _restore_local_changes(backup_ref, old_head, new_head):
@@ -980,6 +1040,10 @@ class UpdateManager:
             _save_journal(journal)
             try:
                 if journal.get("local_changes"):
+                    journal["active_step"] = "backup:park"
+                    _save_journal(journal)
+                    _park_large_untracked(journal)
+                    _save_journal(journal)
                     backup_id = journal["id"]
                     message = "drmAIcu-update-backup:" + backup_id
                     previous_stash = _run_git(["rev-parse", "--verify", "refs/stash"])
@@ -988,7 +1052,9 @@ class UpdateManager:
                     journal["backup_message"] = message
                     journal["previous_stash_oid"] = previous_stash["stdout"].strip() if previous_stash.get("ok") else None
                     _save_journal(journal)
-                    _git_ok(["stash", "push", "--include-untracked", "--message", message], _TIMEOUT)
+                    journal["active_step"] = "backup:stash"
+                    _save_journal(journal)
+                    _git_ok(["stash", "push", "--include-untracked", "--message", message], _BACKUP_TIMEOUT)
                     stash_oid = _git_ok(["rev-parse", "--verify", "refs/stash"])
                     if journal.get("previous_stash_oid") == stash_oid:
                         raise UpdateError("Git не создал новую резервную копию локальных изменений", "backup_missing")
@@ -996,6 +1062,8 @@ class UpdateManager:
                     _save_journal(journal)
                     _git_ok(["update-ref", backup_ref, stash_oid])
                     _git_ok(["cat-file", "-e", backup_ref + "^{commit}"])
+                    journal["active_step"] = "backup:bundle"
+                    _save_journal(journal)
                     journal["backup_bundle"] = _create_backup_bundle(backup_id, backup_ref, stash_oid)
                     _save_journal(journal)
                     if _worktree_status():
@@ -1063,6 +1131,7 @@ class UpdateManager:
                     journal["local_changes_restored"] = True
                     _save_journal(journal)
 
+                _unpark_files(journal)
                 journal["state"] = "PREPARING"
                 journal["active_step"] = "environment"
                 _save_journal(journal)
@@ -1176,6 +1245,7 @@ class UpdateManager:
                         journal.pop("backup_ref", None)
                         journal.pop("backup_message", None)
                         journal["error"] = "Резервный stash не был создан; исходные локальные файлы остались в рабочем дереве."
+                        _unpark_files(journal)
                         _save_journal(journal)
                         return {"success": True, "journal": journal}
                     journal["state"] = "RECOVERY_REQUIRED"
@@ -1220,6 +1290,7 @@ class UpdateManager:
                 journal["state"] = "FAILED"
             else:
                 raise UpdateError("HEAD изменился при восстановлении.", "head_unknown", 423)
+            _unpark_files(journal)
             journal.pop("error", None)
             _save_journal(journal)
             return {"success": True, "journal": journal}

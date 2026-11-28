@@ -1,6 +1,12 @@
 # drmAIcu — История изменений
 
-## v3.19.14 Model (Текущая) — 28.11.2026 — Phase A хвост (lane2), PR #97–#99
+## v3.19.15 Model (Текущая) — 28.11.2026 — hotfix(updater): шаг 2 «Резервирование и обновление» больше не зависает на больших untracked-файлах
+
+- Большие untracked-файлы (>32 МБ, напр. «рассужденияAI.txt») до stash выносятся в `data/updater/parked/<id>/` (`_park_large_untracked`), stash/bundle идут быстро; после завершения операции файлы возвращаются на место (`_unpark_files`, конфликт → `<path>.update-conflict` в `restore_conflicts`).
+- Таймауты backup-операций (stash/bundle) подняты до 600 с (`_BACKUP_TIMEOUT`); подшаги записываются в journal: `backup:park` / `backup:stash` / `backup:bundle`.
+- Возврат parked-файлов добавлен в `prepare()` и во все финальные ветки `recover()`.
+
+## v.3.19.14 Model — 28.11.2026 — Phase A хвост (lane2), PR #97–#99
 
 **Lane2 CI/OPS (PR #97, issue #94): R-028/R-029/R-030 → DONE**
 - CI-02 (R-028): e2e/integration REST-тесты в CI — `tests/test_e2e_api.py` (FastAPI-app в fixtures без nicegui-импортов, TestClient/httpx; сценарии: `GET /api/updates/overview` read-only, mutating без Origin → 403 `origin_required`, `GET /api/agents/capabilities`, `GET /api/security/audit`) + новый job `Integration (pytest)` в `.github/workflows/ci.yml` на ubuntu-latest + windows-latest со slim-deps (fastapi/httpx/pytest/ollama).
