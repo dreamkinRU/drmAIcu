@@ -1,0 +1,158 @@
+# -*- coding: utf-8 -*-
+"""api.routes_mcp — REST MCP-интеграции (§4.3: R-042..R-045 / MCP-01..04).
+
+Read-only: GET /api/mcp/{overview,servers,servers/{sid}/health,tools,permissions,export,metrics}, GET /api/mcp/sse.
+Mutating (глобальный origin-guard SEC-01 в main.py, require_origin=True): POST /api/mcp/servers/{sid}/{start,stop},
+POST /api/mcp/tools/call (WRITE/CRITICAL MCP-операции — через confirmation Gateway), PUT /api/mcp/permissions,
+POST /api/mcp/rpc (streamable HTTP JSON-RPC, read-only tools). Все ответы {'success': ...}; секреты маскируются (SEC-02).
+"""
+import json
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from core.mcp import auth
+from core.mcp.client import McpClientManager, McpTransportError, servers_file
+from core.mcp.server import McpServerCore
+from .shared import BASE, log
+
+router = APIRouter()
+
+_manager = None
+
+
+def get_mcp_manager():
+    global _manager
+    if _manager is None:
+        _manager = McpClientManager()
+    return _manager
+
+
+def set_mcp_manager(m):
+    global _manager
+    _manager = m
+
+
+def _err(e, status=400):
+    if isinstance(e, McpTransportError):
+        return JSONResponse({'success': False, 'code': e.code, 'error': e.message}, status_code=status)
+    return JSONResponse({'success': False, 'code': 'error', 'error': str(e)[:300]}, status_code=status)
+
+
+@router.get('/api/mcp/overview')
+def s_mcp_overview():
+    m = get_mcp_manager()
+    m.start_enabled()
+    return JSONResponse({'success': True,
+                         'servers': m.list_servers(),
+                         'tools': m.list_tools(),
+                         'metrics': m.metrics(),
+                         'identity': auth.identity()})
+
+
+@router.get('/api/mcp/servers')
+def s_mcp_servers():
+    return JSONResponse({'success': True, 'servers': get_mcp_manager().list_servers()})
+
+
+@router.post('/api/mcp/servers/{sid}/start')
+def s_mcp_server_start(sid: str):
+    try:
+        r = get_mcp_manager().start_server(sid)
+    except McpTransportError as e:
+        return _err(e)
+    log('MCP start %s → %s' % (sid, r.get('state')), 'AUDIT')
+    return JSONResponse(r)
+
+
+@router.post('/api/mcp/servers/{sid}/stop')
+def s_mcp_server_stop(sid: str):
+    r = get_mcp_manager().stop_server(sid)
+    log('MCP stop %s' % sid, 'AUDIT')
+    return JSONResponse(r)
+
+
+@router.get('/api/mcp/servers/{sid}/health')
+def s_mcp_server_health(sid: str):
+    try:
+        r = get_mcp_manager().health_server(sid)
+    except McpTransportError as e:
+        return _err(e)
+    return JSONResponse({'success': True, **r})
+
+
+@router.get('/api/mcp/tools')
+def s_mcp_tools():
+    return JSONResponse({'success': True, 'tools': get_mcp_manager().list_tools()})
+
+
+@router.post('/api/mcp/tools/call')
+def s_mcp_tool_call(payload: dict):
+    """MCP tool call строго через Capability Gateway: READ auto, WRITE/CRITICAL → confirmation_required + token."""
+    server = str(payload.get('server') or '')
+    tool = str(payload.get('tool') or '')
+    if not server or not tool:
+        return JSONResponse({'success': False, 'code': 'invalid_params', 'error': 'server и tool обязательны'}, status_code=422)
+    r = get_mcp_manager().call(server, tool,
+                               params=payload.get('params') or {},
+                               confirmation_token=payload.get('confirmation_token') or None)
+    if r.get('status') == 'confirmation_required':
+        log('MCP tool call %s.%s → confirmation_required' % (server, tool), 'AUDIT')
+    return JSONResponse(r)
+
+
+@router.get('/api/mcp/permissions')
+def s_mcp_permissions():
+    m = get_mcp_manager()
+    return JSONResponse({'success': True, 'identity': auth.identity(), 'rows': m.permissions(),
+                         'threat_model': auth.THREAT_MODEL})
+
+
+@router.put('/api/mcp/permissions')
+def s_mcp_permissions_put(payload: dict):
+    sid = str(payload.get('server') or '')
+    r = get_mcp_manager().update_permissions(sid, payload.get('tool_permissions'))
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
+
+@router.get('/api/mcp/export')
+def s_mcp_export():
+    """MCP-02 (R-043): конфиг drmAIcu как MCP-server для IDE (Cursor / Claude Desktop / Cline), stdio, READ-only."""
+    return JSONResponse({'success': True, **get_mcp_manager().export_config()})
+
+
+@router.get('/api/mcp/metrics')
+def s_mcp_metrics():
+    return JSONResponse({'success': True, **get_mcp_manager().metrics()})
+
+
+@router.post('/api/mcp/rpc')
+async def s_mcp_rpc(request: Request):
+    """MCP-02/03: streamable HTTP JSON-RPC endpoint (loopback-guard на mutating; read-only tools)."""
+    raw = await request.body()
+    core = McpServerCore()
+    resp = core.handle_payload(raw)
+    accept = (request.headers.get('accept') or '').lower()
+    wants_sse = 'text/event-stream' in accept and 'application/json' not in accept
+    if wants_sse and resp is not None:
+        body = ''.join('event: message\ndata: %s\n\n' % json.dumps(r, ensure_ascii=False)
+                       for r in (resp if isinstance(resp, list) else [resp]))
+        return StreamingResponse(iter([body]), media_type='text/event-stream')
+    if resp is None:
+        return JSONResponse({'jsonrpc': '2.0', 'result': None}, status_code=202)
+    return JSONResponse(resp)
+
+
+@router.get('/api/mcp/sse')
+async def s_mcp_sse():
+    """MCP-03: SSE transport endpoint (legacy SSE): отдаёт endpoint для POST JSON-RPC, затем keepalive."""
+    async def gen():
+        yield 'event: endpoint\ndata: /api/mcp/rpc\n\n'
+        while True:
+            yield ': keepalive\n\n'
+    return StreamingResponse(gen(), media_type='text/event-stream')
+
+
+@router.get('/api/mcp/config-path')
+def s_mcp_config_path():
+    return JSONResponse({'success': True, 'servers_file': servers_file(), 'base': BASE})

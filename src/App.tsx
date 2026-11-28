@@ -26,6 +26,7 @@ import TasksTab from './components/tabs/TasksTab';
 import PatchesTab from './components/tabs/PatchesTab';
 import PluginsTab from './components/tabs/PluginsTab';
 import RepositoriesTab from './components/tabs/RepositoriesTab';
+import McpTab from './components/tabs/McpTab';
 import UpdateWizardTab from './components/tabs/UpdateWizardTab';
 import VoiceTab from './components/tabs/VoiceTab';
 import { usePlugins } from './hooks/usePlugins';
@@ -415,6 +416,7 @@ export default function App() {
         )}
 
         {activeTab === 'voice' && <VoiceTab />}
+        {activeTab === 'mcp' && <McpTab />}
 
         <div hidden={activeTab !== 'updates'}>
           <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} />

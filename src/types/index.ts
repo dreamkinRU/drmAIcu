@@ -158,7 +158,8 @@ export type TabId =
   | 'plugins'
   | 'repositories'
   | 'updates'
-  | 'voice';
+  | 'voice'
+  | 'mcp';
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
 
@@ -208,6 +209,67 @@ export interface PluginConfirmation {
   policy: 'confirm' | 'critical';
   created: number;
   expires_in: number;
+}
+
+export type McpTransportKind = 'stdio' | 'sse' | 'streamable';
+
+export type McpPermissionClass = 'read' | 'write' | 'critical';
+
+export interface McpServerInfo {
+  id: string;
+  name: string;
+  transport: McpTransportKind;
+  enabled: boolean;
+  state: 'stopped' | 'connecting' | 'running' | 'error';
+  last_error: string | null;
+  tools_count: number;
+  config: Record<string, unknown>;
+}
+
+export interface McpToolInfo {
+  server: string;
+  tool: string;
+  capability: string;
+  permission: string;
+  cls: McpPermissionClass;
+  level: string;
+  policy: 'auto' | 'confirm' | 'critical';
+  server_state: string;
+  input_schema?: unknown;
+  description?: string;
+}
+
+export interface McpPermissionRow {
+  server: string;
+  tool: string;
+  capability: string;
+  cls: McpPermissionClass;
+  permission: string;
+  level: string;
+  policy: string;
+  synced: boolean;
+}
+
+export interface McpMetrics {
+  mcp_tool_call_latency_p50: number | null;
+  mcp_tool_call_latency_p95: number | null;
+  mcp_tool_call_count: number;
+  target_p50_ms: number;
+}
+
+export interface McpExportInfo {
+  server_name: string;
+  transport: string;
+  entry: { command: string; args: string[]; cwd: string };
+  ide_config: { mcpServers: Record<string, { command: string; args: string[]; cwd: string }> };
+  notes: string;
+}
+
+export interface McpIdentity {
+  principal: string;
+  transport_binding: string;
+  scopes: string[];
+  confirmation: string;
 }
 
 export interface PluginActivityEntry {
