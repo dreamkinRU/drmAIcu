@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText } from '../src/components/tabs/updatePresentation.ts';
+import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel } from '../src/components/tabs/updatePresentation.ts';
 
 assert.equal(cleanCommandOutput('\x1b[32mPASS\x1b[0m\r\nnext'), 'PASS\nnext');
 assert.equal(cleanCommandOutput('\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\'), 'link');
@@ -27,4 +27,52 @@ assert.equal(patchesSummaryText(null), 'PATCHMASTER недоступен');
 assert.equal(patchesSummaryText({available: false}), 'PATCHMASTER недоступен');
 assert.equal(patchesSummaryText({available: true, total: 5, applied: 2, pending: 3, locked: false, journal_pending: false}), 'всего 5 · применено 2 · ожидают 3 · блокировка: нет');
 assert.equal(patchesSummaryText({available: true, total: 1, applied: 1, pending: 0, journal_pending: true}), 'всего 1 · применено 1 · ожидают 0 · блокировка: да');
-console.log('25 presentation assertions passed');
+
+// R-004/UPD-04: видимые шаги прогресса (done/active/pending)
+assert.deepEqual(updateSteps('IDLE').map(s => s.state), ['active', 'pending', 'pending']);
+assert.deepEqual(updateSteps('CHECKED').map(s => s.state), ['done', 'active', 'pending']);
+assert.deepEqual(updateSteps('APPLYING').map(s => s.state), ['done', 'active', 'pending']);
+assert.deepEqual(updateSteps('CODE_UPDATED').map(s => s.state), ['done', 'done', 'active']);
+assert.deepEqual(updateSteps('COMPLETED').map(s => s.state), ['done', 'done', 'done']);
+assert.deepEqual(updateSteps('RESTART_REQUIRED').map(s => s.state), ['done', 'done', 'done']);
+assert.deepEqual(updateSteps('FAILED').map(s => s.state), ['active', 'pending', 'pending']);
+assert.deepEqual(updateSteps(undefined).map(s => s.number), [1, 2, 3]);
+assert.equal(updateSteps('CHECKED')[0].title, 'Проверка и план');
+
+assert.equal(activeStepLabel('npm', 'fallback'), 'npm ci');
+assert.equal(activeStepLabel('backup', 'fallback'), 'Резервирование');
+assert.equal(activeStepLabel('unknown_step', 'fallback'), 'fallback');
+assert.equal(activeStepLabel(undefined, 'fallback'), 'fallback');
+
+assert.equal(operationActivityLabel('/api/updates/incoming'), 'Получение актуального плана GitHub (fetch)');
+assert.equal(operationActivityLabel('/api/updates/check'), 'Проверка Git');
+assert.equal(operationActivityLabel('/api/updates/apply'), 'Резервирование и обновление');
+assert.equal(operationActivityLabel('/api/updates/prepare'), 'Подготовка окружения');
+assert.equal(operationActivityLabel('/api/updates/recover'), 'Восстановление Git');
+assert.equal(operationActivityLabel('/api/updates/whatever'), 'Выполнение операции');
+
+// block-инструкции (UPD-04)
+assert.match(blockerHint('Автообновление поддерживается только для main, отслеживающий origin/main.'), /git checkout main/);
+assert.match(blockerHint('Локальная ветка содержит собственные коммиты (ahead=2).'), /Sync/);
+assert.match(blockerHint('Есть незавершённые Git-конфликты; сначала завершите merge/rebase вручную.'), /merge\/rebase/);
+assert.match(blockerHint('package.json изменен без package-lock.json — зависимости нельзя воспроизводимо.'), /package-lock\.json/);
+assert.match(blockerHint('Обнаружены файлы миграций БД; требуется отдельная проверка миграций до обновления.'), /миграц/);
+assert.equal(blockerHint('какая-то неизвестная блокировка'), 'какая-то неизвестная блокировка');
+assert.equal(blockerHint(42), '');
+
+assert.equal(formatBytes(undefined), '—');
+assert.equal(formatBytes(-5), '—');
+assert.equal(formatBytes(512), '512 Б');
+assert.equal(formatBytes(2048), '2.0 КБ');
+assert.equal(formatBytes(5 * 1024 * 1024), '5.0 МБ');
+
+assert.equal(formatDate(undefined), '—');
+assert.equal(formatDate('not-a-date'), '—');
+assert.notEqual(formatDate('2026-11-28T10:00:00+03:00'), '—');
+
+assert.equal(updateAvailableLabel(null), '—');
+assert.equal(updateAvailableLabel({installed: null, cached_remote: '3.19.14'}), '—');
+assert.equal(updateAvailableLabel({installed: '3.19.13', cached_remote: '3.19.13'}), 'нет');
+assert.equal(updateAvailableLabel({installed: '3.19.13', cached_remote: '3.19.14'}), 'да');
+
+console.log('25 presentation assertions passed + UPD-04 helpers (steps/labels/blockers/format) passed');

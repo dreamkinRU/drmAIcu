@@ -833,11 +833,18 @@ class UpdateManager:
     def overview(self):
         """Единый read-model обновлений и патчей (UPD-03): версии + прогресс + диагностика + PATCHMASTER.
         Read-only: не берёт process lock и не перечитывает journal через lock."""
+        versions = self.versions()["versions"]
+        # Read-only (UPD-04): признак наличия обновления по локальным Git ref, без сети и lock.
+        update_available = bool(
+            versions.get("installed") and versions.get("cached_remote")
+            and versions.get("installed") != versions.get("cached_remote")
+        )
         return {"success": True, "overview": {
-            "versions": self.versions()["versions"],
+            "versions": versions,
             "progress": self.progress()["progress"],
             "diagnostics": self.diagnostics()["diagnostics"],
             "patches": _patch_overview(),
+            "update_available": update_available,
         }}
 
     def request_restart(self, operation_id):

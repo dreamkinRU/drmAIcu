@@ -92,11 +92,11 @@
 | R-001 | UPD-01 | Текущая версия GitHub отделить от истории: read-model (running/installed/target), journal, верифицированный remote | P1 | DONE | PR #74, v3.19.8, в main |
 | R-002 | UPD-02 | Завершение и восстановление: journal, lock, restart identity, фактическая версия frontend, диагностика | P1 | DONE | draft PR #87 (vibe/lane-b-updater-df2011): фактический frontend (dist fingerprint) в versions/state, GET /api/updates/diagnostics, проверка dist при restart (restart_frontend_mismatch); journal/lock/restart identity покрыты тестами |
 | R-003 | UPD-03 | Единая история обновлений и патчей | P1 | DONE | draft PR #87: единый read-model GET /api/updates/overview = versions + progress + diagnostics + PATCHMASTER stats (read-only, без process lock); UI мастера обновлений |
-| R-004 | UPD-04 | Доп. улучшение Update Manager (по mistral) | P2 | OPEN | |
+| R-004 | UPD-04 | Доп. улучшения Update Manager (по mistral) | P2 | DONE | Lane2 UX (ветка `vibe/lane2-ux-phase-a-df2011`): видимые шаги прогресса (done/active/pending) + прогресс-бар, RU-подписи active_step/операций, block-инструкции «Что делать» для blockers, чип «Доступно обновление» из read-only `overview.update_available` (`core/updater/manager.py`), ConfirmDialog вместо window.confirm; декомпозиция UpdateWizardTab.tsx (35.6→4.7 КБ) в `src/components/updates/`, helpers в `updatePresentation.ts` + тесты |
 | R-005 | UPD-05 | Постоянные отчёты Update Manager | P1 | DONE | v3.19.6, в main через PR #75 (из #71) |
 | R-006 | UPD-06 | Намеренные локальные удаления vs сохраняемые изменения | P2 | REVERTED | PR #76/#77/#78 смержены, полный откат в PR #79 (v3.19.12, draft); git/Sync пушит удаления как раньше |
 | R-007 | GIT-01 | Достоверность Sync и планов (race preview/staging, advisory locks, rebase recovery) | P1 | DONE | Lane C: identity (detached HEAD / no upstream — fail closed), push_verified (upstream==HEAD), race preview/staging + advisory locks подтверждены тестами; ветка vibe/lane-c-git-sync-df2011 |
-| R-008 | GIT-UX-01 | UX improvement Sync (по mistral) | P2 | AUDIT | |
+| R-008 | GIT-UX-01 | UX improvement Sync (по mistral) | P2 | DONE | Lane2 UX: identity-предупреждения (detached HEAD / нет upstream — fail closed из R-007) в Обзоре и RepoInfoCard, preview-кнопка блокируется при warning; read-only `detached` в `repo_status`/`sync_preview` (`plugins/repos/repos_service.py`); RU-подписи шагов Sync, чип «push подтверждён (upstream = HEAD)», aria-live; helpers `src/components/repos/syncPresentation.ts` + `tests/test_ui_presentation.test.mjs` |
 
 ### 3.2 PATCHMASTER и хранилища
 
@@ -130,8 +130,8 @@
 
 | R-ID | Orig | Задача | P | Статус | Примечание |
 |---|---|---|---|---|---|
-| R-022 | UI-01 | Типизация и декомпозиция: большие Tab-файлы (~59/35/30/28 KB), typed API contracts, хуки | P2 | AUDIT | |
-| R-023 | UI-02 | Единый язык доступности: статусы, русские подписи, keyboard/focus, responsive, confirmation dialogs | P2 | AUDIT | |
+| R-022 | UI-01 | Типизация и декомпозиция: большие Tab-файлы (~59/35/30/28 KB), typed API contracts, хуки | P2 | DONE | Lane2 UX: typed контракты Update Manager в `src/types/index.ts` (`UpdateOverview`/`UpdateJournal`/`UpdateProgress`/…, `RepoStatus.detached`); декомпозиция UpdateWizardTab.tsx 35.6→4.7 КБ → `src/components/updates/` (хук `useUpdateWizard` + Header/JournalPanel/ActionSections/Report/HistorySection); RepositoriesTab.tsx — source-контракт тестов (`tests/test_repos_ui*.py`), вынесены только pure-хелперы (`src/components/repos/notice.ts`, `syncPresentation.ts`) |
+| R-023 | UI-02 | Единый язык доступности: статусы, русские подписи, keyboard/focus, responsive, confirmation dialogs | P2 | DONE | Lane2 UX: новые общие компоненты `src/components/ui/` — `ConfirmDialog` (role=alertdialog, Escape, возврат фокуса), `NoticeBanner` (role=status/alert + кнопка закрытия), `ProgressBar` (role=progressbar), `StatusChip` (статус-тон); точечные правки в своих табах: aria-pressed у tablist, focus-visible ring, aria-live/role=alert |
 | R-024 | OBS-01 | Структурированные события и метрики: correlation IDs, retention, redaction, RAM/VRAM, unsupported ≠ 0 | P2 | AUDIT | |
 | R-025 | OBS-02 | Постоянные отчёты/история операций (по mistral) | P2 | DONE | PR #72, v3.19.7, в main |
 
@@ -629,6 +629,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE-A-PLUG-01 | 28.11.2026 | R-016 (PLUG-01) AUDIT→DONE: Plugin System v1.0 принята — `core/plugins/` (registry, loader, permissions, confirmations single-use token TTL 15 мин + params-hash, Resource Governor), `docs/PLUGIN_SYSTEM.md` + `docs/PLUGIN_API_CONTRACT.md`, `PluginsTab.tsx`, `tests/test_plugins*`; аудит-тест `tests/test_plugins_v1_audit.py` |
 | LANE-A-AI-01 | 28.11.2026 | R-018 (AI-01) DONE: Capability Gateway агента — `agent_engine.py` (`CapabilityGateway`: capability ID, schema-validated params, READ auto / WRITE-CRITICAL confirm, single-use token TTL 15 мин + params-hash; délégation `<plugin>.<cap>` в gateway плагинов), REST `api/routes_agents.py` (`/api/agents/capabilities`, `/exec`, `/confirmations`), `api/routes_providers.py` (`/api/providers/capabilities`), UI AgentsTab/ProvidersTab/ModelsTab; тесты `tests/test_plugins_ai_gateway.py` (11) |
 | LANE-A-AI-04 | 28.11.2026 | R-021 (AI-04) DONE: bootstrap-контекст агента ROADMAP+HANDOFF — allowlist `BOOTSTRAP_DOCS` в `agent_engine.py` (`read_bootstrap_doc`/`bootstrap_context`, read-only через safe_path, лениво — не в дефолтный system prompt), REST `GET /api/agents/bootstrap-context` в `api/routes_agents.py`, UI-кнопка в AgentsTab; тесты `tests/test_plugins_ai04_bootstrap.py` (4) |
+| LANE2-UX | 28.11.2026 | R-004/R-008/R-022/R-023 → DONE: UPD-04 (шаги прогресса, RU-подписи, block-инструкции, read-only `update_available` в overview), GIT-UX-01 (identity-warnings fail closed, `detached` в status/preview, RU-шаги Sync, push_verified-чип), UI-01 (typed контракты `src/types/index.ts` + декомпозиция UpdateWizardTab → `src/components/updates/`), UI-02 (новые `src/components/ui/`: ConfirmDialog/NoticeBanner/ProgressBar/StatusChip); тесты `tests/update_presentation.test.mjs` + `tests/test_ui_presentation.test.mjs`; ветка `vibe/lane2-ux-phase-a-df2011` |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
