@@ -69,3 +69,9 @@ data/voice/consent.json
 data/skills/index.json
 data/skills/.staging/
 data/skills/.backups/
+
+# === Screen runtime (lane4 SCREEN-CAP, R-046/R-047): кэш скриншотов, модели, journal (каталог models.json + README — в git) ===
+data/screen/shots/
+data/screen/models/
+data/screen/journal.jsonl
+data/screen/config.json

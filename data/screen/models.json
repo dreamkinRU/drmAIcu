@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "note": "Каталог screen-моделей (lane4 SCREEN-CAP, R-046/R-047, issue #106). Бинарники/веса НЕ коммитятся (data/screen/models/, data/screen/shots/ — в .gitignore). Загрузка — вручную, см. data/screen/README.md и docs/SCREEN.md. В тестах модели не скачиваются — моки/fixtures.",
+  "vision": {
+    "backend": "ollama (локальный, local-first; облако — нет)",
+    "dir": "data/screen/models/vision",
+    "tiers": {
+      "small": {
+        "model": "qwen2-vl-2b-instruct",
+        "vram_gb": 4.0,
+        "repo": "https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct",
+        "file": "qwen2-vl-2b-instruct"
+      },
+      "large": {
+        "model": "qwen2-vl-7b-instruct",
+        "vram_gb": 9.0,
+        "repo": "https://huggingface.co/Qwen/Qwen2-VL-7B-Instruct",
+        "file": "qwen2-vl-7b-instruct"
+      }
+    },
+    "alternatives": [
+      {
+        "id": "llava-next-vicuna-7b",
+        "model": "llava-next-vicuna-7b-hf",
+        "vram_gb": 9.0,
+        "repo": "https://huggingface.co/llava-hf/llava-next-vicuna-7b-hf",
+        "file": "llava-next-vicuna-7b-hf"
+      }
+    ]
+  },
+  "ocr": {
+    "engines": {
+      "tesseract": {
+        "kind": "cli",
+        "langs": "rus+eng",
+        "file": "tesseract binary в PATH (+ tessdata rus/eng)"
+      },
+      "paddleocr": {
+        "kind": "python",
+        "langs": "ru/en",
+        "file": "paddleocr wheel (lazy import), веса кэшируются в ~/.paddleocr"
+      }
+    }
+  }
+}

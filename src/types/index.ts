@@ -160,6 +160,7 @@ export type TabId =
   | 'updates'
   | 'voice'
   | 'mcp'
+  | 'screen'
   | 'skills';
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
@@ -853,4 +854,173 @@ export interface SkillImportResult {
   entry?: SkillIndexEntry;
   errors?: string[];
   skill?: SkillInfo;
+}
+
+// === Screen (lane4 SCREEN-CAP, Phase C, R-046/R-047, issue #106) — /api/screen/* (api/routes_screen.py) ===
+
+export interface ScreenBackendInfo {
+  [backend: string]: boolean | string[];
+}
+
+export interface ScreenResources {
+  ram: { supported: boolean; used_gb: number | null; total_gb: number | null };
+  vram: { supported: boolean; used_gb: number | null; total_gb: number | null; gpus?: number };
+  platform: string;
+  sampled_at?: string;
+}
+
+export interface ScreenVisionTier {
+  model: string;
+  vram_gb: number;
+  repo?: string;
+}
+
+export interface ScreenStatusResponse {
+  success: boolean;
+  correlation_id?: string;
+  backends: Record<string, unknown>;
+  config: Record<string, unknown>;
+  resources: ScreenResources;
+  vision_tiers: Record<string, ScreenVisionTier>;
+  ocr_engines: string[];
+  error?: string;
+}
+
+export interface ScreenModelEntry {
+  id: string;
+  kind: string;
+  tier?: string;
+  model?: string;
+  engine?: string;
+  vram_gb?: number;
+  repo?: string;
+  langs?: string;
+  file?: string;
+  installed: boolean;
+  bytes: number;
+}
+
+export interface ScreenModelsResponse {
+  success: boolean;
+  correlation_id?: string;
+  catalog: Record<string, unknown>;
+  models: ScreenModelEntry[];
+  error?: string;
+}
+
+export interface ScreenMetricsResponse {
+  success: boolean;
+  correlation_id?: string;
+  counters: Record<string, number>;
+  gauges: Record<string, number>;
+  events: Array<Record<string, unknown>>;
+  resources: ScreenResources;
+  targets: { vram_budget_utilization_max: number; ocr_cer_max_ru_en: number };
+  error?: string;
+}
+
+export interface ScreenJournalEntry {
+  ts: string;
+  kind: string;
+  monitor?: number;
+  backend?: string;
+  engine?: string;
+  model?: string;
+  tier?: string;
+  width?: number;
+  height?: number;
+  bytes?: number;
+  chars?: number;
+  boxes?: number;
+  elements?: number;
+  elapsed_ms?: number;
+  vram_mb?: number;
+  cached?: boolean;
+  langs?: string;
+}
+
+export interface ScreenJournalResponse {
+  success: boolean;
+  correlation_id?: string;
+  journal: ScreenJournalEntry[];
+  error?: string;
+}
+
+export interface ScreenShotMeta {
+  file: string;
+  bytes: number;
+  at: string;
+}
+
+export interface ScreenShotsResponse {
+  success: boolean;
+  correlation_id?: string;
+  shots: ScreenShotMeta[];
+  error?: string;
+}
+
+export interface ScreenCaptureResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  png_b64?: string;
+  width?: number;
+  height?: number;
+  at?: string;
+  monitor?: number;
+  backend?: string;
+  bytes?: number;
+  cache_path?: string | null;
+}
+
+export interface ScreenVisionElement {
+  label: string;
+  role: string;
+  bbox: [number, number, number, number] | null;
+}
+
+export interface ScreenShotInfo {
+  width: number;
+  height: number;
+  at: string;
+  cache_path: string | null;
+}
+
+export interface ScreenDescribeResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  text?: string;
+  elements?: ScreenVisionElement[];
+  model?: string;
+  vram_mb?: number;
+  tier?: string;
+  elapsed_ms?: number;
+  shot?: ScreenShotInfo | null;
+}
+
+export interface ScreenOcrBox {
+  text: string;
+  conf: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  line: number;
+}
+
+export interface ScreenOcrResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  text?: string;
+  engine?: string;
+  boxes?: ScreenOcrBox[];
+  langs?: string;
+  words?: number;
+  elapsed_ms?: number;
+  shot?: ScreenShotInfo | null;
 }
