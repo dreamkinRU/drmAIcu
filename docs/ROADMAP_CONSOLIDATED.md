@@ -114,9 +114,6 @@
 |---|---|---|---|---|---|
 | R-014 | SEC-01 | Карта доверия: аудит всех mutating API, origin/host guard, SSRF, redaction секретов, защита MD-endpoints | P1 | DONE | Lane C: guard централизован в api/shared.py + middleware в main.py (require_origin=True для mutating /api/*), /api/security/audit карта доверия, SSRF validate_url, защита MD-endpoints; ветка vibe/lane-c-sec-df2011 |
 | R-015 | SEC-02 | Продолжение линии SEC-01 (по kimi): redaction секретов, журнал, аудит | P1 | DONE | Lane C: redact_text в log() и audit-журнале, секреты только в OS credential store, SSRF-gate покрыт тестами; ветка vibe/lane-c-sec-df2011 |
-| R-016 | PLUG-01 | Приёмка Plugin System v1.0: registry, loader, permissions, confirmations, Resource Governor | P1 | AUDIT | worker не OS-sandbox |
-| R-014 | SEC-01 | Карта доверия: аудит всех mutating API, origin/host guard, SSRF, redaction секретов, защита MD-endpoints | P1 | AUDIT | hardening-commits в main |
-| R-015 | SEC-02 | Продолжение линии SEC-01 (по kimi): redaction секретов, журнал, аудит | P1 | OPEN | |
 | R-016 | PLUG-01 | Приёмка Plugin System v1.0: registry, loader, permissions, confirmations, Resource Governor | P1 | DONE | Lane A PLUG-01 (ветка `vibe/lane-a-plug01-df2011`): аудит-покрытие `tests/test_plugins_v1_audit.py`; worker не OS-sandbox (R-060/R-061 — отдельно) |
 | R-017 | PLUG-02 | Диагностика и расширяемость плагинов: self-check, health, версионирование манифестов | P2 | AUDIT | |
 
