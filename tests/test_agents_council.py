@@ -159,3 +159,14 @@ def test_disabled_agents_are_skipped(tmp_path):
     res = _run(AC.run_council('t', agents, rounds=1, query_fn=_fake_query_factory(), bus=bus,
                               router_lookup=FAKE_ROUTER))
     assert [a['name'] for a in res['provenance']['agents']] == ['A1', 'A2']
+
+
+def test_zero_elapsed_no_division_error(tmp_path, monkeypatch):
+    """Регрессия CI ubuntu: быстрый прогон (моки) давал total_elapsed -> 0.0 после round(...,2) и ZeroDivisionError в tps."""
+    bus = EventBus(path=str(tmp_path / 'events.jsonl'))
+    monkeypatch.setattr(AC.time, 'perf_counter', lambda: 1000.0)  # elapsed == 0
+    res = _run(AC.run_council('t', AGENTS, judge_model='ollama/big', rounds=1,
+                              query_fn=_fake_query_factory(), bus=bus, router_lookup=FAKE_ROUTER))
+    assert res['winner_index'] == 1 and res['verdict']
+    evs = [e for e in bus.query(limit=100)]
+    assert evs[-1]['event'] == 'done'

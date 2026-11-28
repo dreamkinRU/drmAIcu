@@ -251,7 +251,7 @@ async def run_council(task, agents, judge_model=None, *, rounds=DEFAULT_ROUNDS, 
     _sse({'type': 'judge_verdict', 'judge': judge_used, 'winner_index': winner_idx, 'winner_name': winner_name,
           'judge_text': verdict_text if len(valid) > 1 else None, 'criteria': list(COUNCIL_CRITERIA)})
 
-    total_elapsed = round(max(time.perf_counter() - start, 0.001), 2)
+    total_elapsed = max(time.perf_counter() - start, 0.001)
     est_tokens = max(1, len(str(verdict_text or '')) // 4)
     tps = round(est_tokens / total_elapsed, 1)
     prov = build_provenance(
@@ -261,7 +261,7 @@ async def run_council(task, agents, judge_model=None, *, rounds=DEFAULT_ROUNDS, 
         router_decisions=[{'role': 'rounds', **round_model}, {'role': 'judge', 'provider': judge_used['provider'] if judge_used else judge_ref['provider'], 'model': judge_used['model'] if judge_used else judge_ref['model']}],
     )
     bus.emit('done', {'prompt_sha256': psha, 'winner_index': winner_idx, 'verdict_sha256': prov['verdict_sha256']})
-    _sse({'type': 'meta', 'provenance': prov, 'elapsed_sec': total_elapsed,
+    _sse({'type': 'meta', 'provenance': prov, 'elapsed_sec': round(total_elapsed, 2),
           'ttft_sec': judge_ttft, 'tokens': est_tokens, 'tps': tps})
     _sse({'type': 'done'})
     return {'verdict': verdict, 'winner_index': winner_idx, 'winner_name': winner_name,
