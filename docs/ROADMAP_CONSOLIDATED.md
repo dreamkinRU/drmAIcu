@@ -139,7 +139,7 @@
 
 | R-ID | Orig | Задача | P | Статус | Примечание |
 |---|---|---|---|---|---|
-| R-026 | CI-00 | Восстановить зелёный baseline: .gitattributes `docs/CHANGELOG.md text eol=crlf` (LF в объекте, CRLF в checkout) | P1 | OPEN | baseline подтверждён: run 46043319757 (358 passed Windows / 357+1 failed Ubuntu) |
+| R-026 | CI-00 | Восстановить зелёный baseline: .gitattributes `docs/CHANGELOG.md text eol=crlf` (LF в объекте, CRLF в checkout) | P1 | DONE | Lane A CI-00 (ветка `vibe/lane-a-ci00-df2011`): fix d3b51df + guard-тесты baseline в `tests/test_docs_hygiene.py`; run 46043319757 (358 passed Windows / 357+1 failed Ubuntu, test_changelog_is_crlf) → green на main |
 | R-027 | CI-01 | Реальные frontend-тесты в CI (typecheck/build) | P1 | DONE | v3.19.6, в main через PR #75 |
 | R-028 | CI-02 | Интеграционные и e2e-сценарии | P1 | AUDIT | |
 | R-029 | CI-03 | Адаптивный выбор тестов/полный gate | P1 | OPEN | оставшаяся часть после CI-01 |
@@ -618,6 +618,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | UPD-06 saga | 28.11.2026 | PR #76 (реестр намеренных удалений + skip-worktree) → #77 (staged-deletions `D ` + restore-fallback) → #78 (убран постоянный skip-worktree, stash с `:(exclude)`) → **PR #79: полный откат UPD-06** (v3.19.12, draft) + сохранены restore-fallback и manual-запись в истории обновлений (фикс «Последнее успешное обновление»). Решение владельца: git/Sync пушит удаления как раньше, никакого журнала намеренных удалений |
 | VISION-3.0-INIT | 28.11.2026 | Принят umbrella Vision 4.x (ROADMAP_z.md ред. 3.0): фазы B–E, ADR-09..16, 10 KPI |
 | CONSOLIDATION-001 | 28.11.2026 | Этот документ: консолидация 6 источников roadmap + backlog Phase A в единый план R-001..R-161; ADR-01..16 сохранены; `docs/ROADMAP.md` не изменён; `docs/roadmap/` удаляется отдельным шагом после merge этого PR |
+| LANE-A-CI-00 | 28.11.2026 | R-026 (CI-00) DONE: зелёный baseline CI — `.gitattributes` `docs/CHANGELOG.md text eol=crlf` + `ci.yml` (pytest ubuntu+windows, typecheck/build); guard-тесты в `tests/test_docs_hygiene.py`; падение run 46043319757 на Ubuntu (`test_changelog_is_crlf`) закрыто commit d3b51df |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
