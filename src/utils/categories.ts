@@ -30,6 +30,7 @@ export function getCategoryLabel(cat: string): string {
     web: '🌐 Web',
     other: '📄 Другое',
     error: '❌ Ошибка',
+    link: '🔗 Ссылка',
   };
   return labels[cat] || cat;
 }

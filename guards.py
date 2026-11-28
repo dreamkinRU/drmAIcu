@@ -3,8 +3,10 @@
 Модуль не тянет nicegui/fastapi — импортируется и панелью (main.py), и тестами.
 """
 import ipaddress
+import json
 import os
 import socket
+import stat
 from urllib.parse import urlparse
 
 CRIT_FILES = {'main.py', 'patch_engine.py', 'agent_engine.py', 'guards.py', 'settings.json', 'config.json', 'agents.json', 'pipelines.json', 'launcher.bat', 'sync.bat', 'package.json', 'package-lock.json', 'vite.config.js', 'tsconfig.json', 'index.html', 'README.md', '.project-important.json', '.project-history.json', 'patch_manifest.json'}
@@ -14,6 +16,105 @@ CRIT_FILES_LOWER = {f.lower() for f in CRIT_FILES}
 CRIT_DIRS_LOWER = tuple(d.lower() for d in CRIT_DIRS)
 
 MD_EXT = '.md'
+
+STORAGE_SCHEMA_VERSION = 1
+
+
+def is_link_or_reparse(path):
+    """True — сам path является symlink/reparse point (lstat, без следования ссылке)."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    return bool(getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400))
+
+
+def storage_envelope(owner, data, schema_version=STORAGE_SCHEMA_VERSION):
+    """STORAGE_CONTRACT-обёртка: owner + schema_version + data."""
+    return {'owner': str(owner), 'schema_version': int(schema_version), 'data': data}
+
+
+def atomic_write_json(path, payload):
+    """Атомарная запись JSON по STORAGE_CONTRACT §2/§3: tmp (O_EXCL|O_NOFOLLOW) -> flush -> fsync -> os.replace -> fsync dir.
+
+    Fail closed: target или tmp, являющиеся symlink/reparse point, отклоняются — перезапись чужого файла исключена.
+    """
+    path = str(path)
+    if is_link_or_reparse(path):
+        raise ValueError('target is symlink/reparse point: %s' % path)
+    directory = os.path.dirname(os.path.abspath(path)) or '.'
+    os.makedirs(directory, exist_ok=True)
+    tmp = path + '.tmp'
+    attempt = 0
+    fd = None
+    candidate = None
+    while True:
+        candidate = tmp if attempt == 0 else '%s.%02d' % (tmp, attempt)
+        if is_link_or_reparse(candidate):
+            raise ValueError('temp file is symlink/reparse point: %s' % candidate)
+        try:
+            fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+            break
+        except FileExistsError:
+            attempt += 1
+            if attempt > 100:
+                raise
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(candidate, path)
+    except BaseException:
+        try:
+            os.unlink(candidate)
+        except OSError:
+            pass
+        raise
+    try:
+        dfd = os.open(directory, os.O_RDONLY | getattr(os, 'O_BINARY', 0))
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
+
+
+def load_json_storage(path, expected_schema=STORAGE_SCHEMA_VERSION):
+    """Fail-closed чтение JSON-storage по STORAGE_CONTRACT §2/§5.
+
+    -> {'state': OK|MISSING|CORRUPT|UNKNOWN_SCHEMA, 'data': ..., 'error': ...}.
+    Legacy-файл без schema_version читается как OK (миграция при записи); неизвестная schema_version — fail closed, данные не возвращаются и файл не перезаписывается.
+    """
+    if not os.path.exists(path):
+        return {'state': 'MISSING', 'data': None, 'error': ''}
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            raw = json.load(f)
+    except Exception as e:
+        return {'state': 'CORRUPT', 'data': None, 'error': str(e)}
+    if not isinstance(raw, dict):
+        return {'state': 'CORRUPT', 'data': None, 'error': 'not a JSON object'}
+    version = raw.get('schema_version')
+    if version is None:
+        return {'state': 'OK', 'data': raw, 'error': '', 'legacy': True}
+    if version != expected_schema:
+        return {'state': 'UNKNOWN_SCHEMA', 'data': None,
+                'error': 'unknown schema_version %r (expected %r) — fail closed, no downgrade' % (version, expected_schema)}
+    return {'state': 'OK', 'data': raw.get('data'), 'error': ''}
+
+
+def storage_write_guard(path, expected_schema=STORAGE_SCHEMA_VERSION):
+    """Fail-closed guard перед записью: существующий файл с unknown schema_version запрещает перезапись (no downgrade). -> error str или None."""
+    if not os.path.exists(path) or is_link_or_reparse(path):
+        return None
+    res = load_json_storage(path, expected_schema)
+    if res['state'] == 'UNKNOWN_SCHEMA':
+        return res['error']
+    return None
 
 
 def is_critical_rel(rel):

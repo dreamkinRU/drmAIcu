@@ -105,8 +105,8 @@
 | R-009 | PATCH-01 | Проверка итогового состояния: multi-file snapshot вместо check_ts_full по отдельным файлам | P1 | DONE | draft PR #91 (vibe/lane-b-patchmaster-df2011): overlay-snapshot + tsc в preview/test-apply/apply до записи исходников |
 | R-010 | PATCH-02 | Stale preview, транзакции, UX: expected_sha из UI, TX_LOCK, восстановление journal/backup | P1 | DONE | draft PR #91: snapshot_id/expected_sha + stale_preview, cross-process file TX_LOCK, journal schema=1, POST /api/patches/recover, ротация с pending recovery |
 | R-011 | PATCH-03 | JSON-патчи (patch 173 и др.): diff rev/validate, подпись/хеш в манифесте | P2 | DONE | PR #68 (docs/patches/173.json) |
-| R-012 | STORE-01 | Долговечность данных: инвентаризация всех хранилищ, STORAGE_CONTRACT, fsync, retention, backup | P1 | AUDIT | |
-| R-013 | FILE-01 | Безопасность управления файлами: классификация мусора, symlink/reparse, restore при конфликте | P1 | AUDIT | |
+| R-012 | STORE-01 | Долговечность данных: инвентаризация всех хранилищ, STORAGE_CONTRACT, fsync, retention, backup | P1 | DONE | Lane C: STORAGE_CONTRACT §8.1 инвентаризация (owner+schema, atomic replace, fail closed на unknown schema), ветка vibe/lane-c-store-file-df2011 |
+| R-013 | FILE-01 | Безопасность управления файлами: классификация мусора, symlink/reparse, restore при конфликте | P1 | DONE | Lane C: категория link (keep), symlink/reparse отклоняются в delete/archive/restore, restore_conflict с backup, ветка vibe/lane-c-store-file-df2011 |
 
 ### 3.3 Безопасность и плагины
 
@@ -623,6 +623,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE-B-UPD-02/03 | 28.11.2026 | R-002/R-003 AUDIT→DONE: draft PR #87 (vibe/lane-b-updater-df2011) — фактическая версия статического frontend (dist fingerprint/assets) в read-model, структурированная диагностика /api/updates/diagnostics, единый источник обновлений и патчей /api/updates/overview, frontend_fingerprint в journal/history и проверка при restart |
 
 | LANE-B-PATCH-01/02 | 28.11.2026 | R-009/R-010 AUDIT→DONE: draft PR #91 (vibe/lane-b-patchmaster-df2011) — multi-file snapshot (tsc на overlay всех изменяемых файлов) отклоняет до записи; stale preview (snapshot_id/expected_sha из UI), cross-process TX_LOCK, journal schema, ротация бэкапов с учётом pending recovery, /api/patches/recover |
+| LANE-C-STORE-FILE | 28.11.2026 | R-012/R-013 AUDIT→DONE: STORAGE_CONTRACT §8.1 (полная инвентаризация хранилищ, envelope owner+schema_version, atomic replace, fail closed на unknown schema), FILE-01 symlink/reparse (категория link, отказ в delete/archive/restore) + restore_conflict с backup; guards.py (atomic_write_json/load_json_storage/storage_write_guard/is_link_or_reparse), api/routes_project.py, ProjectTab.tsx, tests/test_persist_degrade.py + tests/test_architecture_hardening.py; ветка vibe/lane-c-store-file-df2011 |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 

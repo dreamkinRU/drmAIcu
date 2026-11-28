@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v3.19.13 Model (Текущая) — 28.11.2026 — Lane C: STORE-01/FILE-01 (R-012/R-013), ветка vibe/lane-c-store-file-df2011; version.py не тронут (запретная зона issue #83)
+
+- STORE-01 (R-012): инвентаризация всех хранилищ в docs/STORAGE_CONTRACT.md §8.1 (владелец/формат/статус); project-файлы .project-important.json и .project-history.json переведены на envelope {owner, schema_version=1, data} с atomic replace (tmp O_EXCL|O_NOFOLLOW → fsync → os.replace → fsync dir) через guards.atomic_write_json; чтение fail-closed через guards.load_json_storage (unknown schema_version → UNKNOWN_SCHEMA, no downgrade), запись блокируется guards.storage_write_guard.
+- FILE-01 (R-013): symlink/reparse point классифицируется как категория link (action keep, никогда не auto-delete), отклоняется в delete/archive/bulk/restore и как target atomic-записи (guards.is_link_or_reparse); restore при конфликте создаёт backup существующего файла (restore_conflict в истории) вместо отказа/перезаписи; UI ProjectTab показывает badge «ССЫЛКА».
+- Тесты: tests/test_persist_degrade.py (atomic_write_json/load_json_storage/storage_write_guard, symlink-отказ), tests/test_architecture_hardening.py (envelope important/history, fail-closed unknown schema, scan link, delete/archive symlink, restore conflict backup).
+
 ## v.3.19.12 Model (Текущая) — 28.11.2026
 
 - Откат UPD-06 («намеренные локальные удаления», PR #76–#78): удалены реестр, API `/api/updates/intentional-deletions` и UI-кнопки — skip-worktree ломал стандартный git/Sync (удаления не попадали в `git add -A` и оставались в репо на GitHub).

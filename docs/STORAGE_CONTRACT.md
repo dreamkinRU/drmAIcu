@@ -65,6 +65,29 @@ Persistence API различает как минимум состояния OK, 
 | data/plugins/activity/*.jsonl | core/plugins/events.py | Append-only журнал; ротация/повреждённая последняя запись требуют отдельной политики |
 | settings.json, provider config, project history | main.py и сервисы | Legacy persistence; постепенно перевести на общий контракт без массового переписывания |
 
+### 8.1 Инвентаризация всех хранилищ проекта (Lane C, R-012/R-013 — DONE)
+
+Полный реестр persistence-целей drmAIcu: владелец, формат, защита записи. Новые/проектные файлы — envelope `{owner, schema_version, data}` (см. `guards.storage_envelope`), запись только через `guards.atomic_write_json` (tmp O_EXCL|O_NOFOLLOW → fsync → os.replace → fsync dir), чтение fail-closed через `guards.load_json_storage` (unknown schema_version → UNKNOWN_SCHEMA, файл не тронут, no downgrade; `guards.storage_write_guard` блокирует перезапись такого файла).
+
+| Хранилище | Владелец (owner) | Формат / защита | Статус |
+|---|---|---|---|
+| .project-important.json | api/routes_project.py (`owner: "project"`) | envelope schema_version=1, atomic replace, fail closed on unknown schema | DONE (Lane C) |
+| .project-history.json | api/routes_project.py (`owner: "project"`) | envelope schema_version=1, atomic replace, MAX_HISTORY=50, fail closed | DONE (Lane C) |
+| project_archive/ | api/routes_project.py | каталог архивов; restore при конфликте — backup существующего target (`restore_conflict` в history), symlink/reparse отклоняются | DONE (Lane C) |
+| backups/ | patch_engine.py (`backup()`) | O_EXCL backup .bak, sha в journal | DONE (hardening PR) |
+| patch/ + patch_manifest.json | patch_engine.py | multi-file snapshot, durable journal, fail closed | DONE (hardening PR) |
+| patch_journal.json | patch_engine.py | recovery barrier, RECOVERY_REQUIRED | DONE (hardening PR) |
+| settings.json | api/shared.py (`load_cfg`) | legacy JSON, без schema_version — принимается legacy-reader, запись при миграции добавляет версию | legacy, миграция при записи |
+| agents.json | agent_engine.py | legacy JSON | legacy |
+| restart.flag | main.py / api/routes_system.py | флаг-файл перезапуска | legacy |
+| data/plugins/registry.json | core/plugins/registry.py | atomic + persist_error в health/data_warnings | DONE (v3.17.0) |
+| data/plugins/permissions.json, confirmations.json | core/plugins/ | legacy + TTL/single-use | в работе по PLUG-01 |
+| data/plugins/state/ (incl. repos last_sync) | core/plugins/ | per-plugin state, atomic | DONE (v3.17.0) |
+| data/plugins/secrets/ | core/plugins/secrets.py | только OS credential store (Windows Credential Manager / keyring); значения не попадают в логи/ответы (redaction) | DONE (v3.17.0) |
+| data/plugins/activity/*.jsonl | core/plugins/events.py | append-only journal, ротация | DONE (v3.17.0) |
+
+FILE-01 (безопасность файлов): symlink/reparse point никогда не auto-delete (категория `link`, action `keep`), не архивируются/не удаляются через API, не используются как target atomic-записи; restore при конфликте создаёт backup вместо перезаписи «в лоб».
+
 ## 9. Тестовые требования
 
 Каждый изменяемый storage-компонент получает fault-injection tests для: обрыва до temp write, обрыва после fsync, ошибки replace, повреждённого JSON, неизвестной версии, недоступного файла, параллельной записи и восстановления после незавершённой транзакции.
