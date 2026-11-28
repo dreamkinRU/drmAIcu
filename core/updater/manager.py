@@ -402,8 +402,10 @@ def _validate_official_remote(remote):
         )
 
 
-def _changed_files(status_text):
+def _split_local_changes(status_text):
+    """v2 porcelain -> (все изменённые пути, пути, удалённые в worktree)."""
     files = []
+    deleted = []
     for line in status_text.splitlines():
         if not line or line.startswith("#"):
             continue
@@ -411,6 +413,8 @@ def _changed_files(status_text):
             parts = line.split(" ", 8)
             if len(parts) == 9:
                 files.append(parts[8])
+                if len(parts[1]) == 2 and parts[1][1] == "D":
+                    deleted.append(parts[8])
         elif line.startswith("2 "):
             parts = line.split(" ", 9)
             if len(parts) == 10:
@@ -421,7 +425,71 @@ def _changed_files(status_text):
             parts = line.split(" ", 10)
             if len(parts) == 11:
                 files.append(parts[10])
-    return sorted(set(files))
+    return sorted(set(files)), sorted(set(deleted))
+
+
+def _intentional_path():
+    return os.path.join(_JOURNAL_DIR, "intentional_deletions.json")
+
+
+def _validate_repo_path(rel):
+    if not isinstance(rel, str) or not rel.strip():
+        raise UpdateError("Некорректный путь файла.", "invalid_path", 422)
+    norm = rel.strip().replace("\\", "/")
+    if os.path.isabs(rel) or norm.startswith("/") or any(part in ("", ".", "..") for part in norm.split("/")):
+        raise UpdateError("Небезопасный путь: только относительный путь внутри репозитория.", "unsafe_path", 422)
+    root = os.path.realpath(BASE)
+    full = os.path.join(root, *norm.split("/"))
+    try:
+        real_parent = os.path.realpath(os.path.dirname(full))
+        if os.path.commonpath([root, real_parent]) != root:
+            raise UpdateError("Путь выходит за пределы репозитория.", "unsafe_path", 422)
+    except ValueError:
+        raise UpdateError("Путь выходит за пределы репозитория.", "unsafe_path", 422)
+    return norm
+
+
+def _load_intentional_deletions():
+    path = _intentional_path()
+    if os.path.exists(path + ".tmp"):
+        raise UpdateError(
+            "Обнаружен незавершённый реестр намеренных удалений. Файл сохранения данных для диагностики; повторите операцию после завершения автоматической записи.",
+            "intentional_temp_orphan", 423,
+        )
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            data = json.load(stream)
+        if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("paths"), list):
+            raise ValueError("unknown schema")
+        return sorted({item for item in data["paths"] if isinstance(item, str) and item})
+    except FileNotFoundError:
+        return []
+    except Exception as exc:
+        raise UpdateError(
+            "Реестр намеренных удалений повреждён; автоматическое восстановление запрещено: %s" % exc,
+            "intentional_corrupt", 423,
+        )
+
+
+def _save_intentional_deletions(paths):
+    os.makedirs(_JOURNAL_DIR, exist_ok=True)
+    temp = _intentional_path() + ".tmp"
+    with open(temp, "w", encoding="utf-8", newline="\n") as stream:
+        json.dump({"schema": 1, "paths": sorted(paths)}, stream, ensure_ascii=False, indent=2)
+        stream.flush()
+        os.fsync(stream.fileno())
+    _replace_journal(temp, _intentional_path())
+
+
+def _active_intentional_deletions():
+    """Пути из реестра, которых сейчас нет в worktree (фактически удалены)."""
+    root = os.path.realpath(BASE)
+    active = []
+    for rel in _load_intentional_deletions():
+        full = os.path.join(root, *rel.replace("\\", "/").split("/"))
+        if not os.path.lexists(full):
+            active.append(rel)
+    return sorted(active)
 
 
 def _target_version(head):
@@ -525,6 +593,44 @@ class UpdateManager:
             "cached_remote": read_ref("refs/remotes/origin/main"),
         }}
 
+    def intentional_deletions(self):
+        with _LOCK, _process_lock():
+            return {"success": True, "paths": _load_intentional_deletions(), "active": _active_intentional_deletions()}
+
+    def mark_intentional_deletion(self, path):
+        """Регистрирует намеренное локальное удаление: файл исключён из политики
+        сохранения и помечается skip-worktree, чтобы Git не считал его изменением."""
+        with _LOCK, _process_lock(), _repo_lock():
+            rel = _validate_repo_path(path)
+            if not _run_git(["ls-files", "--error-unmatch", "--", rel]).get("ok"):
+                raise UpdateError(
+                    "Файл не отслеживается Git: %s. Намеренное удаление применимо только к отслеживаемым файлам; untracked-файлы закрываются через .gitignore." % rel,
+                    "not_tracked", 422,
+                )
+            full = os.path.join(os.path.realpath(BASE), *rel.split("/"))
+            if os.path.lexists(full):
+                raise UpdateError("Файл существует в рабочей директории: %s. Сначала удалите его локально." % rel, "file_exists", 422)
+            paths = set(_load_intentional_deletions())
+            paths.add(rel)
+            _save_intentional_deletions(paths)
+            _git_ok(["update-index", "--skip-worktree", "--", rel])
+            return {"success": True, "paths": sorted(paths), "active": _active_intentional_deletions()}
+
+    def unmark_intentional_deletion(self, path):
+        """Снимает отметку и восстанавливает файл из индекса, если он там ещё есть."""
+        with _LOCK, _process_lock(), _repo_lock():
+            rel = _validate_repo_path(path)
+            paths = set(_load_intentional_deletions())
+            if rel not in paths:
+                raise UpdateError("Путь не в реестре намеренных удалений: %s" % rel, "not_found", 404)
+            paths.discard(rel)
+            _save_intentional_deletions(paths)
+            _git_ok(["update-index", "--no-skip-worktree", "--", rel])
+            full = os.path.join(os.path.realpath(BASE), *rel.split("/"))
+            if not os.path.lexists(full) and _git_ok(["ls-files", "--", rel]).strip():
+                _run_git(["checkout", "--", rel])
+            return {"success": True, "paths": sorted(paths), "active": _active_intentional_deletions()}
+
     def state(self):
         with _LOCK, _process_lock():
             journal = _load_journal()
@@ -584,6 +690,10 @@ class UpdateManager:
                 for line in raw.splitlines():
                     sha, sep, subject = line.partition("\x1f")
                     incoming.append({"sha": sha, "subject": subject if sep else ""})
+            all_files, deleted_files = _split_local_changes(before_status)
+            active_intentional = _active_intentional_deletions()
+            intentional_set = set(active_intentional)
+            local_files = [name for name in all_files if name not in intentional_set]
             plan = {
                 "schema": 1,
                 "id": uuid.uuid4().hex,
@@ -597,8 +707,10 @@ class UpdateManager:
                 "remote_head": remote_head,
                 "ahead": ahead,
                 "behind": behind,
-                "local_changes": bool(_changed_files(before_status)),
-                "local_files": _changed_files(before_status),
+                "local_changes": bool(local_files),
+                "local_files": local_files,
+                "deleted_files": deleted_files,
+                "intentional_deletions": active_intentional,
                 "status_fingerprint": fingerprint,
                 "incoming_commits": incoming,
                 "blockers": [],
@@ -677,6 +789,13 @@ class UpdateManager:
             journal["backup_ref"] = None
             _save_journal(journal)
             try:
+                intentional = _active_intentional_deletions()
+                for rel in intentional:
+                    if _run_git(["ls-files", "--error-unmatch", "--", rel]).get("ok"):
+                        _git_ok(["update-index", "--skip-worktree", "--", rel])
+                if intentional:
+                    journal["intentional_deletions"] = intentional
+                    _save_journal(journal)
                 if journal.get("local_changes"):
                     backup_id = journal["id"]
                     message = "drmAIcu-update-backup:" + backup_id
@@ -707,6 +826,12 @@ class UpdateManager:
                 if new_head != journal["remote_head"]:
                     raise UpdateError("HEAD после fast-forward не совпал с целевой версией", "head_mismatch")
                 journal["new_head"] = new_head
+                for rel in intentional:
+                    full = os.path.join(os.path.realpath(BASE), *rel.replace("\\", "/").split("/"))
+                    if os.path.lexists(full):
+                        info = os.lstat(full)
+                        if stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                            os.remove(full)
                 journal["change_summary"] = journal.get("change_summary") or _read_update_diff(journal["old_head"], new_head)
                 journal["state"] = "CODE_UPDATED"
                 journal.pop("active_step", None)

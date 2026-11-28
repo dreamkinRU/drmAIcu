@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { cleanCommandOutput, updateStateLabel, hasNpmWarnings } from './updatePresentation';
 
-type ApiResult = { success: boolean; error?: string; code?: string; plan?: any; journal?: any };
+type ApiResult = { success: boolean; error?: string; code?: string; plan?: any; journal?: any; active?: string[]; paths?: string[] };
 
 async function callUpdate(path: string, operationId?: string, manualConfirmation = false): Promise<ApiResult> {
   const response = await fetch(path, {
@@ -40,6 +40,7 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
   }, [visible]);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
+  const [intentional, setIntentional] = useState<string[]>([]);
   const [progress, setProgress] = useState<any>(null);
   const [activity, setActivity] = useState("");
   const [error, setError] = useState('');
@@ -60,6 +61,11 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
     } catch (e: any) {
       setError(e?.message || 'Не удалось получить состояние Update Manager');
     }
+    try {
+      const r = await fetch('/api/updates/intentional-deletions', {cache: 'no-store'});
+      const data = await r.json();
+      if (r.ok && data.success) setIntentional(Array.isArray(data.active) ? data.active : []);
+    } catch { /* старый сервер без endpoint */ }
   }, []);
 
   const refreshHistory = useCallback(async () => {
@@ -123,6 +129,53 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
     consumedRequest.current = incomingRequest;
     if (!running.current && !restarting) void run('/api/updates/incoming');
   }, [incomingRequest]);
+
+  const callIntentional = async (method: 'POST' | 'DELETE', path: string): Promise<ApiResult> => {
+    const response = await fetch('/api/updates/intentional-deletions', {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    });
+    const data = await response.json().catch(() => ({ success: false, error: 'Сервер вернул некорректный ответ' }));
+    if (!response.ok || !data.success) throw new Error(data.error || `HTTP ${response.status}`);
+    return data;
+  };
+  const markIntentional = async (path: string) => {
+    if (running.current || restarting) return;
+    running.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await callIntentional('POST', path);
+      const active = Array.isArray(result.active) ? result.active : [];
+      setIntentional(active);
+      setJournal((current: any) => current ? { ...current, local_files: (current.local_files || []).filter((f: string) => f !== path), intentional_deletions: active } : current);
+    } catch (e: any) {
+      setError(e?.message || 'Не удалось отметить файл как намеренно удалённый');
+    } finally {
+      running.current = false;
+      setBusy(false);
+      void refresh();
+    }
+  };
+  const unmarkIntentional = async (path: string) => {
+    if (running.current || restarting) return;
+    running.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await callIntentional('DELETE', path);
+      const active = Array.isArray(result.active) ? result.active : [];
+      setIntentional(active);
+      setJournal((current: any) => current ? { ...current, intentional_deletions: active } : current);
+    } catch (e: any) {
+      setError(e?.message || 'Не удалось снять отметку намеренного удаления');
+    } finally {
+      running.current = false;
+      setBusy(false);
+      void refresh();
+    }
+  };
 
   const live = busy ? (progress?.id ? progress : null) : restarting ? (progress?.id ? progress : journal) : journal;
   const state = live?.state || 'IDLE';
@@ -267,9 +320,33 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
             <div className="text-sm font-semibold text-amber-200">Локальные изменения будут сохранены до обновления</div>
             <ul className="mt-2 space-y-1 text-xs font-mono text-gray-300 max-h-40 overflow-auto">
-              {journal.local_files.map((file: string) => <li key={file}>{file}</li>)}
+              {journal.local_files.map((file: string) => (
+                <li key={file} className="flex items-center justify-between gap-2">
+                  <span className="break-all">{file}</span>
+                  {Array.isArray(journal.deleted_files) && journal.deleted_files.includes(file) && (
+                    <button disabled={busy || restarting} onClick={() => void markIntentional(file)} title="Это удаление не попадёт в backup и не будет восстановлено после обновления" className="shrink-0 px-2 py-0.5 rounded border border-gray-600 text-gray-300 hover:bg-gray-700/50 disabled:opacity-40">
+                      намеренное удаление
+                    </button>
+                  )}
+                </li>
+              ))}
             </ul>
             <p className="text-xs text-gray-400 mt-2">Будет создан отдельный Git backup ref. Staged-состояние восстанавливается отдельно. Игнорируемые файлы не затрагиваются.</p>
+          </div>
+        )}
+        {intentional.length > 0 && (
+          <div className="rounded-lg border border-gray-700 bg-gray-900/60 p-3">
+            <div className="text-sm font-semibold text-gray-200">Намеренные локальные удаления — не попадают в backup и не восстанавливаются при обновлении</div>
+            <ul className="mt-2 space-y-1 text-xs font-mono text-gray-400 max-h-40 overflow-auto">
+              {intentional.map((file: string) => (
+                <li key={file} className="flex items-center justify-between gap-2">
+                  <span className="break-all">{file}</span>
+                  <button disabled={busy || restarting} onClick={() => void unmarkIntentional(file)} className="shrink-0 px-2 py-0.5 rounded border border-gray-600 text-gray-300 hover:bg-gray-700/50 disabled:opacity-40">
+                    вернуть файл
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
         {journal?.incoming_commits?.length > 0 && (

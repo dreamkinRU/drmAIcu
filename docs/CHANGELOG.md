@@ -1,5 +1,9 @@
 # drmAIcu — История изменений
 
+## v.3.19.9 Model (Текущая) — 28.11.2026
+
+- Update Manager (UPD-06): намеренные локальные удаления отделены от сохраняемых изменений — локальный реестр `data/updater/intentional_deletions.json` + `git update-index --skip-worktree`; `check()` возвращает `deleted_files`/`intentional_deletions` и не включает такие файлы в `local_changes`/`local_files`; `apply()` не кладёт их в backup stash и не восстанавливает после fast-forward; unmark восстанавливает файл из индекса. API: GET/POST/DELETE `/api/updates/intentional-deletions`; UI: кнопки «намеренное удаление»/«вернуть файл» в мастере обновления. Тесты: `tests/test_update_intentional_deletions.py` (7 passed).
+
 ## v.3.19.8 Model (Текущая) — 27.11.2026
 
 - Update Manager: независимый read-only снимок запущенной версии, Git HEAD и локального origin/main, доступный без журнала обновлений; повторное чтение и явная диагностика вместо пустых полей.
