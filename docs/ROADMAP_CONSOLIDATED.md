@@ -250,11 +250,11 @@
 - **Суть:** трекинг дневных/недельных лимитов free-tier провайдеров (Groq 30k tok/h + 14.4k req/day, OpenRouter, Together, HF, Gemini free) с auto-refresh из rate-limit headers (ADR-16); Quota Ledger (SQLite) по claude.
 - **Поля:** зависимости: R-050; метрики: cloud_quota_burn_rate < 30k tok/h (Groq free); приёмка: hard-stop по daily cost cap, никакого silent fallback на paid.
 
-#### R-052 · LLM-ROUTER-03 — Failover chain (local → cloud free → cloud paid) — P1, PROPOSED
+#### R-052 · LLM-ROUTER-03 — Failover chain (local → cloud free → cloud paid) — P1, DONE (lane4 FAILOVER, issue #109)
 - **Суть:** автоматическая цепочка fallback при исчерпании локальных ресурсов; cloud paid — только opt-in.
 - **Поля:** зависимости: R-050, R-051; приёмка: видимый журнал переключений, circuit breaker (cooldown 60 s, max_hops 3 — вариант claude, см. §12).
 
-#### R-053 · LLM-ROUTER-04 — Switching trigger: cloud quota 429 ONLY — P1, PROPOSED
+#### R-053 · LLM-ROUTER-04 — Switching trigger: cloud quota 429 ONLY — P1, DONE (lane4 FAILOVER, issue #109)
 - **Суть:** переключение внутри local НЕ автоматическое; единственный триггер ухода в cloud — quota 429 (решение владельца 28.11.2026, ADR-12). Спорный узел: claude предлагает расширенный список fallback (см. §12).
 - **Поля:** зависимости: R-051; приёмка: router explain показывает, куда пойдёт запрос и почему.
 
@@ -579,6 +579,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 - **Вариант A (z, ADR-12, решение владельца 28.11.2026, R-053):** переключение local→cloud ТОЛЬКО по cloud quota 429. Внутри local — никогда автоматически.
 - **Вариант B (claude, §9.3):** fallback on [rate_limit, quota_exhausted, timeout, 5xx, context_overflow], cooldown 60 s, max_hops 3 + профили private/balanced/vibe_coding (vibe_coding начинает с cloud.strong_primary).
 - **Статус:** спорный узел, оба варианта сохранены дословно. Решение за владельцем при старте Phase C (R-050..R-053). По умолчанию действует вариант A (ADR-12).
+- **Реализация (lane4 FAILOVER, issue #109, R-052/R-053 DONE):** строго вариант A — `core/router/triggers.py` (`classify_error` → `quota_429` только при HTTP 429; timeout/5xx/context_overflow/abort переключения не вызывают), `core/router/failover.py` (цепочка local → cloud free → cloud paid opt-in, circuit breaker cooldown 60 с / max_hops 3, журнал data/router/journal.jsonl + OBS router.* с correlation IDs), REST `api/routes_failover.py` (`router explain` = `GET /api/failover/explain`), UI FailoverTab; YAML-fallback-списка профилей НЕТ.
 
 ### 12.2 Согласованные разногласия (зафиксированы, единого решения нет)
 
@@ -650,6 +651,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE3-SKILL | 28.11.2026 | R-038..R-041 DONE (ветка `vibe/lane3-skill-phase-b-df2011`, draft PR, issue #100): markdown-first skills — `core/skills/**` (формат skill.md + tool.schema.json, loader/cache/hot-reload, exec `<skill>.<cap>` только через Capability Gateway), `api/routes_skills.py` (один роутер в ALL_ROUTERS), SkillsTab + TabId `skills`, seed `data/skills/repo-status/`, локальный индекс `data/skills/index.json` + импорт (diff rev/validate + sha256, injection отключён, ADR-07), `docs/SKILLS.md`; ROADMAP_CONSOLIDATED §4.2 → DONE; тесты `tests/test_skills_*.py` (35) |
 | RELEASE-3.19.16 | 28.11.2026 | Phase B закрыт: R-033..R-045 все DONE; PR #103–#105 (lane3 VOICE/MCP/SKILL) смержены; релиз v3.19.16; далее Phase C (R-046..R-056): SCREEN/LLM-ROUTER/VIBE |
 | HOTFIX-3.19.17 | 28.11.2026 | UI: header nav flex-wrap вместо overflow-x-auto — кнопки табов не уходят за край (после +3 табов Phase B) |
+| LANE4-FAILOVER | 28.11.2026 | Issue #109, ветка `vibe/lane4-failover-phase-c-df2011` (draft PR): R-052/R-053 PROPOSED→DONE — `core/router/{__init__,triggers,failover}.py` (failover-цепочка local → cloud free → cloud paid opt-in, триггер ТОЛЬКО quota 429 per ADR-12 §12.1, circuit breaker cooldown 60 с / max_hops 3, журнал data/router/journal.jsonl + OBS router.* с correlation IDs; matrix/quota от lane4 ROUTER #108 — ленивый опциональный import), `api/routes_failover.py` (+1 строка ALL_ROUTERS; read-only status/explain/metrics/journal + guarded POST simulate/run/paid-consent/reset-breakers), `src/components/tabs/FailoverTab.tsx` + TabId `failover` + кнопка в Header + типы в types/index.ts, seed `data/router/{README.md,providers.json}` (runtime config/consent/journal/keys — в .gitignore), `docs/FAILOVER.md`, `tests/test_failover_{triggers,chain,api,ui}.py` (fake-провайдеры 429/timeout/abort/5xx); SSRF validate_url на все исходящие URL, ключи только env/OS credential store, redaction SEC-02; ROADMAP §5.2 R-052/R-053 → DONE; CHANGELOG append; version bump — владелец релиза (v3.19.18 после 5 lanes Phase C) |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

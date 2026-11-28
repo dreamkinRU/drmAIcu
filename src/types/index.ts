@@ -160,7 +160,8 @@ export type TabId =
   | 'updates'
   | 'voice'
   | 'mcp'
-  | 'skills';
+  | 'skills'
+  | 'failover';
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
 
@@ -853,4 +854,124 @@ export interface SkillImportResult {
   entry?: SkillIndexEntry;
   errors?: string[];
   skill?: SkillInfo;
+}
+
+// === Failover router (lane4 FAILOVER, R-052/R-053, issue #109) — /api/failover/* (api/routes_failover.py) ===
+
+export type FailoverTier = 'local' | 'cloud_free' | 'cloud_paid';
+
+export interface FailoverHop {
+  provider: string;
+  model: string;
+  tier: FailoverTier;
+  reason?: string;
+  breaker?: string;
+}
+
+export interface FailoverConsent {
+  enabled: boolean;
+  note?: string;
+  at?: string;
+}
+
+export interface FailoverStatusResponse {
+  success: boolean;
+  correlation_id?: string;
+  config: Record<string, unknown>;
+  consent: FailoverConsent;
+  chain: FailoverHop[];
+  excluded_paid: Array<{ provider: string; model: string; reason?: string }>;
+  breakers: Record<string, { state: string; trips: number; until: number; last_trigger?: string }>;
+  quota: Record<string, unknown>;
+  policy: { switch_trigger: string; cooldown_sec: number; max_hops: number };
+  resources?: VoiceResources;
+  error?: string;
+}
+
+export interface FailoverExplainHop {
+  order: number;
+  provider: string;
+  model: string;
+  tier: FailoverTier;
+  reason?: string;
+  breaker: { state: string; trips: number; until: number };
+  quota: unknown;
+}
+
+export interface FailoverExplainResponse {
+  success: boolean;
+  correlation_id?: string;
+  task?: Record<string, unknown>;
+  policy: {
+    switch_trigger: string;
+    switch_triggers: string[];
+    adr: string;
+    cooldown_sec: number;
+    max_hops: number;
+    paid_opt_in: boolean;
+    cloud_free_enabled: boolean;
+  };
+  matrix_primary: unknown;
+  first_hop: { provider: string; model: string; tier: FailoverTier } | null;
+  chain: FailoverExplainHop[];
+  excluded: Array<{ provider: string; model: string; tier: FailoverTier; reason: string }>;
+  breakers: Record<string, unknown>;
+  error?: string;
+}
+
+export interface FailoverMetricsResponse {
+  success: boolean;
+  correlation_id?: string;
+  counters: Record<string, number>;
+  gauges: Record<string, number>;
+  events: Array<Record<string, unknown>>;
+  resources?: VoiceResources;
+  targets: { switch_trigger: string; max_hops: number; cooldown_sec: number };
+  error?: string;
+}
+
+export interface FailoverJournalEntry {
+  ts: string;
+  kind: string;
+  correlation_id?: string;
+  hop?: string;
+  from?: string;
+  to?: string | null;
+  trigger?: string | null;
+  tier?: string;
+  status_code?: number | null;
+  error_kind?: string;
+  error?: string;
+  attempt?: number;
+  paid_enabled?: boolean;
+  note?: string;
+  rate_limit?: Record<string, unknown> | null;
+  skipped?: string;
+}
+
+export interface FailoverAttempt {
+  hop: FailoverHop;
+  ok?: boolean;
+  skipped?: string;
+  latency_ms?: number;
+  status_code?: number | null;
+  kind?: string | null;
+  trigger?: string | null;
+  rate_limit?: Record<string, unknown> | null;
+}
+
+export interface FailoverRunResponse {
+  success: boolean;
+  mode?: string;
+  correlation_id?: string;
+  hop?: FailoverHop;
+  result?: string;
+  error?: string;
+  exhausted?: boolean;
+  hops_used?: number;
+  chain_len?: number;
+  attempts?: FailoverAttempt[];
+  status_code?: number | null;
+  kind?: string | null;
+  trigger?: string | null;
 }

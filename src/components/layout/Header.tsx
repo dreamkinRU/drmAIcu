@@ -184,6 +184,13 @@ export default function Header(props: HeaderProps) {
               </button>
             </Tooltip>
 
+            <Tooltip text="Роутер/Failover: цепочка local → cloud free → cloud paid (opt-in), переключение только по quota 429 (ADR-12 §12.1), breaker + журнал" position="bottom">
+              <button onClick={() => setActiveTab('failover')} className={navBtnClass('failover')}>
+                <span>🔀</span>
+                <span>Роутер</span>
+              </button>
+            </Tooltip>
+
             <div className="flex items-center gap-1 shrink-0">
               <Tooltip text="Открыть мастер обновления" position="bottom">
                 <button onClick={() => setActiveTab('updates')} className={navBtnClass('updates')}>
