@@ -4,14 +4,67 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # CI-03 (R-029): nightly полный gate (full pytest suite + integration) на обеих OS
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # CI-03 (R-029): path-filter. PR, меняющий только docs/**/*.md, не гоняет полный pytest-suite;
+  # полный suite — в nightly (schedule выше) или по label `full-ci` на PR.
+  change-scope:
+    name: Change scope (CI-03 path-filter)
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: scope
+        shell: bash
+        run: |
+          set -u
+          LABELS=",${{ join(github.event.pull_request.labels.*.name, ',') }},"
+          case "${{ github.event_name }}" in
+            pull_request)
+              BASE_SHA="${{ github.event.pull_request.base.sha }}"
+              git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
+              FILES="$(git diff --name-only "$BASE_SHA"...HEAD || true)"
+              ;;
+            push)
+              FILES="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)"
+              ;;
+            *)
+              FILES=""
+              ;;
+          esac
+          echo "Changed files:"
+          echo "$FILES"
+          FULL=1
+          if [ -n "$FILES" ]; then
+            if ! echo "$FILES" | grep -vE '^docs/.*\.md$' | grep -q .; then
+              FULL=0
+            fi
+          fi
+          if [[ "$LABELS" == *",full-ci,"* ]]; then FULL=1; fi
+          if [ "$FULL" = "1" ]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=docs-only" >> "$GITHUB_OUTPUT"
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "CI-03 gate mode: $(grep '^mode=' "$GITHUB_OUTPUT" | cut -d= -f2)"
+
   engine:
-    name: Patch engine (pytest) — ${{ matrix.os }}
+    name: Patch engine (pytest) — ${{ matrix.os }} — ${{ needs.change-scope.outputs.mode }}
+    needs: change-scope
     strategy:
       fail-fast: false
       matrix:
@@ -27,8 +80,68 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest
-      - name: Run tests
+      - name: Docs-only gate (docs/md-only PR, CI-03 path-filter)
+        if: needs.change-scope.outputs.docs_only == 'true'
+        run: python -m pytest tests/test_docs_hygiene.py tests/test_docs_api.py -v
+      - name: Run tests (full suite)
+        if: needs.change-scope.outputs.docs_only != 'true'
         run: python -m pytest tests -v
+
+  # CI-02 (R-028): интеграционные/e2e API-тесты. Slim-deps без nicegui: сам тест собирает
+  # FastAPI-приложение в fixtures и не импортирует main.py (см. tests/test_e2e_api.py).
+  integration:
+    name: Integration (pytest) — ${{ matrix.os }}
+    needs: change-scope
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minimal API deps (no nicegui)
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi httpx pytest ollama
+      - name: Run integration/e2e tests
+        run: python -m pytest tests/test_e2e_api.py tests/test_ci_gate.py -v
+
+  # OPS-01 (R-030): smoke-скрипт на реальной Windows-машине. CI только парсит его (dry), без запуска.
+  ops-smoke-parse:
+    name: OPS-01 smoke script parse (no run)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ASCII-only + no BOM check
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:GITHUB_WORKSPACE 'scripts\smoke_windows.ps1'
+          $bytes = [System.IO.File]::ReadAllBytes($path)
+          if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            Write-Error 'smoke_windows.ps1 must not have a BOM'
+            exit 1
+          }
+          $bad = @($bytes | Where-Object { $_ -gt 0x7F })
+          if ($bad.Count -gt 0) {
+            Write-Error ("smoke_windows.ps1 must be ASCII-only, found {0} non-ASCII bytes" -f $bad.Count)
+            exit 1
+          }
+          Write-Host ("ASCII-only, no BOM: OK ({0} bytes)" -f $bytes.Length)
+      - name: Dry parse only (Parser::ParseFile, no execution)
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:GITHUB_WORKSPACE 'scripts\smoke_windows.ps1'
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error ("line {0}: {1}" -f $_.Extent.StartLineNumber, $_.Message) }
+            exit 1
+          }
+          Write-Host ("Parsed OK: {0} top-level statements" -f $ast.EndBlock.Statements.Count)
 
   frontend:
     name: Frontend (typecheck + build)
