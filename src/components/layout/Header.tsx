@@ -99,7 +99,7 @@ export default function Header(props: HeaderProps) {
             </div>
           </Tooltip>
 
-          <nav className="flex items-center gap-2 flex-1 justify-end overflow-x-auto">
+          <nav className="flex items-center gap-1.5 flex-1 justify-end flex-wrap">
             <Tooltip text={`${activeAgents} из ${agents.length} агентов`} position="bottom">
               <button onClick={() => setActiveTab('agents')} className={navBtnClass('agents')}>
                 <span>🤖</span>

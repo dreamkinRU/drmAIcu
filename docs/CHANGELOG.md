@@ -1,6 +1,10 @@
 # drmAIcu — История изменений
 
-## v3.19.16 Model (Текущая) — 28.11.2026 — Phase B (lane3), PR #103–#105: VOICE + SKILL + MCP
+## v3.19.17 Model (Текущая) — 28.11.2026 — hotfix(ui): навигация header больше не уходит за край экрана
+
+- `Header.tsx`: nav вместо `overflow-x-auto` теперь `flex-wrap` — все 15 кнопок табов видны сразу (после Phase B добавились Голос/MCP/Навыки), «Провайдеры» и «Файлы» снова на виду.
+
+## v.3.19.16 Model — 28.11.2026 — Phase B (lane3), PR #103–#105: VOICE + SKILL + MCP
 
 
 **Lane3 VOICE (PR #103, issue #102): R-033..R-037 → DONE**
