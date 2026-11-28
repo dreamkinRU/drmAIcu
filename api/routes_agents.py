@@ -29,6 +29,47 @@ async def s_task(payload: dict):
         return JSONResponse({'success': False, 'result': '', 'error': str(ex), 'providers': []})
 
 
+@router.get('/api/agents/capabilities')
+def s_agents_capabilities_get():
+    """AI-01 (R-018): список capabilities Capability Gateway агента (built-in READ + plugin)."""
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    return JSONResponse({'success': True, 'capabilities': e.list_capabilities()})
+
+
+@router.post('/api/agents/capabilities/exec')
+def s_agents_capabilities_exec(payload: dict):
+    """AI-01 (R-018): структурированное действие (capability ID + schema-validated params).
+
+    READ — auto; WRITE/CRITICAL — confirmation_required (single-use token TTL 15 мин)
+    или выполнение с confirmation_token."""
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    r = e.execute_capability(payload.get('capability', ''),
+                             params=payload.get('params') or {},
+                             confirmation_token=payload.get('confirmation_token') or None)
+    return JSONResponse(r)
+
+
+@router.get('/api/agents/capabilities/confirmations')
+def s_agents_confirmations_get():
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    return JSONResponse({'success': True, 'confirmations': e.gateway.pending_confirmations()})
+
+
+@router.post('/api/agents/capabilities/confirmations/{cid}')
+def s_agents_confirmation_decide(cid: str, payload: dict):
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    r = e.decide_capability_confirmation(cid, bool(payload.get('approve')))
+    return JSONResponse(r)
+
+
 AGENTS_FILE = os.path.join(BASE, 'agents.json')
 
 

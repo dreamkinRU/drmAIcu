@@ -121,7 +121,7 @@
 
 | R-ID | Orig | Задача | P | Статус | Примечание |
 |---|---|---|---|---|---|
-| R-018 | AI-01 | Структурированные действия через Capability Gateway (capability ID, schema-validated params, READ auto / WRITE-CRITICAL confirm) | P1 | OPEN | после PLUG-01 (R-016) |
+| R-018 | AI-01 | Структурированные действия через Capability Gateway (capability ID, schema-validated params, READ auto / WRITE-CRITICAL confirm) | P1 | DONE | Lane A AI-01 (ветка `vibe/lane-a-ai01-df2011`): Capability Gateway в `agent_engine.py` + REST `/api/agents/capabilities*` + `/api/providers/capabilities`, UI Agents/Providers/Models; тесты `tests/test_plugins_ai_gateway.py`; после PLUG-01 (R-016) |
 | R-019 | AI-02 | Провайдеры и потоковый протокол: матрица провайдеров, SSE-пути, лимиты, fallback, TTFT-метрики | P2 | AUDIT | |
 | R-020 | AI-03 | Council, judge и pipeline: критерии судьи, provenance, зависимости шагов | P2 | AUDIT | расширяется в AGENT-01 (R-057) |
 | R-021 | AI-04 | Контекст проекта и память агентов: ROADMAP+HANDOFF как bootstrap-контекст, read-only доступ | P2 | OPEN | после AI-01 |
@@ -618,6 +618,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | UPD-06 saga | 28.11.2026 | PR #76 (реестр намеренных удалений + skip-worktree) → #77 (staged-deletions `D ` + restore-fallback) → #78 (убран постоянный skip-worktree, stash с `:(exclude)`) → **PR #79: полный откат UPD-06** (v3.19.12, draft) + сохранены restore-fallback и manual-запись в истории обновлений (фикс «Последнее успешное обновление»). Решение владельца: git/Sync пушит удаления как раньше, никакого журнала намеренных удалений |
 | VISION-3.0-INIT | 28.11.2026 | Принят umbrella Vision 4.x (ROADMAP_z.md ред. 3.0): фазы B–E, ADR-09..16, 10 KPI |
 | CONSOLIDATION-001 | 28.11.2026 | Этот документ: консолидация 6 источников roadmap + backlog Phase A в единый план R-001..R-161; ADR-01..16 сохранены; `docs/ROADMAP.md` не изменён; `docs/roadmap/` удаляется отдельным шагом после merge этого PR |
+| LANE-A-AI-01 | 28.11.2026 | R-018 (AI-01) DONE: Capability Gateway агента — `agent_engine.py` (`CapabilityGateway`: capability ID, schema-validated params, READ auto / WRITE-CRITICAL confirm, single-use token TTL 15 мин + params-hash; délégation `<plugin>.<cap>` в gateway плагинов), REST `api/routes_agents.py` (`/api/agents/capabilities`, `/exec`, `/confirmations`), `api/routes_providers.py` (`/api/providers/capabilities`), UI AgentsTab/ProvidersTab/ModelsTab; тесты `tests/test_plugins_ai_gateway.py` (11) |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
