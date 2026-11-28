@@ -1,17 +1,6 @@
 {
   "applied": [
     {
-      "patch_id": "020",
-      "target_file": "src/App.tsx",
-      "applied_at": "2026-11-18T18:01:00.093105",
-      "checksum": "f1259f00eff448d796126d6429bbf60adb6460825792c2a304dd5f0d9eb601b1",
-      "backups": [
-        "G:\\Mega\\git\\drmAIcu\\backups\\App.tsx_20261118_180100.bak",
-        "G:\\Mega\\git\\drmAIcu\\backups\\App.tsx_20261118_180100_verified.bak",
-        "G:\\Mega\\git\\drmAIcu\\backups\\App.tsx_LATEST.bak"
-      ]
-    },
-    {
       "patch_id": "022",
       "target_file": "main.py",
       "applied_at": "2026-11-18T19:11:38.031360",
@@ -4400,6 +4389,167 @@
       ],
       "archive_status": "archived",
       "archive_name": "174.txt"
+    },
+    {
+      "patch_id": "176",
+      "target_file": "core/updater/manager.py+api/routes_updates.py+src/components/tabs/UpdateWizardTab.tsx+src/App.tsx+version.py+package.json+package-lock.json+README.md+docs/USER_GUIDE.md+docs/ARCHITECTURE.md+docs/HANDOFF.md+docs/CHANGELOG.md+docs/ROADMAP.md+tests/test_update_versions.py",
+      "operations": [
+        {
+          "target_file": "core/updater/manager.py",
+          "checksum": "8f6d61c9d2150a34b45217c7fb3fa364e9465f5a6024054a41d8e72794b9f210",
+          "backups": [
+            "backups/core__updater__manager.py_20261127_220322_102409.bak",
+            "backups/core__updater__manager.py_LATEST.bak"
+          ],
+          "backup_sha": "4a433c5e0107ca597584f3c98c1756e571675c812cbe97997e4e7c7f1dbd674f"
+        },
+        {
+          "target_file": "api/routes_updates.py",
+          "checksum": "18c6d58c8e4ebe96657b1d9ad60d788fe00a59aabbd6ddf47bf73cecbbcbe0ce",
+          "backups": [
+            "backups/api__routes_updates.py_20261127_220322_105403.bak",
+            "backups/api__routes_updates.py_LATEST.bak"
+          ],
+          "backup_sha": "a0fa6eebd12e6067087b768c310acfdbe2a53eb3dd8d3c189557b1d30164a09f"
+        },
+        {
+          "target_file": "src/components/tabs/UpdateWizardTab.tsx",
+          "checksum": "22b42fae2301f7024360db8dac5e68f5684a228a079a903262394c2a49b81ee0",
+          "backups": [
+            "backups/src__components__tabs__UpdateWizardTab.tsx_20261127_220322_107932.bak",
+            "backups/src__components__tabs__UpdateWizardTab.tsx_LATEST.bak"
+          ],
+          "backup_sha": "57a06b660e0393bbc80c859b4153f3972c291c03f30c41a581967355cdbb521c"
+        },
+        {
+          "target_file": "src/App.tsx",
+          "checksum": "769628be61864742fb22744a3939f12a56b79f3389fb43671117634eabcf2da3",
+          "backups": [
+            "backups/src__App.tsx_20261127_220322_110335.bak",
+            "backups/src__App.tsx_LATEST.bak"
+          ],
+          "backup_sha": "f57ca35f767cc0df2b06ba55481e27c3684e8d0e7329cf25ab6d9fb0dca00c4e"
+        },
+        {
+          "target_file": "version.py",
+          "checksum": "f79d2ad5b29d5dcb9fd2dd7c548633b187aff89b6bdd4be0b8eecd3d0f17fbac",
+          "backups": [
+            "backups/version.py_20261127_220322_252688.bak",
+            "backups/version.py_LATEST.bak"
+          ],
+          "backup_sha": "c53562502d588b52d7ddac189c20cbb1dc2e1b68db566c5ff38e0155f1624808"
+        },
+        {
+          "target_file": "package.json",
+          "checksum": "5a4a3941c8a9c93cae19169108dea03290462ed605b72fbb093cd169db331c97",
+          "backups": [
+            "backups/package.json_20261127_220322_254709.bak",
+            "backups/package.json_LATEST.bak"
+          ],
+          "backup_sha": "fe2feba7efdd05f7db02f2fd5b77e2d84b1a88c0a3a6f9db2e37750d1717274e"
+        },
+        {
+          "target_file": "package-lock.json",
+          "checksum": "3e112cc7bee39665e9da154a317049050c804b81d8c17d06b8682795c4f9f2d2",
+          "backups": [
+            "backups/package-lock.json_20261127_220322_255708.bak",
+            "backups/package-lock.json_LATEST.bak"
+          ],
+          "backup_sha": "4b8ea016112fb3e35201647547c7d236e3ce9bad44666704a54468862d8ab3b1"
+        },
+        {
+          "target_file": "README.md",
+          "checksum": "5149b2c47322f465e53f8d0e04dcb771d3a65b68b44918fae39711dfb81f8aeb",
+          "backups": [
+            "backups/README.md_20261127_220322_260839.bak",
+            "backups/README.md_LATEST.bak"
+          ],
+          "backup_sha": "405ac961524b7f95d481fed86267b48e4d6fec3222b03fc311ddce8aa5f3f77e"
+        },
+        {
+          "target_file": "docs/USER_GUIDE.md",
+          "checksum": "4dede4a241f426230a5aa406384c5811ecbb028abbbc84b0d6ed946f855890cb",
+          "backups": [
+            "backups/docs__USER_GUIDE.md_20261127_220322_262729.bak",
+            "backups/docs__USER_GUIDE.md_LATEST.bak"
+          ],
+          "backup_sha": "5bcc3cdac223b2213f256fc344cc474d4dc103bd2973bd62d279486232b0e47b"
+        },
+        {
+          "target_file": "docs/ARCHITECTURE.md",
+          "checksum": "20bba9ef83ffa3abaad2b140242668945569385bfac8da64f6db4698e4835348",
+          "backups": [
+            "backups/docs__ARCHITECTURE.md_20261127_220322_264748.bak",
+            "backups/docs__ARCHITECTURE.md_LATEST.bak"
+          ],
+          "backup_sha": "d91469825a1b270eca679114ca1cbb3ae56f5cba60d4059fef16ffa09cca6e45"
+        },
+        {
+          "target_file": "docs/HANDOFF.md",
+          "checksum": "b53f8c93c7383d04509ca987a86eefe788fb42f95021c81a15e7f5fbf4cff6a0",
+          "backups": [
+            "backups/docs__HANDOFF.md_20261127_220322_265752.bak",
+            "backups/docs__HANDOFF.md_LATEST.bak"
+          ],
+          "backup_sha": "b1c5d928a32da14ff06c1be851b98964bcb4058aef22ee3c34aaacfa7eadfe89"
+        },
+        {
+          "target_file": "docs/CHANGELOG.md",
+          "checksum": "f9b35c9ee2a383b076597227427bd2c4345447b7760a9fc2fc4143951360447b",
+          "backups": [
+            "backups/docs__CHANGELOG.md_20261127_220322_268296.bak",
+            "backups/docs__CHANGELOG.md_LATEST.bak"
+          ],
+          "backup_sha": "2cc41cabc6d2ea500894f677d551b528fb190c78149a39ace95f88eb3457c9e8"
+        },
+        {
+          "target_file": "docs/ROADMAP.md",
+          "checksum": "a2a77d72248649010f4af91240ace94842b0ae51376d530bcaeabcf8fcfd800e",
+          "backups": [
+            "backups/docs__ROADMAP.md_20261127_220322_270950.bak",
+            "backups/docs__ROADMAP.md_LATEST.bak"
+          ],
+          "backup_sha": "2cfd0a5a1baf28b3b6283ffd5bf747f3043aeee08e0f05697fdef07559e2d2e6"
+        },
+        {
+          "target_file": "tests/test_update_versions.py",
+          "checksum": "3a9930d9bf2cb7e6519d69fa0efef23a68519a4c2ff7e2ff44684195b4a4a985",
+          "backups": [],
+          "backup_sha": null
+        }
+      ],
+      "applied_at": "2026-11-27T22:03:24.077519",
+      "checksum": "eba989d6003fe98d9e7934132f0c7ca3a47f4b5c0564b0a6a64dc328a1d8f04f",
+      "backups": [
+        "backups/core__updater__manager.py_20261127_220322_102409.bak",
+        "backups/core__updater__manager.py_LATEST.bak",
+        "backups/api__routes_updates.py_20261127_220322_105403.bak",
+        "backups/api__routes_updates.py_LATEST.bak",
+        "backups/src__components__tabs__UpdateWizardTab.tsx_20261127_220322_107932.bak",
+        "backups/src__components__tabs__UpdateWizardTab.tsx_LATEST.bak",
+        "backups/src__App.tsx_20261127_220322_110335.bak",
+        "backups/src__App.tsx_LATEST.bak",
+        "backups/version.py_20261127_220322_252688.bak",
+        "backups/version.py_LATEST.bak",
+        "backups/package.json_20261127_220322_254709.bak",
+        "backups/package.json_LATEST.bak",
+        "backups/package-lock.json_20261127_220322_255708.bak",
+        "backups/package-lock.json_LATEST.bak",
+        "backups/README.md_20261127_220322_260839.bak",
+        "backups/README.md_LATEST.bak",
+        "backups/docs__USER_GUIDE.md_20261127_220322_262729.bak",
+        "backups/docs__USER_GUIDE.md_LATEST.bak",
+        "backups/docs__ARCHITECTURE.md_20261127_220322_264748.bak",
+        "backups/docs__ARCHITECTURE.md_LATEST.bak",
+        "backups/docs__HANDOFF.md_20261127_220322_265752.bak",
+        "backups/docs__HANDOFF.md_LATEST.bak",
+        "backups/docs__CHANGELOG.md_20261127_220322_268296.bak",
+        "backups/docs__CHANGELOG.md_LATEST.bak",
+        "backups/docs__ROADMAP.md_20261127_220322_270950.bak",
+        "backups/docs__ROADMAP.md_LATEST.bak"
+      ],
+      "archive_status": "archived",
+      "archive_name": "176.txt"
     }
   ],
   "history": [
@@ -5578,6 +5728,27 @@
         "docs/UPDATE_MANAGER.md"
       ],
       "timestamp": "2026-11-27T21:46:21.819854"
+    },
+    {
+      "action": "apply",
+      "patch_id": "176",
+      "files": [
+        "core/updater/manager.py",
+        "api/routes_updates.py",
+        "src/components/tabs/UpdateWizardTab.tsx",
+        "src/App.tsx",
+        "version.py",
+        "package.json",
+        "package-lock.json",
+        "README.md",
+        "docs/USER_GUIDE.md",
+        "docs/ARCHITECTURE.md",
+        "docs/HANDOFF.md",
+        "docs/CHANGELOG.md",
+        "docs/ROADMAP.md",
+        "tests/test_update_versions.py"
+      ],
+      "timestamp": "2026-11-27T22:03:24.077519"
     }
   ],
   "rollbacks": [
