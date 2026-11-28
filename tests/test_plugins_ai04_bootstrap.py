@@ -26,7 +26,8 @@ def test_read_bootstrap_doc_read_only_allowlist():
     assert r['doc'] == 'ROADMAP' and r['path'] == 'docs/ROADMAP.md'
     assert r['chars'] <= 2000 and r['truncated'] is True
     raw = io.open(os.path.join(BASE, 'docs', 'ROADMAP.md'), encoding='utf-8', newline='').read()
-    assert raw.startswith(r['content'][:1900])  # content = raw[:N] + маркер обрезки
+    norm = lambda s: s.replace('\r\n', '\n')  # Windows checkout CRLF vs read_text LF
+    assert norm(raw).startswith(norm(r['content'])[:1900])  # content = raw[:N] + маркер обрезки
 
     assert 'error' in AE.read_bootstrap_doc('nope')
     assert 'error' in AE.read_bootstrap_doc('../version.py')
