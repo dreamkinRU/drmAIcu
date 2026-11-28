@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v3.19.13 Model (Текущая) — 28.11.2026 — Lane C: SEC-01/SEC-02 (R-014/R-015), ветка vibe/lane-c-sec-df2011; version.py не тронут (запретная зона issue #83)
+
+- SEC-01 (R-014, AUDIT→DONE): централизованный loopback+Origin guard в api/shared.py (check_local_browser_request + local_origin_guard middleware, require_origin=True для всех mutating /api/*; main.py — только подключение middleware, роуты не менялись); Host loopback + клиент loopback + Sec-Fetch-Site != cross-site; карта доверия — GET /api/security/audit (все mutating маршруты и их guard, рекурсивно через NiceGUI _IncludedRouter).
+- SEC-02 (R-015, OPEN→DONE): redaction секретов (api.shared.redact_text: токены/пароли/bearer/URL userinfo/credential query/JSON-поля) применяется в log() и в audit-записях mutating-вызовов (уровень AUDIT); секреты — только OS credential store (Windows Credential Manager/keyring), в файлы/логи не попадают; SSRF-gate guards.validate_url (link-local/metadata/multicast/reserved отклоняются всегда, private/loopback — при наличии allowlist); защита MD-endpoints: POST /api/md/* — тот же origin guard + symlink/reparse target отклоняется + атомарная запись (tmp→fsync→os.replace).
+- Тесты: tests/test_security_guard.py (13 тестов: origin_required/origin_rejected/host_rejected, allow local browser, audit endpoint, redaction, SSRF, MD post guard/atomic/symlink).
+
 ## v.3.19.12 Model (Текущая) — 28.11.2026
 
 - Откат UPD-06 («намеренные локальные удаления», PR #76–#78): удалены реестр, API `/api/updates/intentional-deletions` и UI-кнопки — skip-worktree ломал стандартный git/Sync (удаления не попадали в `git add -A` и оставались в репо на GitHub).
