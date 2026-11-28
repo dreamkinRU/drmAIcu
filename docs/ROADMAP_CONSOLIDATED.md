@@ -127,7 +127,7 @@
 | R-018 | AI-01 | Структурированные действия через Capability Gateway (capability ID, schema-validated params, READ auto / WRITE-CRITICAL confirm) | P1 | DONE | Lane A AI-01 (ветка `vibe/lane-a-ai01-df2011`): Capability Gateway в `agent_engine.py` + REST `/api/agents/capabilities*` + `/api/providers/capabilities`, UI Agents/Providers/Models; тесты `tests/test_plugins_ai_gateway.py`; после PLUG-01 (R-016) |
 | R-019 | AI-02 | Провайдеры и потоковый протокол: матрица провайдеров, SSE-пути, лимиты, fallback, TTFT-метрики | P2 | AUDIT | |
 | R-020 | AI-03 | Council, judge и pipeline: критерии судьи, provenance, зависимости шагов | P2 | AUDIT | расширяется в AGENT-01 (R-057) |
-| R-021 | AI-04 | Контекст проекта и память агентов: ROADMAP+HANDOFF как bootstrap-контекст, read-only доступ | P2 | OPEN | после AI-01 |
+| R-021 | AI-04 | Контекст проекта и память агентов: ROADMAP+HANDOFF как bootstrap-контекст, read-only доступ | P2 | DONE | Lane A AI-04 (ветка `vibe/lane-a-ai04-df2011`): bootstrap-контекст ROADMAP+HANDOFF в `agent_engine.py` (allowlist `BOOTSTRAP_DOCS`, read-only, лениво), REST `/api/agents/bootstrap-context`, UI AgentsTab; тесты `tests/test_plugins_ai04_bootstrap.py`; после AI-01 |
 
 ### 3.5 Frontend, UX и наблюдаемость
 
@@ -631,6 +631,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE-C-SEC | 28.11.2026 | R-014/R-015 → DONE: api/shared.py (check_local_browser_request, local_origin_guard middleware require_origin=True, redact_text в log()+audit, audit_mutating_routes) + main.py (только подключение middleware) + api/routes_system.py (MD-endpoints: origin guard, symlink/reparse, atomic write; GET /api/security/audit); tests/test_security_guard.py (13 тестов); ветка vibe/lane-c-sec-df2011 |
 | LANE-A-PLUG-01 | 28.11.2026 | R-016 (PLUG-01) AUDIT→DONE: Plugin System v1.0 принята — `core/plugins/` (registry, loader, permissions, confirmations single-use token TTL 15 мин + params-hash, Resource Governor), `docs/PLUGIN_SYSTEM.md` + `docs/PLUGIN_API_CONTRACT.md`, `PluginsTab.tsx`, `tests/test_plugins*`; аудит-тест `tests/test_plugins_v1_audit.py` |
 | LANE-A-AI-01 | 28.11.2026 | R-018 (AI-01) DONE: Capability Gateway агента — `agent_engine.py` (`CapabilityGateway`: capability ID, schema-validated params, READ auto / WRITE-CRITICAL confirm, single-use token TTL 15 мин + params-hash; délégation `<plugin>.<cap>` в gateway плагинов), REST `api/routes_agents.py` (`/api/agents/capabilities`, `/exec`, `/confirmations`), `api/routes_providers.py` (`/api/providers/capabilities`), UI AgentsTab/ProvidersTab/ModelsTab; тесты `tests/test_plugins_ai_gateway.py` (11) |
+| LANE-A-AI-04 | 28.11.2026 | R-021 (AI-04) DONE: bootstrap-контекст агента ROADMAP+HANDOFF — allowlist `BOOTSTRAP_DOCS` в `agent_engine.py` (`read_bootstrap_doc`/`bootstrap_context`, read-only через safe_path, лениво — не в дефолтный system prompt), REST `GET /api/agents/bootstrap-context` в `api/routes_agents.py`, UI-кнопка в AgentsTab; тесты `tests/test_plugins_ai04_bootstrap.py` (4) |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 

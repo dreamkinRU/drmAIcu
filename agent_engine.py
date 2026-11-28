@@ -1404,3 +1404,50 @@ ANSWER (code only):"""
         except Exception as e:
             self.log(f"[PIPELINE ERR] {str(e)[:120]}", "ERROR")
             yield {"type": "error", "error": str(e)}
+
+    # --- AI-04 (R-021): bootstrap-контекст агента (ROADMAP+HANDOFF, read-only) ---
+
+    def bootstrap_context(self, docs=None, max_chars: int = None) -> Dict:
+        """
+        ROADMAP+HANDOFF как bootstrap-контекст агента. Только чтение (allowlist, safe_path),
+        лениво — НЕ подмешивается в дефолтный system prompt (local-first: не раздуваем контекст)."""
+        names = [str(d).strip().upper() for d in (docs or []) if str(d).strip()] or list(BOOTSTRAP_DOCS)
+        total = max(500, min(int(max_chars or BOOTSTRAP_MAX_CHARS), 40000))  # BOOTSTRAP_MAX_CHARS определена ниже по модулю
+        per = max(500, total // max(1, len(names)))
+        blocks = []
+        docs_out = []
+        for n in names:
+            r = read_bootstrap_doc(n, max_chars=per)
+            docs_out.append({k: r[k] for k in ('doc', 'path', 'chars', 'truncated', 'error') if k in r})
+            if 'content' in r:
+                blocks.append('--- BOOTSTRAP DOC: %s (%s) [read-only] ---\n%s' % (n, r.get('path', ''), r['content']))
+        context = '\n\n'.join(blocks)
+        return {'read_only': True, 'docs': docs_out, 'chars': len(context), 'context': context}
+
+
+# --- AI-04 (R-021): bootstrap-документы агента (allowlist, read-only) ---
+
+BOOTSTRAP_DOCS = {
+    'ROADMAP': 'docs/ROADMAP.md',
+    'HANDOFF': 'docs/HANDOFF.md',
+}
+
+BOOTSTRAP_MAX_CHARS = 12000
+
+
+def read_bootstrap_doc(name, max_chars: int = 4000) -> Dict:
+    """Read-only чтение bootstrap-документа из allowlist BOOTSTRAP_DOCS (safe_path, внутри BASE)."""
+    from patch_engine import safe_path, read_text
+    key = str(name or '').strip().upper()
+    rel = BOOTSTRAP_DOCS.get(key)
+    if rel is None:
+        return {'doc': key, 'error': 'unknown bootstrap doc (allowlist: %s)' % ', '.join(sorted(BOOTSTRAP_DOCS))}
+    fp = safe_path(rel)
+    if not fp or not os.path.isfile(fp):
+        return {'doc': key, 'error': 'not found: %s' % rel}
+    txt = read_text(fp)
+    marker = '\n... [обрезано по max_chars]'
+    truncated = len(txt) > max_chars
+    if truncated:
+        txt = txt[:max(0, max_chars - len(marker))] + marker
+    return {'doc': key, 'path': rel, 'chars': len(txt), 'truncated': truncated, 'content': txt}
