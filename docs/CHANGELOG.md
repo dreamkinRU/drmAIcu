@@ -6,6 +6,8 @@
 - Сохранён и усилен restore-fallback: при конфликте с входящими изменениями локальные изменения восстанавливаются checkout'ом из backup stash (staged — через `reset <stash^2>`, untracked — из `stash^3`), конфликтующие пути — в `journal.restore_conflicts`.
 - История обновлений: если HEAD продвинут вручную вне мастера, `history()` добавляет manual-запись (`manual: true`) с актуальной версией — блок «Последнее успешное обновление» больше не показывает устаревшую версию. Тест: `tests/test_update_history_manual.py`.
 
+- Lane A / AI-04 (R-021): bootstrap-контекст агента — ROADMAP+HANDOFF из allowlist `BOOTSTRAP_DOCS` в `agent_engine.py` (read-only через safe_path, ленивая подгрузка без раздутия system prompt), REST `GET /api/agents/bootstrap-context`, кнопка в AgentsTab; тесты `tests/test_plugins_ai04_bootstrap.py` (4 passed). ROADMAP_CONSOLIDATED §3.4: R-021 → DONE.
+
 ## v.3.19.11 Model (Текущая) — 28.11.2026
 
 - Update Manager (UPD-06, упрощение): убран постоянный `skip-worktree` — Git и Sync снова видят намеренные удаления обычным образом (`git add -A`/Sync пушат их на GitHub, как раньше). Реестр `data/updater/intentional_deletions.json` теперь только для отображения: `check()`/`state()` не считают такие файлы «сохраняемыми изменениями», `apply()` исключает их из backup stash через `:(exclude)` pathspec и не восстанавливает после fast-forward; `skip-worktree` ставится временно только на время merge для файлов, конфликтующих с входящим обновлением, и снимается сразу после. `check()` вычищает из реестра пути, уже удалённые и запушенные; unmark («вернуть файл») восстанавливает файл из HEAD. Тесты: +3 (git add видит удаление после отметки, prune после коммита, конфликт удаления с входящим обновлением).

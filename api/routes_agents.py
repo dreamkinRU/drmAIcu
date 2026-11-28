@@ -29,6 +29,17 @@ async def s_task(payload: dict):
         return JSONResponse({'success': False, 'result': '', 'error': str(ex), 'providers': []})
 
 
+@router.get('/api/agents/bootstrap-context')
+def s_agents_bootstrap_context(docs: str = '', max_chars: int = 12000):
+    """AI-04 (R-021): bootstrap-контекст агента (ROADMAP+HANDOFF из allowlist), read-only."""
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    names = [d for d in (docs or '').split(',') if d.strip()] or None
+    r = e.bootstrap_context(docs=names, max_chars=max(500, min(int(max_chars or 12000), 40000)))
+    return JSONResponse({'success': True, **r})
+
+
 AGENTS_FILE = os.path.join(BASE, 'agents.json')
 
 
