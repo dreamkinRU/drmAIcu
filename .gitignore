@@ -69,3 +69,7 @@ data/voice/consent.json
 data/skills/index.json
 data/skills/.staging/
 data/skills/.backups/
+# === Router runtime (lane4 ROUTER Phase C, R-050/R-051): matrix cache + quota state (envelope STORAGE_CONTRACT §8.1; каталог — data/router/README.md) ===
+data/router/matrix.json
+data/router/quota.json
+data/router/*.tmp

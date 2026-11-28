@@ -713,3 +713,14 @@
 
 
 
+
+## Lane4 ROUTER Phase C (issue #108) — 28.11.2026 — draft PR (ветка vibe/lane4-router-phase-c-df2011)
+
+- R-050 (LLM-ROUTER-01) DONE — capability matrix `core/router/matrix.py`: `lookup(task)` ≤ 5 мс (in-memory), local-first (ADR-12), фильтры capability/context/VRAM/cloud-quota, `record_result` auto-update success-rate; matrix cache `data/router/matrix.json` (envelope STORAGE_CONTRACT §8.1, atomic replace, fail closed).
+- R-051 (LLM-ROUTER-02) DONE — cloud quota tracker `core/router/quota.py`: per-provider free-tier лимиты (Groq 30k tok/h + 14.4k req/day, OpenRouter/Gemini/HF free, Together), hard-stop по daily cost cap без silent paid-fallback, auto-refresh из rate-limit headers (ADR-16); state `data/router/quota.json` (envelope); секреты — только OS credential store (SEC-02), в файлах/логах их нет.
+- REST `api/routes_router.py` (`/api/router/status|matrix|lookup|result|sync|quota|quota/{provider}|quota/consume|quota/headers|quota/reset`) + одна строка в `api/__init__.py` ALL_ROUTERS; mutating POST под глобальным local_origin_guard (SEC-01).
+- UI: `src/components/tabs/RouterTab.tsx` + TabId `router` + кнопка «Роутер» в Header; типы в `src/types/index.ts`.
+- Метрики core/obs: router.lookup, router.lookup_ms.last, router.result, router.local_model_utilization_rate, router.quota.consume, router.quota.hard_stop, router.quota.burn_tokens_per_hour.<provider>.
+- Тесты `tests/test_router_matrix.py` + `test_router_quota.py` + `test_router_api.py` (44): fake-server (норма/пустой/битый JSON/таймаут/SSRF), без реальных облачных вызовов; guard-тесты origin_required.
+- Документация: `docs/ROUTER.md`, `data/router/README.md`, ROADMAP_CONSOLIDATED §5.2 R-050/R-051 → DONE + §13 LANE4-ROUTER.
+- R-052/R-053 (failover chain, триггер 429-only) — отдельная lane4 FAILOVER (core/router/failover.py, triggers.py), вне этого PR.

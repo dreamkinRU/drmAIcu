@@ -242,11 +242,11 @@
 
 ### 5.2 Роутер моделей (LLM-ROUTER)
 
-#### R-050 · LLM-ROUTER-01 — Capability matrix (tasks × models × quotas × VRAM × success-rate) — P1, PROPOSED
+#### R-050 · LLM-ROUTER-01 — Capability matrix (tasks × models × quotas × VRAM × success-rate) — P1, DONE (lane4 ROUTER Phase C, issue #108)
 - **Суть:** матрица «задача → модель» с автообновлением по метрикам; lookup ≤ 5 ms (ADR-12).
 - **Поля:** зависимости: R-019, R-024; метрики: local_model_utilization_rate ≥ 80%; приёмка: fake-server тесты (обрывы, медленный стрим, таймаут).
 
-#### R-051 · LLM-ROUTER-02 — Cloud quota tracker per provider — P1, PROPOSED
+#### R-051 · LLM-ROUTER-02 — Cloud quota tracker per provider — P1, DONE (lane4 ROUTER Phase C, issue #108)
 - **Суть:** трекинг дневных/недельных лимитов free-tier провайдеров (Groq 30k tok/h + 14.4k req/day, OpenRouter, Together, HF, Gemini free) с auto-refresh из rate-limit headers (ADR-16); Quota Ledger (SQLite) по claude.
 - **Поля:** зависимости: R-050; метрики: cloud_quota_burn_rate < 30k tok/h (Groq free); приёмка: hard-stop по daily cost cap, никакого silent fallback на paid.
 
@@ -650,6 +650,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE3-SKILL | 28.11.2026 | R-038..R-041 DONE (ветка `vibe/lane3-skill-phase-b-df2011`, draft PR, issue #100): markdown-first skills — `core/skills/**` (формат skill.md + tool.schema.json, loader/cache/hot-reload, exec `<skill>.<cap>` только через Capability Gateway), `api/routes_skills.py` (один роутер в ALL_ROUTERS), SkillsTab + TabId `skills`, seed `data/skills/repo-status/`, локальный индекс `data/skills/index.json` + импорт (diff rev/validate + sha256, injection отключён, ADR-07), `docs/SKILLS.md`; ROADMAP_CONSOLIDATED §4.2 → DONE; тесты `tests/test_skills_*.py` (35) |
 | RELEASE-3.19.16 | 28.11.2026 | Phase B закрыт: R-033..R-045 все DONE; PR #103–#105 (lane3 VOICE/MCP/SKILL) смержены; релиз v3.19.16; далее Phase C (R-046..R-056): SCREEN/LLM-ROUTER/VIBE |
 | HOTFIX-3.19.17 | 28.11.2026 | UI: header nav flex-wrap вместо overflow-x-auto — кнопки табов не уходят за край (после +3 табов Phase B) |
+| LANE4-ROUTER | 28.11.2026 | Issue #108, ветка `vibe/lane4-router-phase-c-df2011` (draft PR): R-050/R-051 PROPOSED→DONE — `core/router/` (matrix.py: lookup ≤ 5 мс, local-first ADR-12, VRAM-fit, record_result auto-update success-rate; quota.py: per-provider free-tier лимиты Groq 30k tok/h + 14.4k req/day и др., hard-stop по daily cost cap, ADR-16 headers, без silent paid-fallback), REST `api/routes_router.py` + ALL_ROUTERS, UI `RouterTab.tsx` + TabId `router` + кнопка в Header, `data/router/` (matrix.json + quota.json, envelope STORAGE_CONTRACT §8.1, .gitignore + README), `docs/ROUTER.md`, тесты `tests/test_router_*.py` (44, fake-server без реальных облачных вызовов); R-052/R-053 (failover.py/triggers.py) — отдельная lane4 FAILOVER |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |
