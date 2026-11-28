@@ -165,6 +165,26 @@ def update_progress(request: Request):
         return _error(exc)
 
 
+@router.get("/api/updates/diagnostics")
+def update_diagnostics(request: Request):
+    """Read-only структурированная диагностика: безопасные поля, без сырого вывода команд."""
+    try:
+        _check_local_browser_request(request, require_origin=False)
+        return JSONResponse(manager.diagnostics(), headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        return _error(exc)
+
+
+@router.get("/api/updates/overview")
+def update_overview(request: Request):
+    """Единый read-model обновлений и патчей (UPD-03): версии + прогресс + диагностика + PATCHMASTER."""
+    try:
+        _check_local_browser_request(request, require_origin=False)
+        return JSONResponse(manager.overview(), headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        return _error(exc)
+
+
 @router.post("/api/updates/restart")
 async def update_restart(request: Request):
     try:

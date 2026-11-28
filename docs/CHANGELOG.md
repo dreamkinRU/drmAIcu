@@ -649,3 +649,10 @@
 - Управление агентами с магазином.
 - Улучшенные провайдеры с мониторингом RAM/VRAM.
 - Анализ кода с предложениями по исправлению.
+
+---
+
+## Lane B — UPD-02/UPD-03 (issue #82, draft PR #87) — 28.11.2026
+- **UPD-02 (R-002)**: фактическая версия статического frontend в read-model (`versions().frontend`/`state().frontend` — read-only fingerprint/assets из dist/, без сборки); структурированная диагностика `GET /api/updates/diagnostics` (journal/lock/orphan-tmp/history/backup bundles/git/restart PID — без сырого вывода команд, без process lock); `frontend_fingerprint` пишется в journal при prepare и в history; `_restart_health` сверяет фактический dist после рестарта (`restart_frontend_mismatch`).
+- **UPD-03 (R-003)**: единый источник обновлений и патчей — `GET /api/updates/overview` (versions + progress + diagnostics + PATCHMASTER stats, lazy/fail-safe, read-only); UI мастера обновлений: метрика фактической frontend-сборки, сводка патчей, блок диагностики; хелперы formatFingerprint/frontendFactsLabel/patchesSummaryText.
+- **Тесты**: tests/test_update_overview.py (overview без process lock, diagnostics без raw output, frontend facts, restart frontend mismatch, API routes), test_update_versions.py расширен полем frontend, update_presentation.test.mjs — 25 assertions; полный прогон 382 passed, 1 skipped. WRITE API не менялись (require_origin=True); updater — ff-only из официального remote, backup refs не удаляются.

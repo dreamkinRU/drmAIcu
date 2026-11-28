@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cleanCommandOutput, updateStateLabel, hasNpmWarnings } from '../src/components/tabs/updatePresentation.ts';
+import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText } from '../src/components/tabs/updatePresentation.ts';
 
 assert.equal(cleanCommandOutput('\x1b[32mPASS\x1b[0m\r\nnext'), 'PASS\nnext');
 assert.equal(cleanCommandOutput('\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\'), 'link');
@@ -15,4 +15,16 @@ assert.equal(hasNpmWarnings({step:'npm',ok:true,stderr:'\x1b[33mnpm warn depreca
 assert.equal(hasNpmWarnings({step:'npm',ok:false,stderr:'npm warn deprecated'}), false);
 assert.equal(hasNpmWarnings({step:'npm',ok:true,stderr:'npm error ERESOLVE'}), false);
 assert.equal(hasNpmWarnings({step:'frontend_build',ok:true,stderr:'npm warn example'}), false);
-console.log('14 presentation assertions passed');
+assert.equal(formatFingerprint('ab'.repeat(32)), 'sha256:' + 'ab'.repeat(6));
+assert.equal(formatFingerprint('AB'.repeat(32)), '—');
+assert.equal(formatFingerprint('xyz'), '—');
+assert.equal(formatFingerprint(null), '—');
+assert.equal(frontendFactsLabel(null), '—');
+assert.equal(frontendFactsLabel({built: false}), 'не собран');
+assert.equal(frontendFactsLabel({built: true, assets: 7, fingerprint: 'cd'.repeat(32)}), '7 ассетов · sha256:' + 'cd'.repeat(6));
+assert.equal(frontendFactsLabel({built: true, assets: 0, fingerprint: null}), '0 ассетов · —');
+assert.equal(patchesSummaryText(null), 'PATCHMASTER недоступен');
+assert.equal(patchesSummaryText({available: false}), 'PATCHMASTER недоступен');
+assert.equal(patchesSummaryText({available: true, total: 5, applied: 2, pending: 3, locked: false, journal_pending: false}), 'всего 5 · применено 2 · ожидают 3 · блокировка: нет');
+assert.equal(patchesSummaryText({available: true, total: 1, applied: 1, pending: 0, journal_pending: true}), 'всего 1 · применено 1 · ожидают 0 · блокировка: да');
+console.log('25 presentation assertions passed');
