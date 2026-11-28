@@ -224,13 +224,15 @@
 
 ### 5.1 Экран и Computer Use (SCREEN)
 
-#### R-046 · SCREEN-01 — Screenshot capture + Qwen2-VL local vision — P1, PROPOSED
+#### R-046 · SCREEN-01 — Screenshot capture + Qwen2-VL local vision — P1, DONE
 - **Суть:** захват экрана + локальная vision-модель (Qwen2-VL или LLaVA-NeXT) для структурированного описания экрана; кэш скриншотов (ADR-13).
 - **Поля:** зависимости: LOC-05 (R-071); метрики: vram_budget_utilization < 85% sustained; приёмка: координаты элементов валидируются на реальной машине.
+- **Реализация (lane4, issue #106, ветка `vibe/lane4-screen-cap-phase-c-df2011`, draft PR):** `core/screen/capture.py` (цепочка mss→pillow→pyautogui, stdlib-PNG энкодер, кэш `data/screen/shots/` MAX 20) + `core/screen/vision.py` (`describe() -> {text, elements[bbox 0..1], model, vram_mb}`; VLM tiers small/large через локальный Ollama, VRAM-aware pick_tier + eviction/unload `keep_alive=0` при usage ≥ 0.85, gauge `screen.vram.utilization`), REST `api/routes_screen.py` (`POST /api/screen/capture|describe`, read-only status/models/metrics/journal/shots/shot), UI ScreenTab + `TabId 'screen'` + кнопка в Header, `data/screen/{README.md,models.json}` (бинарники в .gitignore), `docs/SCREEN.md`, тесты `tests/test_screen_*.py`; облако — нет.
 
-#### R-047 · SCREEN-02 — OCR (Tesseract + PaddleOCR fallback) — P2, PROPOSED
+#### R-047 · SCREEN-02 — OCR (Tesseract + PaddleOCR fallback) — P2, DONE
 - **Суть:** распознавание текста с экрана для визуально «тяжёлых» UI; fallback-цепочка OCR.
 - **Поля:** зависимости: R-046; приёмка: точность на RU/EN текстах, журнал.
+- **Реализация (lane4, issue #106, ветка `vibe/lane4-screen-cap-phase-c-df2011`, draft PR):** `core/screen/ocr.py` (`ocr() -> {text, engine, boxes}`; цепочка tesseract CLI `-l rus+eng` TSV→боксы → PaddleOCR lazy; `cer()` для приёмки RU/EN; counters `screen.ocr.runs`), REST `POST /api/screen/ocr`, UI ScreenTab (текст + боксы), каталог `data/screen/models.json → ocr.engines`, `docs/SCREEN.md`, тесты `tests/test_screen_ocr.py` + `tests/test_screen_api.py` (моки runner/paddle_factory, без бинарников).
 
 #### R-048 · SCREEN-03 — OS automation layer (pyautogui + pyperclip + win32api/xdotool) — P1, PROPOSED
 - **Суть:** гибрид UIA-first + vision-fallback: клики/ввод текста/горячие клавиши под управлением локального LLM; каждое действие = WRITE-подтверждение (capability через Gateway, R-018).
@@ -650,6 +652,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE3-SKILL | 28.11.2026 | R-038..R-041 DONE (ветка `vibe/lane3-skill-phase-b-df2011`, draft PR, issue #100): markdown-first skills — `core/skills/**` (формат skill.md + tool.schema.json, loader/cache/hot-reload, exec `<skill>.<cap>` только через Capability Gateway), `api/routes_skills.py` (один роутер в ALL_ROUTERS), SkillsTab + TabId `skills`, seed `data/skills/repo-status/`, локальный индекс `data/skills/index.json` + импорт (diff rev/validate + sha256, injection отключён, ADR-07), `docs/SKILLS.md`; ROADMAP_CONSOLIDATED §4.2 → DONE; тесты `tests/test_skills_*.py` (35) |
 | RELEASE-3.19.16 | 28.11.2026 | Phase B закрыт: R-033..R-045 все DONE; PR #103–#105 (lane3 VOICE/MCP/SKILL) смержены; релиз v3.19.16; далее Phase C (R-046..R-056): SCREEN/LLM-ROUTER/VIBE |
 | HOTFIX-3.19.17 | 28.11.2026 | UI: header nav flex-wrap вместо overflow-x-auto — кнопки табов не уходят за край (после +3 табов Phase B) |
+| LANE4-SCREEN-CAP | 28.11.2026 | Issue #106, ветка `vibe/lane4-screen-cap-phase-c-df2011` (draft PR): R-046/R-047 PROPOSED→DONE — `core/screen/{__init__,capture,vision,ocr}.py` (capture mss→pillow→pyautogui + stdlib-PNG + кэш shots MAX 20; vision Qwen2-VL tiers small/large через локальный Ollama, VRAM-aware pick_tier + eviction/unload при ≥85%, `describe() -> {text,elements,model,vram_mb}`; OCR цепочка tesseract rus+eng → PaddleOCR, `cer()`), `api/routes_screen.py` (+1 строка в `api/__init__.py` ALL_ROUTERS), `ScreenTab.tsx` + TabId `screen` + App.tsx + Header.tsx + types, `data/screen/{README.md,models.json}` + .gitignore runtime, `docs/SCREEN.md`, `tests/test_screen_*.py` (34, моки без моделей); ROADMAP §5.1 R-046/R-047 → DONE; CHANGELOG append (CRLF); local-first, облако — нет; CI green (pytest 658 passed + typecheck/build) |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

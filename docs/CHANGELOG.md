@@ -713,3 +713,12 @@
 
 
 
+## Unreleased — Lane4 SCREEN-CAP (Phase C), issue #106 — R-046/R-047 (ветка vibe/lane4-screen-cap-phase-c-df2011, draft PR)
+
+**Lane4 SCREEN-CAP (R-046/R-047) → DONE** — захват экрана + локальная vision + OCR, local-first, облако — нет:
+- **R-046 SCREEN-01 (capture + local VLM)**: `core/screen/capture.py` — `capture(monitor=0) -> {png, width, height, at}`, цепочка mss→PIL.ImageGrab→pyautogui (lazy), stdlib-PNG энкодер (zlib), кэш `data/screen/shots/` (retention MAX_SHOTS=20); `core/screen/vision.py` — `describe(image_png, prompt, model=None) -> {text, elements[bbox 0..1], model, vram_mb}`, VLM tiers small/large (qwen2-vl-2b/7b-instruct, альтернатива llava-next) через локальный Ollama, VRAM-aware `pick_tier` + eviction/unload (`keep_alive=0`) при VRAM ≥ 85%, gauge `screen.vram.utilization` (приёмка: vram_budget_utilization < 85% sustained), модель грузится лениво при первом вызове.
+- **R-047 SCREEN-02 (OCR)**: `core/screen/ocr.py` — `ocr(image_png) -> {text, engine, boxes}`, цепочка Tesseract CLI (`-l rus+eng`, TSV→боксы) → PaddleOCR (lazy), `cer()` для приёмки RU/EN, counters `screen.ocr.runs`.
+- **REST**: `api/routes_screen.py` (+1 строка `ALL_ROUTERS` в `api/__init__.py`) — read-only `/api/screen/{status,models,metrics,journal,shots,shot}` (shot — image/png), mutating POST `/api/screen/{capture,describe,ocr}` под origin-guard SEC-01; метрики RAM/VRAM + screen.* в OBS-01, correlation IDs.
+- **UI**: `src/components/tabs/ScreenTab.tsx` + `TabId 'screen'` в `src/types/index.ts` + таб в `src/App.tsx` + кнопка «Экран» в `Header.tsx` + typed-контракты.
+- **Данные/доки**: `data/screen/{README.md,models.json}` (каталог; shots/models/journal/config — в `.gitignore`), `docs/SCREEN.md`, `docs/ROADMAP_CONSOLIDATED.md` §5.1 R-046/R-047 → DONE + запись в §13.
+- **Тесты**: `tests/test_screen_{capture,vision,ocr,api}.py` (34) — моки/fixtures (shot_factory, http_post/get, runner/paddle_factory), e2e REST в slim-окружении без nicegui, без скачивания моделей; полный suite: 658 passed, 3 skipped; `npm run typecheck` + `npm run build` зелёные. Версия НЕ повышена (запрещённая зона lane4).

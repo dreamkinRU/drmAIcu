@@ -184,6 +184,13 @@ export default function Header(props: HeaderProps) {
               </button>
             </Tooltip>
 
+            <Tooltip text="Экран: захват экрана + локальная vision (Qwen2-VL/LLaVA-NeXT) + OCR (Tesseract→PaddleOCR), local-first" position="bottom">
+              <button onClick={() => setActiveTab('screen')} className={navBtnClass('screen')}>
+                <span>🖥</span>
+                <span>Экран</span>
+              </button>
+            </Tooltip>
+
             <div className="flex items-center gap-1 shrink-0">
               <Tooltip text="Открыть мастер обновления" position="bottom">
                 <button onClick={() => setActiveTab('updates')} className={navBtnClass('updates')}>
