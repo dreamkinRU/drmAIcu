@@ -3,12 +3,15 @@
 import asyncio
 import json
 import os
+import time
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from patch_engine import safe_path, read_text
 from .shared import BASE, LOG, get_engine
+from core.agents import get_bus
+from core.agents.council import stream_council as agents_stream_council
 
 router = APIRouter()
 
@@ -265,3 +268,127 @@ def s_context_build(payload: dict):
         'context_text': '\n\n'.join(blocks),
         'attached_files': attached,
     })
+
+
+# --- Lane6 COUNCIL (Phase D, issue #117): R-057 (AGENT-01) + R-059 (AGENT-03) ---
+
+@router.get('/api/agents/events')
+def s_agents_events(limit: int = 200, event: str = '', correlation_id: str = ''):
+    """R-059 (AGENT-03): read-only live trace Event Bus — ring buffer + JSONL journal + stats.
+
+    Все mutating endpoints — под origin-guard (SEC-01) через middleware в main.py; этот GET — read-only."""
+    bus = get_bus()
+    try:
+        limit = max(1, min(int(limit), 1000))
+    except (TypeError, ValueError):
+        limit = 200
+    ev = str(event or '').strip() or None
+    cid = str(correlation_id or '').strip() or None
+    return JSONResponse({
+        'success': True,
+        'events': bus.query(limit=limit, event=ev, correlation_id=cid),
+        'journal': bus.journal_read(limit=limit, event=ev, correlation_id=cid),
+        'stats': bus.stats(),
+    })
+
+
+@router.get('/api/agents/events/stream')
+async def s_agents_events_stream(limit: int = 20, event: str = '', max_events: int = 0, max_wait_sec: float = 30.0):
+    """R-059: SSE live trace Event Bus. Replay ring-хвоста (limit), затем live; close после max_events (0 — до disconnect/max_wait_sec)."""
+    bus = get_bus()
+    try:
+        limit = max(1, min(int(limit), 200))
+    except (TypeError, ValueError):
+        limit = 20
+    try:
+        max_events = max(0, min(int(max_events), 1000))
+    except (TypeError, ValueError):
+        max_events = 0
+    try:
+        max_wait_sec = max(1.0, min(float(max_wait_sec), 300.0))
+    except (TypeError, ValueError):
+        max_wait_sec = 30.0
+    pattern = str(event or '').strip() or '*'
+
+    async def event_gen():
+        sent = 0
+        for rec in bus.query(limit=limit, event=None if pattern == '*' else pattern):
+            if max_events and sent >= max_events:
+                break
+            yield f"data: {json.dumps(rec, ensure_ascii=False)}\n\n"
+            sent += 1
+        queue = asyncio.Queue()
+        sub = bus.subscribe(pattern, lambda rec: queue.put_nowait(rec))
+        start = time.monotonic()
+        try:
+            while True:
+                if max_events and sent >= max_events:
+                    break
+                if time.monotonic() - start > max_wait_sec:
+                    break
+                try:
+                    rec = await asyncio.wait_for(queue.get(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    continue
+                yield f"data: {json.dumps(rec, ensure_ascii=False)}\n\n"
+                sent += 1
+        except asyncio.CancelledError:
+            return
+        finally:
+            bus.unsubscribe(sub)
+
+    return StreamingResponse(event_gen(), media_type='text/event-stream')
+
+
+@router.post('/api/agents/council')
+async def s_agents_council(payload: dict):
+    """R-057 (AGENT-01): Phase D council — SSE-стрим. Council-раунды на small локальной модели
+    (core/router lookup, read-only), финальный вердикт judge — на large (cloud только как fallback
+    по ADR-12 при quota 429). Provenance + события Event Bus (R-059)."""
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    task = str(payload.get('task') or payload.get('prompt') or '')
+    if not task.strip():
+        return JSONResponse({'success': False, 'error': 'task required'}, status_code=400)
+    agents = payload.get('agents') or []
+    if not isinstance(agents, list) or not agents:
+        return JSONResponse({'success': False, 'error': 'agents must be a non-empty list'}, status_code=400)
+    judge_model = payload.get('judge_model') or payload.get('judge')
+    if judge_model is None:
+        try:
+            j = e._get_judge_model()
+            judge_model = {'name': j.get('name'), 'provider': j.get('provider'), 'model': j.get('model')}
+        except Exception:
+            judge_model = None
+    try:
+        rounds = max(1, min(int(payload.get('rounds') or 2), 4))
+    except (TypeError, ValueError):
+        rounds = 2
+
+    async def query_fn(candidate, messages, timeout=120.0):
+        return await e._query_model(candidate, messages, timeout=timeout)
+
+    bus = get_bus()
+
+    async def event_gen():
+        try:
+            async for ev in agents_stream_council(task, agents, judge_model=judge_model, rounds=rounds,
+                                                  query_fn=query_fn, bus=bus):
+                if ev.get('type') == 'meta':
+                    prov = ev.get('provenance') or {}
+                    judge = prov.get('judge') or {}
+                    try:
+                        e._record_run('council', judge.get('provider') or 'council',
+                                      judge.get('model') or '', ev.get('elapsed_sec') or 0,
+                                      ev.get('ttft_sec'), ev.get('tokens') or 0, ev.get('tps') or 0,
+                                      provenance=prov)
+                    except Exception:
+                        pass
+                yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+        except asyncio.CancelledError:
+            return
+        except Exception as ex:
+            yield f"data: {json.dumps({'type': 'error', 'error': str(ex)}, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(event_gen(), media_type='text/event-stream')

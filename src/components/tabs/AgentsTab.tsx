@@ -29,7 +29,42 @@ interface AgentRunEntry {
     winner_index?: number | null;
     steps?: { step: number; name?: string; provider?: string; model?: string }[];
     chain?: string;
+    // Lane6 COUNCIL Phase D (issue #117, R-057): раунды/голоса/judge council
+    council?: string;
+    rounds?: { round: number; provider?: string; model?: string; reason?: string }[];
+    votes?: { voter?: { name?: string }; choice_index?: number | null; choice_name?: string }[];
+    verdict_sha256?: string;
   };
+}
+
+// Lane6 COUNCIL Phase D (issue #117, R-057/R-059): Event Bus live trace (/api/agents/events)
+interface BusEventEntry {
+  seq: number;
+  ts: string;
+  event: string;
+  level?: string;
+  correlation_id?: string;
+  payload?: Record<string, unknown>;
+}
+
+// SSE-события POST /api/agents/council (R-057): status/round_start/agent_done/round/vote/judge_verdict/meta/done/error
+interface CouncilSseEvent {
+  type: string;
+  content?: string;
+  round?: number;
+  name?: string;
+  provider?: string;
+  model?: string;
+  ok?: boolean;
+  error?: string;
+  voter?: string;
+  choice_index?: number | null;
+  choice_name?: string;
+  winner_index?: number | null;
+  winner_name?: string | null;
+  judge?: { name?: string; provider?: string; model?: string } | null;
+  judge_text?: string;
+  provenance?: AgentRunEntry['provenance'];
 }
 
 interface GatewayCapability {
@@ -297,6 +332,82 @@ export default function AgentsTab({
     }
   }, [showRuns, loadRuns]);
 
+  // R-059 (AGENT-03): live trace Event Bus (read-only /api/agents/events)
+  const [busEvents, setBusEvents] = useState<BusEventEntry[]>([]);
+  const [showEvents, setShowEvents] = useState(false);
+
+  const loadEvents = useCallback(async () => {
+    try {
+      const res = await fetch('/api/agents/events?limit=50');
+      const j = await res.json();
+      if (j?.success && Array.isArray(j.events)) setBusEvents(j.events as BusEventEntry[]);
+    } catch {
+      /* недоступно */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showEvents) {
+      loadEvents();
+      const t = setInterval(loadEvents, 8000);
+      return () => clearInterval(t);
+    }
+  }, [showEvents, loadEvents]);
+
+  // R-057 (AGENT-01): council Phase D — раунды на small локальной модели, вердикт judge на large (SSE)
+  const [dTask, setDTask] = useState('');
+  const [dRounds, setDRounds] = useState(2);
+  const [dBusy, setDBusy] = useState(false);
+  const [dEvents, setDEvents] = useState<CouncilSseEvent[]>([]);
+  const [dError, setDError] = useState('');
+
+  const runCouncilD = async () => {
+    if (!dTask.trim() || dBusy) return;
+    setDBusy(true);
+    setDError('');
+    setDEvents([]);
+    try {
+      const res = await fetch('/api/agents/council', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          task: dTask,
+          rounds: dRounds,
+          agents: agents.filter((a) => a.enabled).map((a) => ({
+            name: a.name, provider: a.provider, model: a.model, systemPrompt: a.systemPrompt,
+          })),
+        }),
+      });
+      if (!res.ok || !res.body) {
+        setDError(`HTTP ${res.status}`);
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+        for (const raw of parts) {
+          const line = raw.trim();
+          if (!line.startsWith('data:')) continue;
+          try {
+            const ev = JSON.parse(line.slice(5).trim()) as CouncilSseEvent;
+            setDEvents((prev) => [...prev.slice(-199), ev]);
+            if (ev.type === 'error') setDError(ev.error || 'ошибка council');
+          } catch { /* битый кадр */ }
+        }
+      }
+    } catch (e) {
+      setDError(String(e));
+    } finally {
+      setDBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap justify-between items-center gap-3">
@@ -349,6 +460,20 @@ export default function AgentsTab({
       </div>
 
       <RunsPanel runs={runs} open={showRuns} onToggle={() => setShowRuns(v => !v)} onRefresh={loadRuns} />
+
+      <EventsPanel events={busEvents} open={showEvents} onToggle={() => setShowEvents(v => !v)} onRefresh={loadEvents} />
+
+      <CouncilDPanel
+        task={dTask}
+        setTask={setDTask}
+        rounds={dRounds}
+        setRounds={setDRounds}
+        busy={dBusy}
+        events={dEvents}
+        error={dError}
+        onRun={runCouncilD}
+        disabled={enabledCount === 0}
+      />
 
       {pipelines.length > 0 && (
         <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/15 p-4 space-y-3">
@@ -1061,6 +1186,16 @@ function RunsPanel({
                         {p.judge && <> · судья: {p.judge.name} ({p.judge.provider}/{p.judge.model})</>}
                         {p.winner_index != null && <> · победитель: #{p.winner_index + 1}</>}
                         {p.criteria && <div className="text-gray-600">критерии: {p.criteria.join(', ')}</div>}
+                        {p.council === 'phase-d' && p.rounds && p.rounds.length > 0 && (
+                          <div className="text-gray-600">
+                            council-раунды (small): {p.rounds.map(r => `#${r.round} ${r.provider}/${r.model}`).join(', ')}
+                          </div>
+                        )}
+                        {p.council === 'phase-d' && p.votes && p.votes.length > 0 && (
+                          <div className="text-gray-600">
+                            голоса: {p.votes.map(v => `${v.voter?.name || '?'}→${v.choice_index != null ? '#' + (v.choice_index + 1) : '—'}`).join(', ')}
+                          </div>
+                        )}
                       </div>
                     )}
                     {p.mode === 'pipeline' && (
@@ -1072,6 +1207,148 @@ function RunsPanel({
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// R-059 (AGENT-03, lane6 issue #117): панель live trace Event Bus (/api/agents/events, read-only; JSONL — data/agents/events.jsonl)
+function EventsPanel({
+  events,
+  open,
+  onToggle,
+  onRefresh,
+}: {
+  events: BusEventEntry[];
+  open: boolean;
+  onToggle: () => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="rounded-xl border border-gray-800 bg-gray-900/50">
+      <div className="flex items-center justify-between px-4 py-3">
+        <button type="button" onClick={onToggle} className="flex items-center gap-2 text-sm font-bold text-white">
+          <span>{open ? '▾' : '▸'}</span>
+          📡 Event Bus — live trace (R-059) {events.length > 0 && <span className="text-gray-500 font-mono text-xs">({events.length})</span>}
+        </button>
+        {open && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="px-3 py-1 rounded-lg text-xs font-semibold bg-gray-800/60 border border-gray-700 text-gray-300 hover:border-gray-600"
+          >
+            ⟳ Обновить
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="px-4 pb-4">
+          {events.length === 0 ? (
+            <div className="text-xs text-gray-500">Событий пока нет — запустите задачу/консилиум; trace пишется также в data/agents/events.jsonl.</div>
+          ) : (
+            <div className="space-y-1 max-h-64 overflow-auto">
+              {events.slice().reverse().map((e) => (
+                <div key={e.seq} className="rounded border border-gray-800 bg-gray-950/50 px-2 py-1 text-[11px] font-mono flex flex-wrap gap-x-2">
+                  <span className="text-gray-600">#{e.seq}</span>
+                  <span className="text-gray-500">{e.ts}</span>
+                  <span className={e.level === 'error' ? 'text-red-400 font-bold' : 'text-cyan-300 font-bold'}>{e.event}</span>
+                  {e.correlation_id && <span className="text-gray-600">cid:{e.correlation_id.slice(0, 8)}</span>}
+                  <span className="text-gray-500 truncate">{JSON.stringify(e.payload ?? {})}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// R-057 (AGENT-01, lane6 issue #117): council Phase D — раунды на small локальной модели (core/router, read-only), вердикт judge на large; SSE POST /api/agents/council
+function CouncilDPanel({
+  task,
+  setTask,
+  rounds,
+  setRounds,
+  busy,
+  events,
+  error,
+  onRun,
+  disabled,
+}: {
+  task: string;
+  setTask: (v: string) => void;
+  rounds: number;
+  setRounds: (v: number) => void;
+  busy: boolean;
+  events: CouncilSseEvent[];
+  error: string;
+  onRun: () => void;
+  disabled: boolean;
+}) {
+  const votes = events.filter((e) => e.type === 'vote');
+  const verdict = events.find((e) => e.type === 'judge_verdict');
+  const meta = events.find((e) => e.type === 'meta');
+  const statuses = events.filter((e) => e.type === 'status' || e.type === 'round_start');
+  return (
+    <div className="rounded-xl border border-amber-500/30 bg-amber-950/10 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+          🗳 Council Phase D (R-057) — small-раунды → large judge
+        </h3>
+        <div className="flex items-center gap-2">
+          <label className="text-[11px] text-gray-400 font-mono">раундов:</label>
+          <input
+            type="number"
+            min={1}
+            max={4}
+            value={rounds}
+            onChange={(e) => setRounds(Math.max(1, Math.min(4, Number(e.target.value) || 1)))}
+            className="w-14 px-2 py-1 rounded bg-gray-900 border border-gray-700 text-xs text-gray-200"
+          />
+          <button
+            type="button"
+            onClick={onRun}
+            disabled={disabled || busy || !task.trim()}
+            className="px-4 py-2 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-500/50 text-amber-200 text-sm font-bold disabled:opacity-40"
+            title="Council-раунды на small локальной модели (core/router), финальный вердикт судьи на large"
+          >
+            {busy ? '⏳ Совет…' : '🗳 Запустить council'}
+          </button>
+        </div>
+      </div>
+      <textarea
+        value={task}
+        onChange={(e) => setTask(e.target.value)}
+        rows={2}
+        placeholder="Сложная задача для совета агентов…"
+        className="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-sm text-gray-100 placeholder-gray-600 focus:border-amber-500/50 outline-none"
+      />
+      {error && <div className="text-xs text-red-400 font-mono">⚠ {error}</div>}
+      {events.length > 0 && (
+        <div className="space-y-1.5 max-h-72 overflow-auto rounded-lg border border-gray-800 bg-gray-950/60 p-2">
+          {statuses.slice(-4).map((e, i) => (
+            <div key={`s${i}`} className="text-[11px] font-mono text-gray-400">… {e.content || `раунд ${e.round}`}</div>
+          ))}
+          {votes.map((v, i) => (
+            <div key={`v${i}`} className="text-[11px] font-mono text-indigo-300">
+              🗳 {v.voter} → {v.choice_index != null ? `Вариант #${v.choice_index + 1}${v.choice_name ? ` (${v.choice_name})` : ''}` : 'нет голоса'}
+            </div>
+          ))}
+          {verdict && (
+            <div className="text-[11px] font-mono text-emerald-300 border border-emerald-500/30 rounded px-2 py-1">
+              ⚖ вердикт {verdict.judge ? `${verdict.judge.name} (${verdict.judge.provider}/${verdict.judge.model})` : '(single winner)'}:
+              победитель {verdict.winner_index != null ? `Вариант #${verdict.winner_index + 1}${verdict.winner_name ? ` — ${verdict.winner_name}` : ''}` : '—'}
+            </div>
+          )}
+          {meta?.provenance && (
+            <div className="text-[10px] font-mono text-gray-600">
+              provenance: prompt #{String(meta.provenance.prompt_sha256 || '').slice(0, 12)}
+              {meta.provenance.rounds && <> · раунды: {meta.provenance.rounds.map((r) => `#${r.round} ${r.provider}/${r.model}`).join(', ')}</>}
+              {meta.provenance.verdict_sha256 && <> · verdict #{String(meta.provenance.verdict_sha256).slice(0, 12)}</>}
             </div>
           )}
         </div>

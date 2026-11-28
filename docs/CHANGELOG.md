@@ -767,3 +767,15 @@
 
 
 
+
+
+## v3.19.18-lane6 Model — 28.11.2026 — Lane6 COUNCIL (Phase D, issue #117, draft PR, ветка vibe/lane6-council-phase-d-df2011) — без bump версии (владелец релиза)
+
+**Lane6 COUNCIL (R-057/R-059) → DONE** — multi-agent council поверх AI-03 (R-020) + Event Bus (inter-agent messaging); council-раунды на small локальной модели через `core/router` (read-only), финальный вердикт judge — на large.
+- **R-057 AGENT-01 (council)**: `core/agents/council.py` — `run_council(task, agents, judge_model=None) -> {verdict, votes, provenance}` + `stream_council` (SSE: status/round_start/agent_done/round/vote/judge_verdict/meta/done); раунды спора + голосование на small модели (router lookup, fallback `ollama/qwen2.5-coder:1.5b`), judge на large (`judge_model`: None | `provider/model` | dict); `core/agents/provenance.py` — prompt/verdict sha256, agent-ref, votes, build_provenance (кто что предложил, какой вердикт); `core/agents/__init__.py`.
+- **R-059 AGENT-03 (Event Bus)**: `core/agents/events.py` — `EventBus`: allowlist `plan.created, step.started, tool.call, tool.result, file.diff, screen.snapshot, router.switch, quota.warning, confirm.request, error, done` + `council.*`; `emit(event, payload)`, `subscribe(pattern='*' | exact | 'prefix.*')`, ring buffer retention (1000/6ч), append-only JSONL `data/agents/events.jsonl` (redaction SEC-02, cap 5 МБ, symlink→skip, best-effort), эмит в `core/obs` read-only (`agent.event`, `agents.event`, correlation IDs).
+- **REST** (`api/routes_agents.py`, расширение AI-03; новый роутер не нужен): `POST /api/agents/council` (SSE, mutating → origin-guard SEC-01; meta → `_record_run('council', provenance)` → `GET /api/agents/runs`), read-only `GET /api/agents/events` (ring + journal + stats), SSE `GET /api/agents/events/stream` (replay + live, max_events/max_wait_sec).
+- **UI** (`src/components/tabs/AgentsTab.tsx`, поверх AI-03): панель «Council Phase D» (задача + раунды → SSE: голоса, вердикт, provenance) + панель «Event Bus — live trace» (polling `/api/agents/events`); RunsPanel: council-раунды/голоса для `provenance.council === 'phase-d'`.
+- **Файлы**: новые `core/agents/{__init__,events,provenance,council}.py`, `data/agents/README.md` (runtime `events.jsonl`/`*.tmp` — в `.gitignore`), `docs/AGENTS_COUNCIL.md`, `tests/test_agents_{events,council,api,ui}.py` (моки LLM / deterministic fixtures, EventBus на tmp_path, e2e REST slim без nicegui, origin-guard 403, journal council-раундов).
+- **Доки**: `docs/ROADMAP_CONSOLIDATED.md` §6 R-057/R-059 PROPOSED→DONE (lane6, issue #117) + §13 append LANE6-COUNCIL; этот CHANGELOG append (CRLF). `version.py`/`package.json` НЕ тронуты — bump версии делает владелец релиза (v3.19.19 после merge lane5/lane7).
+- **Проверка**: `python -m pytest tests -q` (новые test_agents_*: 22+), `npm run typecheck`, `npm run build`; CI зелёный (pytest ubuntu+windows + typecheck/build).
