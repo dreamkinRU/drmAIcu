@@ -647,3 +647,10 @@
 - Управление агентами с магазином.
 - Улучшенные провайдеры с мониторингом RAM/VRAM.
 - Анализ кода с предложениями по исправлению.
+
+---
+
+## Lane B — PATCH-01/PATCH-02 (issue #82, draft PR #91) — 28.11.2026
+- **PATCH-01 (R-009)**: multi-file snapshot вместо check_ts_full по старому дереву: overlay в системном temp (hardlink-зеркало, разрыв hardlink перед оверлеем), tsc --noEmit видит пост-патч состояние всех изменяемых файлов; preview/test-apply/apply отклоняют до записи исходников (snapshot_ts_failed); тест cross-file TS2322 без остатков в temp.
+- **PATCH-02 (R-010)**: stale preview — preview отдаёт snapshot_id и per-op base_sha/new_sha/expected_sha, apply сверяет snapshot_id и expected_sha из UI (stale_preview); cross-process file lock поверх TX_LOCK (tx_locked), shared lock для preview; crash-journal schema=1 (неизвестная схема — fail closed); ротация бэкапов не удаляет файлы pending recovery; POST /api/patches/recover; отчёт различает preview/validation/applied/recovered; UI: баннер recovery, snapshot_id/expected_sha в превью.
+- **Тесты**: tests/test_patching_hardcore.py +6 классов (snapshot preview, multi-file tsc, tx lock, journal schema, rotation, recover endpoint); полный прогон 390 passed, 1 skipped.
