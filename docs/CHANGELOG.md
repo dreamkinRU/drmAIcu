@@ -676,7 +676,7 @@
 - Анализ кода с предложениями по исправлению.
 
 
-## Lane2 (issue #96, draft PR #94, ветка vibe/lane2-ai-plug-obs-doc-df2011) — PLUG-02 / AI-02 / AI-03 / OBS-01 / DEP-01 / DOC-01 — 28.11.2026
+## Lane2 (issue #96, draft PR #99, ветка vibe/lane2-ai-plug-obs-doc-df2011) — PLUG-02 / AI-02 / AI-03 / OBS-01 / DEP-01 / DOC-01 — 28.11.2026
 
 - **PLUG-02 (R-017, AUDIT→DONE)**: диагностика плагинов — `PluginManager.self_check()/health_all()/manifest_versions()` в `core/plugins/manager.py` (data-директории, registry, api_version, entry_point, версионирование манифестов registry vs диск vs каталог → `update_available`), self-check при старте в `startup_plugins()` (событие `plugins.self_check` в core/obs), новый read-only `api/routes_plugins.py` (`GET /api/plugins/{diagnostics,health,manifests}`; регистрация — единственный include_router в main.py, ДО plugin_router, чтобы не перехватывал `/{pid}`), UI-секция «Диагностика» в PluginsTab.tsx; PLUGIN_API_CONTRACT §10 и PLUGIN_SYSTEM.md обновлены; тесты `tests/test_plugins_diagnostics.py`.
 - **AI-02 (R-019, AUDIT→DONE)**: аудит протоколов провайдеров — `PROVIDER_PROTOCOL_META` + `AgentEngine.provider_protocols()` (kind/protocol/SSE/auth/limits/timeout, base_url с redaction, ключи только флагом configured) и `fallback_chain()` в `agent_engine.py`, TTFT/elapsed/tps записываются через `_record_run` в историю запусков + core/obs, read-only `GET /api/providers/protocols` в `api/routes_providers.py`, UI-панели «Протоколы провайдеров» (ProvidersTab) и «Метрики моделей TTFT» (ModelsTab); тесты `tests/test_ai02_protocols.py`.
