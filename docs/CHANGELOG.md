@@ -1,5 +1,12 @@
 # drmAIcu — История изменений
 
+## v3.19.29 Model — 29.11.2026 — хвост волн 5+6 (lane26 + lane32; issue #156/#162 → PR #173/#172, CI green, смержены в main)
+
+- **Волна 5 хвост: R-092 vibe-loop self-check (lane26, PR #173)** — патч → git worktree-песочница → apply → целевые pytest + typecheck → verdict pass/fail, fail-closed; REST `/api/vibe/selfcheck/{status,run}`; VibeTab.
+- **Волна 6 хвост: R-073 llama.cpp провайдер (lane32, PR #172)** — `core/providers/llamacpp.py`, порт 8090, hot-swap, VRAM-claims, SSRF local-only; регистрация в profiles/matrix/agent_engine/audit/catalog.
+- **Фикс flaky-теста: FakeEmbedder в test_rag_docs переведён на sha256 (был hash() → PYTHONHASHSEED).**
+- pytest (ключевые) green, typecheck/build чисто; релиз v3.19.29
+
 ## v3.19.29 (draft, lane26 VIBE-SELFCHECK) — волна 5 — issue #156, ветка `vibe/lane26-vibe-selfcheck-r092-df2011` — §8.6 R-092 DONE
 
 - **Lane26 VIBE-SELFCHECK (issue #156): R-092 DONE** — self-check vibe-цикла в изолированной песочнице: `core/vibe/selfcheck.py` (worktree → apply → pytest/typecheck, verdict pass/fail, fail-closed), хук `get_vibe_loop`, REST `/api/vibe/selfcheck/{status,run}`, VibeTab, `tests/test_vibe_selfcheck.py` (10).
