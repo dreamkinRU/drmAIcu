@@ -601,18 +601,14 @@ class AgentEngine:
             candidates.append({"provider": "bionic", "model": "", "name": "Bionic: default"})
         if self.providers['strata']:
             candidates.append({"provider": "strata", "model": "", "name": "Strata: default"})
-        if self.providers.get('llamacpp'):  # lane32 R-073: GGUF-модели из registry (kind=local, provider=llamacpp) или default
+        if self.providers.get('llamacpp'):  # lane32 R-073: только GGUF-модели из registry (без них сервер не запущен — не добавляем default)
             try:
                 from core import model_registry
                 reg = model_registry.get_registry()
-                rows = [m for m in reg.list() if m.get('provider') == 'llamacpp']
-                if rows:
-                    for m in rows:
-                        candidates.append({"provider": "llamacpp", "model": m['model'], "name": "llama.cpp: %s" % m['model']})
-                else:
-                    candidates.append({"provider": "llamacpp", "model": "", "name": "llama.cpp: default"})
+                for m in [m for m in reg.list() if m.get('provider') == 'llamacpp']:
+                    candidates.append({"provider": "llamacpp", "model": m['model'], "name": "llama.cpp: %s" % m['model']})
             except Exception:
-                candidates.append({"provider": "llamacpp", "model": "", "name": "llama.cpp: default"})
+                pass
 
         if self.providers['groq']:
             candidates.extend([

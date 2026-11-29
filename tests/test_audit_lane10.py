@@ -18,8 +18,8 @@ from core import audit
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_PROVIDERS = {'ollama', 'bionic', 'lmstudio', 'strata',
-                      'groq', 'openrouter', 'together', 'huggingface', 'gemini'}
+EXPECTED_PROVIDERS = {'ollama', 'bionic', 'lmstudio', 'strata', 'llamacpp',
+                      'groq', 'openrouter', 'together', 'huggingface', 'gemini'}  # lane32 R-073
 
 
 # ---------------------------------------------------------- пакет и отчёты

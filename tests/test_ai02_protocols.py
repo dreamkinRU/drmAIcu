@@ -23,14 +23,15 @@ def _engine(cfg=None):
 def test_provider_protocols_matrix_complete():
     e = _engine({'groq_api_key': 'sk-test'})
     protos = {p['id']: p for p in e.provider_protocols()}
-    assert set(protos) == {'ollama', 'bionic', 'lmstudio', 'strata', 'groq', 'openrouter', 'together',
-                           'huggingface', 'gemini'}
+    assert set(protos) == {'ollama', 'bionic', 'lmstudio', 'strata', 'llamacpp', 'groq', 'openrouter', 'together',
+                           'huggingface', 'gemini'}  # lane32 R-073
     assert protos['ollama']['kind'] == 'local' and protos['ollama']['protocol'] == 'ollama-native'
     assert protos['ollama']['streaming'] == 'native' and protos['ollama']['auth'] == 'none'
     assert protos['ollama']['limits']  # num_ctx/num_predict
     for pid in ('bionic', 'lmstudio', 'strata'):
         assert protos[pid]['protocol'] == 'openai-compatible' and protos[pid]['streaming'] == 'sse'
         assert protos[pid]['auth'] == 'optional'
+    assert protos['llamacpp']['kind'] == 'local' and protos['llamacpp']['protocol'] == 'openai-compatible'  # lane32 R-073
     for pid in ('groq', 'openrouter', 'together'):
         assert protos[pid]['kind'] == 'cloud' and protos[pid]['streaming'] == 'sse'
         assert protos[pid]['auth'] == 'required'
