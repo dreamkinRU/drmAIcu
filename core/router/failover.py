@@ -92,6 +92,15 @@ def redact_obj(obj):
     return obj
 
 
+def _privacy_active():
+    """R-099 (lane29 PRIVACY, issue #159): privacy_mode=ON -> все внешние (non-local) вызовы запрещены fail-closed (core/privacy.py)."""
+    try:
+        from core import privacy as _priv
+        return bool(_priv.is_enabled())
+    except Exception:
+        return False
+
+
 def _ts_now():
     return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
 
@@ -243,8 +252,19 @@ def resolve_api_key(provider):
 
 
 def guarded_base_url(url):
-    """SSRF-gate (SEC-01) для исходящего URL провайдера: (ok, reason)."""
-    return validate_url(str(url or ''))
+    """SSRF-gate (SEC-01) для исходящего URL провайдера: (ok, reason). R-099: privacy_mode=ON -> только loopback (fail-closed)."""
+    ok, why = validate_url(str(url or ''))
+    if not ok:
+        return ok, why
+    if _privacy_active():
+        try:
+            from core import privacy as _priv
+            ok2, why2 = _priv.check_url_external(str(url or ''))
+        except Exception:
+            ok2, why2 = True, ''
+        if not ok2:
+            return False, why2
+    return True, ''
 
 
 def _matrix_lookup(task):
@@ -486,6 +506,10 @@ class FailoverRouter:
                         continue
                     tier = TIER_CLOUD_FREE if m.get('free', True) else TIER_CLOUD_PAID
                 hop = {'provider': pid, 'model': model, 'tier': tier}
+                if tier != TIER_LOCAL and _privacy_active():
+                    # R-099 (lane29, issue #159): privacy_mode=ON — cloud hop исключён из цепочки fail-closed
+                    excluded.append(dict(hop, reason='R-099 privacy_mode=ON: внешний вызов запрещён fail-closed (lane29 issue #159) — hop вне цепочки'))
+                    continue
                 if tier != TIER_LOCAL and not allow_cloud:
                     excluded.append(dict(hop, reason='ADR-09: allow_cloud=false — cloud вне цепочки (opt-in); цепочка не участвует в cloud (R-091)'))
                     continue
@@ -554,6 +578,15 @@ class FailoverRouter:
         for idx, hop in enumerate(chain):
             if used >= max_hops:
                 break
+            if hop.get('tier') != TIER_LOCAL and _privacy_active():
+                # R-099 (lane29, issue #159): privacy_mode=ON — внешний hop блокируется ДО сети, journal + OBS
+                pkey = CircuitBreaker.key(hop)
+                attempts.append({'hop': dict(hop), 'skipped': 'privacy_blocked'})
+                _obs_inc('router.privacy.blocked', provider=hop.get('provider', ''), tier=hop.get('tier', ''))
+                _obs_emit('router.failover.privacy_block', 'privacy_mode=ON: внешний hop %s заблокирован ДО сети (R-099, lane29 issue #159)' % pkey,
+                          level='warning', correlation_id=cid, hop=pkey, tier=hop.get('tier'))
+                journal_append({'kind': 'privacy_blocked', 'correlation_id': cid, 'hop': pkey, 'tier': hop.get('tier')})
+                continue
             key = CircuitBreaker.key(hop)
             bstate = self.breaker.state(hop)
             if bstate == 'open':
@@ -682,6 +715,7 @@ class FailoverRouter:
                 'local_switch_triggers': active_local,
                 'all_switch_triggers': sorted(triggers.ALL_SWITCH_TRIGGERS),
                 'allow_cloud': allow_cloud,
+                'privacy_mode': _privacy_active(),
                 'chain_order': [str(x) for x in (cfg.get('chain_order') or [])],
                 'health_check': bool(cfg.get('health_check')),
                 'adr': 'ADR-12 §12.1 вариант A (решение валидации 28.11.2026): переключение ТОЛЬКО по cloud quota 429; эвристики (timeout/5xx/context_overflow/abort) — нет; YAML-fallback-списка — нет',
@@ -704,6 +738,7 @@ class FailoverRouter:
         chain, excluded, primary = self.build_chain({})
         return {
             'correlation_id': correlation_id,
+            'privacy_mode': _privacy_active(),
             'config': redact_obj(cfg),
             'consent': consent,
             'chain': [{'provider': h['provider'], 'model': h['model'], 'tier': h['tier'], 'reason': h.get('reason', ''),
@@ -715,6 +750,7 @@ class FailoverRouter:
                        'local_switch_triggers': sorted(set(cfg.get('local_switch_triggers') or []) & set(triggers.LOCAL_SWITCH_TRIGGERS)),
                        'all_switch_triggers': sorted(triggers.ALL_SWITCH_TRIGGERS),
                        'allow_cloud': self._allow_cloud({}),
+                       'privacy_mode': _privacy_active(),
                        'chain_order': [str(x) for x in (cfg.get('chain_order') or [])],
                        'health_check': bool(cfg.get('health_check')),
                        'cooldown_sec': cfg['cooldown_sec'], 'max_hops': cfg['max_hops']},

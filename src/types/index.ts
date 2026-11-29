@@ -3105,3 +3105,17 @@ export interface AdvisorOverview {
   context_tokens_default: number;
   policy: string;
 }
+
+export interface PrivacyStatus {
+  success?: boolean;
+  privacy_mode: boolean;
+  storage_state: string;
+  external_calls: 'blocked' | 'allowed';
+  redaction: string;
+  scope?: string[];
+  updated_at: string;
+  note?: string;
+  error?: string;
+  state_file?: string;
+  correlation_id?: string;
+}

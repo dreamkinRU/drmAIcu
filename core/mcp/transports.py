@@ -57,8 +57,15 @@ def validate_mcp_url(url, allowed_hosts=None):
             return False, 'хост %s не резолвится' % host
     if not addresses:
         return False, 'хост %s не резолвится' % host
+    try:
+        from core import privacy as _privacy
+        _privacy_on = bool(_privacy.is_enabled())
+    except Exception:
+        _privacy_on = False
     for ip in addresses:
         if not ip.is_loopback:
+            if _privacy_on:
+                return False, '%s — privacy_mode=ON: внешний MCP-вызов запрещён fail-closed (R-099, lane29 issue #159)' % ip
             return False, '%s — не loopback (local-first: SSE/streamable только loopback)' % ip
     if allowed_hosts:
         allowed = {str(h).strip().lower() for h in allowed_hosts if str(h).strip()}

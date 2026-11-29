@@ -1,4 +1,5 @@
 import Tooltip from '../ui/Tooltip';
+import PrivacyBadge from './PrivacyBadge';
 import { useEffect, useState } from 'react';
 import type { PatchProgress } from '../../services/api';
 
@@ -100,6 +101,7 @@ export default function Header(props: HeaderProps) {
           </Tooltip>
 
           <nav className="flex items-center gap-1.5 flex-1 justify-end flex-wrap">
+            <PrivacyBadge />
             <Tooltip text={`${activeAgents} из ${agents.length} агентов`} position="bottom">
               <button onClick={() => setActiveTab('agents')} className={navBtnClass('agents')}>
                 <span>🤖</span>

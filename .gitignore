@@ -130,3 +130,8 @@ data/models/cache/
 data/models/manager.json
 data/models/bench/history.json
 data/models/bench/*.tmp
+
+# === Privacy runtime (lane29 PRIVACY, R-099, issue #159): state/journal — только README в git ===
+data/privacy/state.json
+data/privacy/journal.jsonl
+data/privacy/*.tmp
