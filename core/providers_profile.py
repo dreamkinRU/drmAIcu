@@ -34,10 +34,11 @@ from core import obs
 
 PROFILE_SCHEMA_VERSION = 1
 
-LOCAL_PROVIDER_IDS = ('ollama', 'lmstudio', 'bionic', 'strata')
+LOCAL_PROVIDER_IDS = ('ollama', 'lmstudio', 'bionic', 'strata', 'llamacpp')
 CLOUD_PROVIDER_IDS = ('groq', 'openrouter', 'together', 'huggingface', 'gemini')
 
-PORT_TO_PROVIDER = {11434: 'ollama', 1234: 'lmstudio', 1235: 'bionic', 47831: 'strata'}
+# lane32 R-073: llamacpp на отдельном порту 8090 (8080 занят backend drmAIcu)
+PORT_TO_PROVIDER = {11434: 'ollama', 1234: 'lmstudio', 1235: 'bionic', 47831: 'strata', 8090: 'llamacpp'}
 
 # R-072: назначения моделей (реестр)
 MODEL_PURPOSES = ('chat', 'vision', 'stt', 'tts', 'code')
@@ -79,6 +80,15 @@ LOCAL_PROFILES = {
         'url_key': 'strata_url', 'default_url': 'http://127.0.0.1:47831/v1',
         'health_path': '/models', 'health_style': 'openai', 'timeout_sec': DEFAULT_LOCAL_TIMEOUT_SEC,
         'limits': None, 'limits_bounds': None, 'context_tokens_default': DEFAULT_CONTEXT_TOKENS,
+        'capabilities': ['chat', 'code', 'vision', 'tools'],
+    },
+    # lane32 R-073 LOC-01b: llama.cpp (llama-server, GGUF) — отдельно от ollama; порт 8090, чтобы не биться с backend :8080
+    'llamacpp': {
+        'id': 'llamacpp', 'kind': 'local', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'none',
+        'url_key': 'llamacpp_url', 'default_url': 'http://127.0.0.1:8090/v1',
+        'health_path': '/models', 'health_style': 'openai', 'timeout_sec': DEFAULT_LOCAL_TIMEOUT_SEC,
+        'limits': 'n_gpu_layers / ctx-size via llama-server CLI (VRAM-учёт через ResourceGovernor)', 'limits_bounds': None,
+        'context_tokens_default': DEFAULT_CONTEXT_TOKENS,
         'capabilities': ['chat', 'code', 'vision', 'tools'],
     },
 }

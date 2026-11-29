@@ -46,7 +46,7 @@ TASK_KIND_LABELS = {
     'screen': 'экранный контур (через vision, R-086)',
 }
 
-LOCAL_PROVIDERS = {'ollama', 'bionic', 'lmstudio', 'strata'}
+LOCAL_PROVIDERS = {'ollama', 'bionic', 'lmstudio', 'strata', 'llamacpp'}  # lane32 R-073
 CLOUD_PROVIDERS = {'groq', 'openrouter', 'together', 'huggingface', 'gemini'}
 
 VRAM_RESERVE_GB = 1.0
@@ -238,7 +238,7 @@ class CapabilityMatrix:
             try:
                 from urllib.parse import urlparse
                 port = urlparse(str(base_url)).port or 11434
-                provider = {1234: 'lmstudio', 1235: 'bionic', 47831: 'strata'}.get(port, 'ollama')
+                provider = {1234: 'lmstudio', 1235: 'bionic', 47831: 'strata', 8090: 'llamacpp'}.get(port, 'ollama')  # lane32 R-073
             except Exception:
                 pass
             with self._lock:

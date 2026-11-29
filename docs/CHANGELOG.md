@@ -1,5 +1,9 @@
 # drmAIcu — История изменений
 
+## v3.19.29 (draft, lane32 LLAMACPP) — волна 6 — issue #162, ветка `vibe/lane32-llamacpp-r073-df2011` — §8.2 R-073 DONE
+
+- **Lane32 LLAMACPP (issue #162): R-073 DONE** — llama.cpp-провайдер отдельно от Ollama: `core/providers/llamacpp.py` (start/stop/hot-swap llama-server на порту 8090, health `/v1/models`, chat `/v1/chat/completions`, VRAM-claims ResourceGovernor + n_gpu_layers auto, SSRF local-only), регистрация в `providers_profile`/`matrix`/`agent_engine`, `tests/test_llamacpp_provider.py` (15), `docs/LLAMACPP.md`.
+
 ## v3.19.28 Model — 29.11.2026 — волны 5+6 (lane24–lane31, lane33; issue #154–#163 → PR #164–#171, все CI зелёные, смержены в main)
 
 - **Волна 5: R-082 intent-слой (lane24, PR #165), R-084 диалог/barge-in/wake word (lane25, PR #168), R-107/R-108 офлайн ASR/TTS (lane27, PR #167), R-095 + R-097/R-098 Local Model Manager (lane28, PR #171) — DONE.**
