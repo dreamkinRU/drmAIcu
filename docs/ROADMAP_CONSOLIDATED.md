@@ -230,7 +230,7 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 
 |---|---|---|---|---|
 | R-095 | LOCAL-01 | Local Model Manager: скачивание/кеш/удаление локальных моделей (GGUF через huggingface_hub, встроенный backend llama.cpp рядом с Ollama/LM Studio/Strata/Bionic), прогресс, проверка хэшей, очередь, отмена, автовыгрузка embed-моделей как в существующем UI | P2 | DONE — lane28 (issue #158, draft PR `vibe/lane28-model-mgmt-r095-r097-r098-df2011`): core/models/manager.py + REST /api/models/manager/* + ModelsTab ManagerPanel; версия НЕ повышена |
-| R-096 | LOCAL-02 | Единый Inference Router: local-first маршрутизация по профилям задач (code/chat/vision/fast/judge), глобальный no-cloud переключатель, политика «облако только с явной пометкой приватности», единый envelope для синхронных и SSE-путей | P1 | OPEN |
+| R-096 | LOCAL-02 | Единый Inference Router: local-first маршрутизация по профилям задач (code/chat/vision/fast/judge), глобальный no-cloud переключатель, политика «облако только с явной пометкой приватности», единый envelope для синхронных и SSE-путей | P1 | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
 | R-097 | LOCAL-03 | Реестр локальных моделей + бенчмарки: tok/s, TTFT, качество на детерминированных fixtures, рекомендации по квантованию и контексту с учётом VRAM, честные метрики «подходит/не подходит» | P2 | DONE — lane28 (issue #158, draft PR): core/models/bench.py + REST /api/models/bench* + ModelsTab BenchPanel; версия НЕ повышена |
 | R-098 | LOCAL-04 | GPU/VRAM telemetry + offload-advisor: подбор n_gpu_layers, контекста и bata под свободную VRAM; источник — существующий мониторинг RAM/VRAM; unsupported ≠ 0 (следует OBS-01) | P2 | DONE — lane28 (issue #158, draft PR): core/models/vram_advisor.py + REST /api/models/advisor/* + ModelsTab AdvisorPanel; версия НЕ повышена |
 | R-099 | LOCAL-05 | Приватный режим: глобальный запрос «не уходить наружу», redaction секретов перед любым внешним вызовом (следует SEC-01), журнал «что ушло в облако» с временем, провайдером и промптом | P1 | DONE — lane29 PRIVACY (issue #159, ветка `vibe/lane29-privacy-r099-df2011`, draft PR), волна 6 |
@@ -251,13 +251,13 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 |---|---|---|---|---|
 | R-107 | VOICE-01 | Локальный ASR: faster-whisper (или аналог) локально, выбор модели/языка, VRAM-учёт | P2 | DONE — волна 5 (lane27, issue #157, draft PR `vibe/lane27-offline-voice-r107-r108-df2011`) |
 | R-108 | VOICE-02 | Локальный TTS: Piper (или аналог) для голосовых ответов агента, выбор голоса, регулировка скорости, офлайн | P3 | DONE — волна 5 (lane27, issue #157, draft PR `vibe/lane27-offline-voice-r107-r108-df2011`) |
-| R-109 | VOICE-03 | Активация: push-to-talk в панели как обязательный минимум v1; wake-word (openWakeWord или аналог) — опция, отключаемая владельцем, с индикатором в UI | P3 | PLANNED — волна 6 (triage v3.19.27, решение 1) |
+| R-109 | VOICE-03 | Активация: push-to-talk в панели как обязательный минимум v1; wake-word (openWakeWord или аналог) — опция, отключаемая владельцем, с индикатором в UI | P3 | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
 | R-110 | VOICE-04 | Голосовой агентный цикл: речь → ASR → intent → структурированное действие через Gateway (AI-01) → подтверждение WRITE/CRITICAL голосом/на экране → исполнение → TTS-отчёт; полная корреляция в журнале; голос НЕ получает отдельный прямой путь, минуя Gateway | P2 | COVERED by R-082/R-084 (волна 5, triage v3.19.27) |
 
 Горизонт D — вайб-кодинг с роутингом моделей:
 
 |---|---|---|---|---|
-| R-111 | VIBE-01 | Мульти-модельный пайплайн: генерация варианта патча → локальная проверка (tsc/pytest по затронутой области) → судья (следует AI-03, не дублирует) → Применение в PATCHMASTER → превью → apply; смена модели/провайдера на любом шаге прозрачна и логируется | P1 | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
+| R-111 | VIBE-01 | Мульти-модельный пайплайн: генерация варианта патча → локальная проверка (tsc/pytest по затронутой области) → судья (следует AI-03, не дублирует) → Применение в PATCHMASTER → превью → apply; смена модели/провайдера на любом шаге прозрачна и логируется | P1 | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
 | R-112 | VIBE-02 | Роутинг по лимитам: автоматический перебор цепочки провайдеров при исчерпании daily/weekly квот (LIM-01), предпочтение локальным моделям, облако — после последнего локального лимита, с видимой пометкой приватности; роутинг моделей внутри одной задачи не меняет лимит — счётчик ведётся по провайдеру | P2 | COVERED by R-093 (v3.19.26, роутинг по задаче) |
 | R-113 | VIBE-03 | Контекст-сборщик вайб-задачи: только нужные файлы ROADMAP/HANDOFF/продуктовые документы (следует AI-04), чек-лист версионирования в промпт-пакете, защита от утечки секретов и персональных данных в промпт | P2 | DONE — волна 6 (lane30, issue #160, draft PR `vibe/lane30-context-r113-df2011`: core/context.py + api/routes_context.py, см. §13 LANE30-CONTEXT) |
 
@@ -275,13 +275,13 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 Десять доменов (каждый — самостоятельная ось развития):
 
 |---|---|---|
-| R-117 | LOCAL | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
-| R-118 | ROUTE | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
-| R-119 | MEM | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
-| R-120 | SKILL | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
+| R-117 | LOCAL | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-118 | ROUTE | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-119 | MEM | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-120 | SKILL | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
 | R-121 | MCP | Стандартизированный инструментальный слой (клиент + сервер) |
-| R-122 | VIBE | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
-| R-123 | OBS | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
+| R-122 | VIBE | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-123 | OBS | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
 | R-124 | VOICE | Голосовой интерфейс (push-to-talk в первую очередь, wake word позже) |
 | R-125 | DESK | Понимание экрана и управление ПК |
 | R-126 | AUTONOMY | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
@@ -290,15 +290,15 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 
 |---|---|---|
 | R-127 | Этап 0. Стабилизация | DONE — волна 6 (lane33, issue #163): doctor `core/doctor.py` + read-only `GET /api/doctor` (python/node/git/ollama, порты 8080/5173, права data/, размер dist/, версии; статусы ok/warn/error + рекомендации; бюджет ≤15 мин), `tests/test_doctor.py`; см. §13 LANE33-DOCTOR-E2E |
-| R-128 | Этап 1. Local AI Core | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
-| R-129 | Этап 2. Model Router | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
-| R-130 | Этап 3. Memory & Knowledge | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
+| R-128 | Этап 1. Local AI Core | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
+| R-129 | Этап 2. Model Router | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
+| R-130 | Этап 3. Memory & Knowledge | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
 | R-131 | Этап 4. Skills | DONE — волна 6 (lane33, issue #163): набор 20 типовых e2e-задач `tests/test_e2e_typical_tasks.py` (REST без моков + fake-git-репо для repos.status; метрика ≥90% = 18/20, skip при отсутствии ollama/git); см. §13 LANE33-DOCTOR-E2E |
-| R-132 | Этап 5. MCP | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
-| R-133 | Этап 6. Vibe Coding | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
-| R-134 | Этап 7. Voice | PLANNED — волна 6 (triage v3.19.27, решение 1) |
-| R-135 | Этап 8. Desktop Agent | PLANNED — волна 6 (triage v3.19.27, решение 1) |
-| R-136 | Этап 9. Автономные сценарии | PLANNED — волна 6 (triage v3.19.27, решение 1) |
+| R-132 | Этап 5. MCP | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
+| R-133 | Этап 6. Vibe Coding | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
+| R-134 | Этап 7. Voice | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-135 | Этап 8. Desktop Agent | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-136 | Этап 9. Автономные сценарии | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
 
 Критерии готовности каждой initiatives (10 полей, из §9 источника):
 
@@ -522,7 +522,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | R-117..R-126 | §9.2 Домены | LOCAL, ROUTE, MEM, SKILL, MCP, VIBE, OBS, VOICE, DESK, AUTONOMY | ROADMAP_chatgpt.md §5 |
 | R-127..R-136 | §9.2 Этапы | Этап 0..9 | ROADMAP_chatgpt.md §8 |
 | R-137..R-146 | §9.2 Критерии готовности | 10 полей initiatives | ROADMAP_chatgpt.md §9 |
-| R-147 | §9.2 Безопасность | READ/WRITE/CRITICAL + обязательные свойства | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
+| R-147 | §9.2 Безопасность | READ/WRITE/CRITICAL + обязательные свойства | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
 | R-148..R-161 | §9.3 Этапы claude | Этап 1..14 + инженерные артефакты | ROADMAP_claude.txt |
 
 Примечание: одноимённые оригинальные ID в разных источниках (например, VOICE-01 в z и в legacy §12, и в kimi) — это разные декомпозиции одной идеи; в маппинге они разведены по диапазонам.
