@@ -1,7 +1,17 @@
 # drmAIcu — История изменений
 
 
-## v3.19.21 Model (Текущая) — 29.11.2026 — UX wave 2 (R-163..R-167, сводка владельцем)
+## v3.19.22 Model (Текущая) — 29.11.2026 — wave 3 (lane14–lane18), PR #139–#143
+
+**Lane14 SKILL-IMPORT (PR #141, issue #134): R-076 → DONE** — импорт skill-пакетов без доверия к коду: `core/skills/import_guard.py` (diff/rev/validate, подпись+hash в манифесте, injection fail closed); фиксы аудита R-067 в core/skills.
+**Lane15 MCP-SERVER (PR #140, issue #135): R-079 → DONE** — drmAIcu как MCP-сервер: `core/mcp/capability_export.py`, экспорт только READ (diagnostics/updates/repos); фикс stdio: ASCII-safe JSON-RPC (`ensure_ascii=True` + utf-8 reconfigure) — cp1252 Windows CI падал UnicodeEncodeError.
+**Lane16 VOICE (PR #139, issue #136): R-080/R-081/R-083 → DONE** — `core/voice/stt_audit.py` (аудит локального STT), `channel.py` (VAD/PTT, индикация, 100% локально), `tts.py` (локальный TTS-ответ).
+**Lane18 SCREEN-UIA (PR #143, issue #138): R-085/R-086 → DONE** — `core/screen/uia_audit.py` (матрица приложение→UIA), `index.py` (vision-контур + индексация экрана).
+**Lane17 LOCAL-CORE (PR #142, issue #137): R-069..R-072 → DONE; ADR-09 → ACCEPTED** — `core/providers_profile.py`, `core/model_registry.py`, `agent_engine.py`, `core/router/matrix.py`; политика «локально по умолчанию, облако — явный opt-in».
+- **Аудиты закрыты**: R-066/R-067/R-068 → DONE (отчёты `docs/AUDIT_*.md`, v3.19.20).
+- **Проверка**: pytest 809 passed (локально; ollama/nicegui-модули — в CI), typecheck/build чисто.
+
+## v.3.19.21 Model — 29.11.2026 — UX wave 2 (R-163..R-167, сводка владельцем)
 
 **R-163 · MD-таб**: список документов слева + просмотр справа, дефолт README.md, фикс размера шрифта (inline на .prose) + A−/A+ + select, подсказки — `src/components/tabs/MDTab.tsx`.
 - **R-164 · fix-backends**: `POST /api/screen/fix-backends` (pip install mss/pillow/pyautogui + re-probe) + кнопка «🔧 Решить проблему» в ScreenTab — `api/routes_screen.py`.
