@@ -804,3 +804,10 @@
 - Управление агентами с магазином.
 - Улучшенные провайдеры с мониторингом RAM/VRAM.
 - Анализ кода с предложениями по исправлению.
+
+## v3.19.20 (планируется после merge lane11; версия в lane НЕ повышена) — 28.11.2026 — issue #126, ветка `vibe/lane11-upd07-orphan-tmp-df2011`
+
+### Lane11 UPD-07 — R-162 DONE: auto-clean orphan `journal.json.tmp` при терминальном state
+- **R-162 · UPD-07 (P2)**: `core/updater/manager.py` — `_load_journal(auto_clean_orphan_tmp=True)`: если `journal.json.tmp` существует и state терминальный (`IDLE`/`COMPLETED`/`FAILED`; при отсутствии `journal.json` — state из самого tmp, иначе `IDLE`), orphan tmp удаляется (`_remove_orphan_tmp`), в journal пишется событие `event: orphan_tmp_removed`, в core.obs — `emit` + counter `updater.orphan_tmp_removed`; при mid-operation state блокировка 423 `journal_temp_orphan` сохраняется (recovery flow). Read-only `diagnostics`/`overview` tmp не чистят (`auto_clean_orphan_tmp=False`).
+- **Тесты**: новый `tests/test_updater_orphan_tmp.py` (приёмка: tmp+COMPLETED → автоснос и операция идёт; tmp+APPLYING → 423 сохраняется; tmp+IDLE → автоснос; только tmp без journal.json → автоснос, journal создаётся IDLE; tmp с mid-operation state → 423; diagnostics read-only; метрика core.obs). Все существующие тесты updater зелёные.
+- **Доки**: ROADMAP_CONSOLIDATED §3 новый подраздел `### 3.12` (R-162 DONE) + §13 append LANE11-UPD07; `docs/UPDATE_MANAGER.md` — auto-recovery orphan tmp. Backup refs/stash и механика apply/recover НЕ менялись; `version.py`/`package.json`/`README.md` не тронуты — релиз v3.19.20 после merge lane11.

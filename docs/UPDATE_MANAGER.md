@@ -48,7 +48,7 @@ Update Manager не вызывает `git add`, `commit`, `push`, `pull --rebase
 
 ## Журнал и восстановление
 
-Журнал находится в `data/updater/journal.json`, записывается через временный файл + `os.replace` и сохраняет этап, HEAD, backup ref, сведения о bundle, результаты окружения и ошибки. Каталог `data/updater/` исключён из Git. Повреждённый журнал и оставшийся после аварии `.tmp` блокируют продолжение.
+Журнал находится в `data/updater/journal.json`, записывается через временный файл + `os.replace` и сохраняет этап, HEAD, backup ref, сведения о bundle, результаты окружения и ошибки. Каталог `data/updater/` исключён из Git. Повреждённый журнал и оставшийся после аварии `.tmp` при незавершённой операции (mid-operation state) блокируют продвижение (423 `journal_temp_orphan`, нужен recovery); orphan tmp при терминальном state удаляется автоматически — см. ниже (R-162).
 
 Основные состояния:
 
@@ -62,6 +62,8 @@ Update Manager не вызывает `git add`, `commit`, `push`, `pull --rebase
 - `FAILED` — обновление не применено; можно выполнить новую проверку.
 - `PREPARING` — восстанавливаются зависимости и выполняется frontend build.
 - `RECOVERY_REQUIRED` / `UPDATE_NEEDS_REPAIR` — нужна операция восстановления.
+
+Orphan `.tmp` (прерванная запись tmp + `os.replace`) при терминальном state журнала (`IDLE`/`COMPLETED`/`FAILED`; если `journal.json` отсутствует — берётся state из самого tmp, иначе `IDLE`) автоматически удаляется в `_load_journal` (R-162, UPD-07): в journal дописывается событие `event: orphan_tmp_removed`, в core.obs — событие и counter `updater.orphan_tmp_removed`. Авто-снос выполняется только в mutating-путях под process lock; read-only diagnostics/overview (`auto_clean_orphan_tmp=False`) tmp не трогают и показывают `orphan_tmp: true` + `blocked: true`.
 
 Повторная операция блокируется, пока предыдущая не завершена или не переведена в безопасное состояние. Backup ref и bundle остаются доступны даже после успешного восстановления — их удаление не входит в автоматический процесс.
 
