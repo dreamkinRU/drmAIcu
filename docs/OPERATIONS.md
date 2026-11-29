@@ -40,3 +40,10 @@
 
 - Порядок отката и диагностика — `docs/UPDATE_MANAGER.md`; страница отката — `rollback.html` (`GET /rollback`).
 - Бэкапы патчей — `backups/`, архив — `patch/archive/`, журнал PATCHMASTER — `patch_journal.json` (crash-recovery выполняется при старте `main.py`).
+
+## 7. Doctor — диагностика окружения (R-127, lane33)
+
+- `GET /api/doctor` — строго read-only отчёт (GET, без Origin; `Cache-Control: no-store`, кэш отчёта 5 с). Проверки: python, node, git, ollama (бинарник + HTTP `GET /api/tags`), порты 8080/5173, права на запись в `data/` (через `os.access`, без создания файлов), размер `dist/`, свободное место на диске, git-ветка проекта, зависимости (fastapi/requests), версия приложения (`version.py`). У каждой проверки — `status` ok/warn/error + `detail` + `recommendation`; итог — `overall` + `counts`.
+- CLI: `python -m core.doctor [--base DIR] [--json]` (exit 0 при overall ok/warn, 1 при error). Без mutating-действий: только чтение (os.stat/os.access/listdir/walk, socket connect, HTTP GET, `--version`).
+- Цель R-127: на чистой машине первый ответ ≤15 мин — весь doctor ограничен таймаутами (subprocess ≤5 с, HTTP ≤2 с, socket ≤0.5 с; бюджет `time_budget_ms` = 15 мин в отчёте), реально выполняется за секунды (`duration_ms`).
+- При `error`/`warn` следуйте `recommendation` соответствующей проверки (например: нет прав на запись в `data/` — выдайте права/снимите блокировку Mega; нет `dist/` — `npm ci && npm run build`, launcher сделает сам; порт 8080 закрыт — запустите `launcher.bat`).
