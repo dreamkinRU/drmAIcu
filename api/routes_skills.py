@@ -238,3 +238,23 @@ def skills_delete(name: str):
     if r.get('code') in ('invalid_name', 'not_found'):
         return JSONResponse(r, status_code=404 if r.get('code') == 'not_found' else 400)
     return JSONResponse(r)
+
+
+# --- lane37 R-120 (SKILL): skill-пайплайн run ---
+
+@router.post('/run')
+async def skills_run(request: Request):
+    """R-120 mutating: run skill по имени {name, params?, confirmation_token?} → результат через Gateway; WRITE — с token."""
+    from core.skills.runner import run_skill, SkillRunError
+    from core.vibe.loop import get_vibe_loop
+    body = await _json(request)
+    name = str(body.get('name') or '')
+    if not name:
+        return err('name обязателен', code='bad_request')
+    try:
+        gw = get_vibe_loop().exec_action if body.get('use_gateway', True) else None
+        r = run_skill(name, params=body.get('params') or {}, confirmation_token=body.get('confirmation_token'),
+                      gateway=gw)
+        return JSONResponse({'success': True, **r})
+    except SkillRunError as e:
+        return err(e.message, code=e.code, status=404 if e.code == 'skill_not_found' else 400)

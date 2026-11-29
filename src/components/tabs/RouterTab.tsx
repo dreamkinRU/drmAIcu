@@ -14,6 +14,9 @@ import type {
   RouterTasksResponse,
   RouterTraceEntry,
   RouterRouteResponse,
+  LocalHealthResponse,
+  RouterPolicy,
+  RouterPolicyResponse,
 } from '../../types';
 
 async function getJson<T>(url: string): Promise<T | null> {
@@ -59,6 +62,8 @@ function quotaBar(used: number, limit: number | null) {
 export default function RouterTab() {
   const [status, setStatus] = useState<RouterStatusResponse | null>(null);
   const [routeDef, setRouteDef] = useState<RouterRouteResponse | null>(null);
+  const [localHealth, setLocalHealth] = useState<LocalHealthResponse | null>(null);
+  const [policy, setPolicy] = useState<RouterPolicy | null>(null);
   const [matrix, setMatrix] = useState<RouterMatrixResponse | null>(null);
   const [quota, setQuota] = useState<RouterQuotaResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -74,6 +79,10 @@ export default function RouterTab() {
 
   const refresh = useCallback(async () => {
     const rd = await getJson<RouterRouteResponse>('/api/router/route/default?kind=chat');
+    const lh = await getJson<LocalHealthResponse>('/api/local/health?timeout=1.0');
+    if (lh && lh.success) setLocalHealth(lh);
+    const pl = await getJson<RouterPolicyResponse>('/api/router/policy');
+    if (pl && pl.success) setPolicy(pl.policy);
     if (rd && rd.success) setRouteDef(rd);
     const [s, m, q, t] = await Promise.all([
       getJson<RouterStatusResponse>('/api/router/status'),
@@ -181,6 +190,21 @@ export default function RouterTab() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {localHealth && (
+            <span
+              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                localHealth.ok ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'bg-amber-500/10 border-amber-500/40 text-amber-300'
+              }`}
+              title={localHealth.engines.map((e) => `${e.provider}: ${e.ok ? 'ok' : 'off'} (${e.models.length})`).join('; ')}
+            >
+              local: {localHealth.summary.online}/{localHealth.summary.total} · models {localHealth.summary.models}
+            </span>
+          )}
+          {policy && policy.no_cloud === true && (
+            <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-emerald-500/10 border-emerald-500/40 text-emerald-300" title="Политика роутинга: no_cloud=ON">
+              policy no-cloud ON
+            </span>
+          )}
           {routeDef && (
             <span
               className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${

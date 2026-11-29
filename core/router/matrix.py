@@ -366,6 +366,14 @@ class CapabilityMatrix:
         allow_cloud = task.get('allow_cloud', None)
         if allow_cloud is None:
             allow_cloud = global_allow_cloud()  # lane34 R-096: дефолт — глобальный no-cloud toggle из settings
+        # lane37 R-118: политика роутинга (preferred_provider_by_kind, no_cloud, max_vram_gb) поверх task
+        try:
+            from . import policy as _rpol
+            task = _rpol.apply_to_task(task)
+            allow_cloud = task.get('allow_cloud', allow_cloud)
+            preferred = task.get('preferred_provider')
+        except Exception:
+            preferred = None
         with self._lock:
             models = list(self._models.values())
             vram_free = self._vram_free_gb
@@ -374,6 +382,9 @@ class CapabilityMatrix:
         skipped = []
         for m in models:
             if not m.get('enabled', True):
+                continue
+            if preferred and str(m.get('provider')) != str(preferred):  # lane37 R-118
+                skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'policy:preferred=%s' % preferred, 'purposes': []})
                 continue
             key = _model_key(m['provider'], m['model'])
             caps, vram_gb, purposes = self._effective(m)

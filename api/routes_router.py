@@ -143,6 +143,25 @@ def router_quota_one(provider: str, request: Request):
     return ok(provider=provider, remaining=_quota().remaining(provider))
 
 
+@router.get('/policy')
+def router_policy_get(request: Request):
+    """lane37 R-118 read-only: текущая политика роутинга (data/router/policy.json)."""
+    from core.router import policy as rpol
+    _bind(request)
+    return ok(policy=rpol.load_policy())
+
+
+@router.post('/policy')
+async def router_policy_set(request: Request):
+    """lane37 R-118 mutating: merge-обновление политики (preferred_provider_by_kind, no_cloud, max_vram_gb)."""
+    from core.router import policy as rpol
+    _bind(request)
+    body = await _json(request)
+    r = rpol.save_policy(body if isinstance(body, dict) else {})
+    return JSONResponse({'success': bool(r.get('success')), 'policy': r.get('policy'), 'error': r.get('error')},
+                        status_code=200 if r.get('success') else 400)
+
+
 # --- mutating (global local_origin_guard, require_origin=True) ---
 
 @router.post('/lookup')

@@ -1,8 +1,13 @@
 # drmAIcu — История изменений
 
+## v3.19.30 (draft, lane37 DOMAINS-A) — волна 7 — issue #179 — §9.2 R-117/R-118/R-120 DONE
+
+- **R-117**: единый health локальных движков (`/api/local/health`); **R-118**: политика роутинга (`data/router/policy.json`, `/api/router/policy`, хук в matrix); **R-120**: skill-раннер (`POST /api/skills/run`, redaction, WRITE — с token).
+
 ## v3.19.30 (draft, lane36 VIBE-PIPELINE) — волна 7 — issue #178 — §9.1 R-111 DONE
 
 - **R-111 DONE**: pipeline — N вариантов от разных моделей → self-check каждого (verdict+reasons, R-092 песочница) → judge → winner; REST `POST /api/vibe/pipeline/run` (patch без автоприменения), VibeTab режим pipeline.
+
 
 ## v3.19.30 (draft, lane34 ROUTER-UNIFIED) — волна 7 — issue #176 — §9.1 R-096 DONE
 
