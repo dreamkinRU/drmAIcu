@@ -2,7 +2,7 @@
 
 **Обязательная первая точка входа:** [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md) (выполненные фазы — в [ROADMAP_ARCHIVE.md](ROADMAP_ARCHIVE.md)) — единый актуальный план разработки для каждого AI-агента и человека. Сначала прочитать ROADMAP_CONSOLIDATED и выбрать следующий ID задачи, затем этот HANDOFF и профильные контракты. Обновлять ROADMAP_CONSOLIDATED после каждого рабочего инкремента. Исторические заметки ниже не заменяют актуальную очередь.
 
-**Актуально для:** v.3.19.25 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
+**Актуально для:** v.3.19.26 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
 
 **Изменение политики (решение заказчика, 26.11.2026):** repos.sync — auto, Sync выполняется одной кнопкой без подтверждения WRITE (allowlist AUTO_CONFIRMED_CAPABILITIES в core/plugins/api.py); остальные WRITE — по-прежнему confirm.
 
@@ -28,6 +28,11 @@
 ## 0.4 v3.19.25 — фикс мастера обновлений (R-170 / UPD-08)
 
 - **Update Wizard:** при «Входящая синхронизация» без входящих обновлений (CHECKED, behind=0) шаг 2 больше не «Выполняется…» навсегда — `updateSteps(state, nothingToApply)` в `src/components/tabs/updatePresentation.ts`; хук передаёт `nothingToApply = state==="CHECKED" && behind===0` (`useUpdateWizard.ts`).
+
+## 0.5 v3.19.26 — волна 4 смержена (lane19–lane23, PR #149–#153)
+
+- §8.6 DONE: R-090 (quota-аудит), R-091 (fallback-цепочка), R-093 (роутинг по типу задачи), R-094 (метрики vibe-циклов). §8.5 DONE: R-087 (UIA-first действия), R-088 (guardrails), R-089 (READ-контекст экрана).
+- При merge нескольких lane: `docs/CHANGELOG.md`/`ROADMAP_CONSOLIDATED.md`/MD-доки — union-resolve; `src/types/index.ts`, `ScreenTab.tsx`, `api/routes_screen_auto.py` — ручной union (проверять `npm run typecheck` после каждого merge).
 
 ## 1. Что это за проект
 

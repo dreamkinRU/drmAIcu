@@ -1,6 +1,15 @@
 # drmAIcu — История изменений
 
 
+## v3.19.26 Model (Текущая) — 29.11.2026 — волна 4 (lane19–lane23): §8.6 router hardening + §8.5 screen actions DONE
+
+- **Lane21 ROUTER-TASK (PR #151, issue #146): R-093/R-094 DONE** — роутинг по типу задачи (`core/router/matrix.py`: TASK_KINDS += stt/tts/screen, simulate + reason trace, VRAM-лимиты из model_registry), REST `/api/router/tasks|simulate`, UI RouterTab; метрики vibe-циклов в OBS-01 (`core/obs.py` `vibe_metrics()`, `/api/obs/metrics`, панель в VibeTab).
+- **Lane19 QUOTA-AUDIT (PR #150, issue #144): R-090 DONE** — единый разбор 429/401/quota/rate-limit из HTTP-ответов (`core/router/quota.py` `classify_response`, fail-closed), daily/weekly счётчики в `data/router/quota.json`, REST `/api/providers/quota-audit*`, badges в ProvidersTab.
+- **Lane20 FALLBACK-CHAIN (PR #149, issue #145): R-091 DONE** — авто-цепочка local → cloud-A → cloud-B (`core/router/{failover,triggers}.py`): триггер quota 429 (ADR-12) + local_unavailable/timeout (opt-in), `allow_cloud` opt-in (ADR-09), health pre-check, политика chain_order/max_hops/cooldown, каждый hop в OBS-01 + journal.
+- **Lane23 SCREEN-GUARD (PR #152, issue #148): R-088/R-089 DONE** — guardrails (`core/screen/guardrails.py`, политика `data/screen/guardrails.json`, fail-closed; whitelist/blacklist приложений, запрет injection в UAC/Credential/парольные поля; нарушения → OBS-01); наблюдаемый READ-режим `GET /api/screen/context` (redaction) + секции в ScreenTab.
+- **Lane22 SCREEN-UIA2 (PR #153, issue #147): R-087 DONE** — UIA-first действия (`core/screen/uia_actions.py`: resolve vision-index→UIA→Invoke/Value→vision-fallback, execute click/type/hotkeys, dry-run, rate-limit, abort; WRITE через Gateway с подтверждением), REST `/api/screen-auto/uia/*`, UI `ScreenUiaActionsPanel` в ScreenTab.
+- **Merge**: все 5 PR зелёные в CI (ubuntu+windows), смержены локально в main (union-resolve конфликтов CHANGELOG/ROADMAP/ROUTER/SCREEN_AUTOMATION; ScreenTab.tsx и types/index.ts сведены вручную — обе панели на месте); pytest 902 passed (локально, без ollama/nicegui-модулей + новые lane-тесты); typecheck/build/test:frontend чисто; bump версий; §13 RELEASE-3.19.26.
+
 ## v3.19.25 (draft, не релизнуто) — lane21 ROUTER-TASK (issue #146, ветка `vibe/lane21-router-task-df2011`) — §8.6 R-093/R-094 DONE
 
 - **R-093 (ROUTE-02) DONE** — роутинг по типу задачи: `core/router/matrix.py` (TASK_KINDS += stt/tts/screen, screen→vision R-086; merge purposes/size_gb из `core/model_registry` — VRAM-лимит, lazy read-only; `simulate(task)` read-only + reason trace; `task_kinds()`; дефолтные локальные stt/tts-модели), REST `api/routes_router.py` (read-only `GET /api/router/tasks` + `POST /api/router/simulate`), UI RouterTab (overview task→model, «почему выбрана эта модель» — trace, колонка purposes), `core/router/__init__.py` экспорты.
