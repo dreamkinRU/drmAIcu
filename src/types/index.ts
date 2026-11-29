@@ -3359,3 +3359,43 @@ export interface RouterEnvelopeSpecResponse {
   envelope: string;
   example: string;
 }
+
+// lane37: R-117 local health, R-118 router policy, R-120 skill run
+export interface LocalEngineHealth {
+  provider: string;
+  ok: boolean;
+  models: string[];
+  latency_ms: number;
+  base_url: string;
+  error?: string;
+}
+
+export interface LocalHealthResponse {
+  success: boolean;
+  ok: boolean;
+  engines: LocalEngineHealth[];
+  summary: { online: number; total: number; models: number; providers_online: string[] };
+  recommendations?: string[];
+}
+
+export interface RouterPolicy {
+  schema: number;
+  preferred_provider_by_kind: Record<string, string>;
+  max_vram_gb: number | null;
+  no_cloud: boolean | null;
+  updated_at: number | null;
+}
+
+export interface RouterPolicyResponse {
+  success: boolean;
+  policy: RouterPolicy;
+}
+
+export interface SkillRunResponse {
+  success: boolean;
+  ok?: boolean;
+  skill?: string;
+  output?: Record<string, unknown>;
+  error?: string;
+  code?: string;
+}

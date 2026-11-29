@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SkillsCtl } from '../../hooks/useSkills';
-import type { FileOpResult, SkillExecResult, SkillImportPreviewResult, SkillInfo, SkillPreviewResult, SkillVerifyResult } from '../../types';
+import type { FileOpResult, SkillExecResult, SkillImportPreviewResult, SkillInfo, SkillPreviewResult, SkillRunResponse, SkillVerifyResult } from '../../types';
 import { fetchSkillSource } from '../../services/skills';
 
 interface SkillsTabProps {
@@ -128,7 +128,24 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
     });
   }, [ctl, selected, editMd, editSchema, run, addLog, loadSource]);
 
-  const onCreate = useCallback(() => {
+    const onRunSkill = async () => {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      const r = await fetch('/api/skills/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: selected, params: {} }),
+      });
+      const j = (await r.json()) as SkillRunResponse;
+      setNotice({ kind: j.success ? 'ok' : 'err', text: j.success ? `skill ${j.skill} выполнен` : (j.error || j.code || 'run failed') });
+    } catch {
+      setNotice({ kind: 'err', text: 'нет ответа от /api/skills/run' });
+    }
+    setBusy(false);
+  };
+
+const onCreate = useCallback(() => {
     void run(async () => {
       const okC = await ctl.create(newName.trim(), newMd, newSchema);
       if (okC) {
@@ -246,6 +263,15 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
           </button>
           <button type="button" className={btnPrimary} onClick={() => setShowNew(v => !v)}>
             + Новый навык
+          </button>
+          <button
+            type="button"
+            className={btnGhost}
+            disabled={busy || !selected}
+            title="R-120: запустить выбранный skill (результат через Gateway)"
+            onClick={() => void onRunSkill()}
+          >
+            ▶ Run{selected ? `: ${selected}` : ''}
           </button>
         </div>
       </div>
