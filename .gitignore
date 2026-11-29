@@ -91,3 +91,9 @@ data/router/keys/
 data/vibe/state.json
 data/vibe/journal.jsonl
 data/vibe/confirmations.json
+
+# === Sandbox runtime (lane5 SANDBOX, issue #116, R-060/R-061): policy/journal/config не коммитим (каталог README — в git) ===
+data/sandbox/policy.json
+data/sandbox/violations.jsonl
+data/sandbox/config.json
+data/sandbox/*.tmp

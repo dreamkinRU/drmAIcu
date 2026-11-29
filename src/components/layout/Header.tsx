@@ -218,6 +218,13 @@ export default function Header(props: HeaderProps) {
               </button>
             </Tooltip>
 
+            <Tooltip text="Sandbox (R-060/R-061): OS-sandbox сторонних плагинов/MCP — Windows AppContainer/restricted token, Linux namespaces+seccomp; allowlist сети/файлов, verify_package, журнал нарушений sandbox_violations_blocked" position="bottom">
+              <button onClick={() => setActiveTab('sandbox')} className={navBtnClass('sandbox')}>
+                <span>🛡️</span>
+                <span>Sandbox</span>
+              </button>
+            </Tooltip>
+
             <div className="flex items-center gap-1 shrink-0">
               <Tooltip text="Открыть мастер обновления" position="bottom">
                 <button onClick={() => setActiveTab('updates')} className={navBtnClass('updates')}>

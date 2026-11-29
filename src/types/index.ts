@@ -165,7 +165,8 @@ export type TabId =
   | 'auto'
   | 'router'
   | 'failover'
-  | 'vibe';
+  | 'vibe'
+  | 'sandbox';
 ;
 
 export type PluginStatus = 'installed' | 'disabled' | 'loading' | 'running' | 'error' | 'update_available' | 'incompatible';
@@ -1506,5 +1507,80 @@ export interface VibeMetricsResponse {
 export interface VibeJournalResponse {
   success: boolean;
   journal: VibeJournalEntry[];
+  error?: string;
+}
+
+export interface SandboxRuntimeInfo {
+  platform: string;
+  sandbox: string;
+  available: boolean;
+  detail: Record<string, unknown>;
+  checked_at?: string;
+}
+
+export interface SandboxWorkerPolicy {
+  enabled: boolean;
+  network?: string[];
+  files?: string[];
+}
+
+export interface SandboxPolicyData {
+  network: string[];
+  files: string[];
+  trusted_signers: string[];
+  enforce: boolean;
+  workers: Record<string, SandboxWorkerPolicy>;
+}
+
+export interface SandboxStatusResponse {
+  success: boolean;
+  correlation_id?: string;
+  runtime: SandboxRuntimeInfo;
+  policy: SandboxPolicyData;
+  counters: Record<string, number>;
+  resources?: unknown;
+  targets?: { metric: string };
+  error?: string;
+}
+
+export interface SandboxViolation {
+  ts: string;
+  kind: string;
+  target: string;
+  detail: string;
+  correlation_id?: string;
+}
+
+export interface SandboxVerifyResult {
+  ok: boolean;
+  reason: string;
+  signer: string;
+  hash: string;
+}
+
+export interface SandboxVerifyResponse {
+  success: boolean;
+  correlation_id?: string;
+  verification: SandboxVerifyResult;
+  error?: string;
+}
+
+export interface SandboxCheckResponse {
+  success: boolean;
+  correlation_id?: string;
+  kind: string;
+  target: string;
+  allowed: boolean;
+  policy_enforce?: boolean;
+  error?: string;
+}
+
+export interface SandboxAllowResponse {
+  success: boolean;
+  status?: string;
+  correlation_id?: string;
+  confirmation?: { id: string; expires_in?: number };
+  policy?: SandboxPolicyData;
+  code?: string;
   error?: string;
 }

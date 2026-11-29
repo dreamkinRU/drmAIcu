@@ -12,11 +12,18 @@ CRITICAL_PERMISSIONS = {
     'repos.history.drop',
 }
 
+# Lane5 SANDBOX (issue #116, R-060/R-061): allowlist сети/файлов плагина задаётся через permissions
+# вида `sandbox.net.<host>` / `sandbox.fs.<path>` — см. sandbox_allowlist() и core/sandbox/policy.py.
+SANDBOX_NET_PREFIX = 'sandbox.net.'
+SANDBOX_FS_PREFIX = 'sandbox.fs.'
+
 
 def permission_level(permission):
-    p = str(permission or '').split('.')
-    action = p[-1].lower() if p else ''
     full = str(permission or '').lower()
+    if full.startswith(SANDBOX_NET_PREFIX) or full.startswith(SANDBOX_FS_PREFIX):
+        return PermissionLevel.WRITE.value
+    p = full.split('.')
+    action = p[-1] if p else ''
     if full in CRITICAL_PERMISSIONS or action in ('merge', 'delete'):
         return PermissionLevel.CRITICAL.value
     if action in ('write', 'sync'):
@@ -109,3 +116,17 @@ class PermissionManager:
         with self._lock:
             self._grants.pop(plugin_id, None)
         self._save()
+
+
+def sandbox_allowlist(manifest_permissions):
+    """Allowlist сети/файлов плагина из задекларированных permissions: `sandbox.net.<host>`, `sandbox.fs.<path>`.
+
+    -> {'network': [...], 'files': [...]} — подаётся в SandboxPolicy.workers[plugin_id] (core/sandbox/policy.py)."""
+    net, files = [], []
+    for p in manifest_permissions or []:
+        pl = str(p)
+        if pl.startswith(SANDBOX_NET_PREFIX):
+            net.append(pl[len(SANDBOX_NET_PREFIX):])
+        elif pl.startswith(SANDBOX_FS_PREFIX):
+            files.append(pl[len(SANDBOX_FS_PREFIX):])
+    return {'network': sorted(set(net)), 'files': sorted(set(files))}
