@@ -115,6 +115,19 @@ class TTSEngine:
             return PiperBackend(voice_file, base_dir=self._base_dir)
         raise RuntimeError('tts voice model не найден: %s (см. data/voice/README.md — как скачать)' % voice_file)
 
+    def status(self):
+        """R-083: текущий TTS-статус — enabled/voice/speed + каталог голосов (installed-флаги)."""
+        cfg = self._cfg()
+        tts_cfg = cfg.get('tts') or {}
+        return {
+            'enabled': bool(tts_cfg.get('enabled', True)),
+            'voice': tts_cfg.get('voice'),
+            'speed': tts_cfg.get('speed', 1.0),
+            'min_speed': tts_cfg.get('min_speed', 0.5),
+            'max_speed': tts_cfg.get('max_speed', 2.0),
+            'voices': self.list_voices(),
+        }
+
     def synthesize(self, text, voice=None, speed=None):
         text = str(text or '').strip()
         if not text:
@@ -123,6 +136,8 @@ class TTSEngine:
             return {'success': False, 'code': 'text_too_long', 'error': 'text длиннее 2000 символов'}
         cfg = self._cfg()
         tts_cfg = cfg.get('tts') or {}
+        if not bool(tts_cfg.get('enabled', True)):
+            return {'success': False, 'code': 'tts_disabled', 'error': 'TTS выключен (tts.enabled=false, R-083)'}
         try:
             voice_id, info = self._resolve_voice(voice)
         except ValueError as e:
@@ -173,3 +188,7 @@ def get_engine():
 
 def synthesize(text, voice=None, speed=None):
     return get_engine().synthesize(text, voice=voice, speed=speed)
+
+
+def status():
+    return get_engine().status()

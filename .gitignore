@@ -60,12 +60,13 @@ data/mcp/servers.json
 data/mcp/*.tmp
 .pytest_atomicio_tmp/
 
-# === Voice runtime (lane3 VOICE): модели/ключи/journal не коммитить (каталог — data/voice/models.json + README) ===
+# === Voice runtime (lane3 VOICE + lane16 §8.4): модели/ключи/journal/STT-audit не коммитить (каталог — data/voice/models.json + README) ===
 data/voice/models/
 data/voice/keys/
 data/voice/journal.jsonl
 data/voice/config.json
 data/voice/consent.json
+data/voice/stt_audit.json
 # === Skills runtime (lane3 SKILL, R-038..R-041): локальный индекс, staging, бэкапы ===
 data/skills/index.json
 data/skills/.staging/

@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
-"""api.routes_voice — lane3 VOICE (issue #102, R-033..R-037): голосовой интерфейс, local-first.
+"""api.routes_voice — lane3 VOICE (issue #102, R-033..R-037) + lane16 VOICE (issue #136, §8.4: R-080/R-081/R-083): local-first.
 
-Read-only: GET /api/voice/status, /api/voice/models, /api/voice/metrics, /api/voice/journal.
+Read-only: GET /api/voice/status, /api/voice/models, /api/voice/metrics, /api/voice/journal,
+GET /api/voice/audit (R-080 матрица «модель → поддержка» + рекомендации), GET /api/voice/voices (R-083 TTS-статус),
+GET /api/voice/channel/state (R-081 микрофонный канал: индикация записи, local_only).
 Mutating (POST, guard: глобальный local_origin_guard в main.py + локальная проверка как в
 routes_system): /api/voice/transcribe (ASR), /api/voice/synthesize (TTS), /api/voice/turn
-(voice loop через Capability Gateway R-018), /api/voice/cloud-consent (R-037 opt-in, по умолчанию ВЫКЛ).
+(voice loop через Capability Gateway R-018), /api/voice/cloud-consent (R-037 opt-in, по умолчанию ВЫКЛ),
+POST /api/voice/audit/run (R-080 бенчмарк, сэмплы только локально), POST /api/voice/channel/push|reset (R-081),
+POST /api/voice/tts/config (R-083 voice/speed/enabled/speak_answers).
 Все ответы — JSONResponse({'success': ...}); метрики RAM/VRAM и voice.* — в core/obs (OBS-01),
 correlation ID — из X-Correlation-ID.
 """
@@ -16,7 +20,9 @@ from fastapi.responses import JSONResponse
 
 from core import obs as _obs
 from core.voice import asr as _asr
+from core.voice import channel as _channel
 from core.voice import loop as _loop
+from core.voice import stt_audit as _stt_audit
 from core.voice import store as _vstore
 from core.voice import tts as _tts
 from core.voice import vad as _vad
@@ -179,6 +185,159 @@ def s_voice_turn(payload: dict, request: Request = None):
               intent=r.get('intent'), capability=r.get('capability'),
               confirmation_required=r.get('confirmation_required'), e2e_ms=r.get('e2e_ms'))
     return JSONResponse(r)
+
+
+@router.get('/api/voice/audit')
+def s_voice_audit(request: Request):
+    """R-080 read-only: аудит локального STT — матрица «модель → поддержка» (ru/WER/VRAM/latency), runtime (backend/VRAM/installed), рекомендации + последний сохранённый отчёт (data/voice/stt_audit.json)."""
+    cid = _cid(request)
+    report = _stt_audit.audit()
+    _obs.emit('api.voice.audit', 'read stt audit', correlation_id=cid, path='/api/voice/audit')
+    return JSONResponse({'success': True, 'correlation_id': cid, 'audit': report, 'last_report': _stt_audit.load_report()})
+
+
+def _manager_transcribe(tier, audio, language):
+    """Бенчмарк R-080 через локальный ASR manager, local_only=True: сэмплы не уходят в облако."""
+    return _asr.get_manager().transcribe(audio, language=language, tier=tier, local_only=True)
+
+
+@router.post('/api/voice/audit/run')
+def s_voice_audit_run(payload: dict, request: Request = None):
+    """R-080 mutating: запустить аудит STT. benchmark=true + samples[{audio_b64, reference?, duration_sec?}] → замеры WER/latency p50/p95/RTF по tier'ам (только локально). Отчёт → data/voice/stt_audit.json + journal."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    benchmark = bool(payload.get('benchmark'))
+    raw_samples = payload.get('samples') if isinstance(payload.get('samples'), list) else []
+    tiers = payload.get('tiers') if isinstance(payload.get('tiers'), list) else None
+    language = str(payload.get('language') or 'ru')[:8] or 'ru'
+    samples = []
+    for s in raw_samples[:20]:
+        if not isinstance(s, dict):
+            continue
+        try:
+            audio = base64.b64decode(s.get('audio_b64') or '', validate=True)
+        except (binascii.Error, ValueError):
+            return JSONResponse({'success': False, 'code': 'invalid_base64',
+                                 'error': 'samples[].audio_b64 не валиден'}, status_code=400)
+        if not audio:
+            continue
+        dur = s.get('duration_sec')
+        try:
+            dur = float(dur) if dur is not None else None
+        except (TypeError, ValueError):
+            dur = None
+        samples.append({'audio': audio, 'reference': str(s.get('reference') or ''), 'duration_sec': dur})
+    report = _stt_audit.run_audit(samples=samples or None, tiers=tiers, transcribe_fn=_manager_transcribe,
+                                  language=language, benchmark=benchmark and bool(samples))
+    report['correlation_id'] = cid
+    _obs.emit('api.voice.audit_run', 'stt audit run via api', correlation_id=cid,
+              benchmark=report.get('benchmarks') is not None,
+              tiers=sorted((report.get('benchmarks') or {}).get('tiers', {}).keys()))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'report': report})
+
+
+@router.get('/api/voice/voices')
+def s_voice_voices(request: Request):
+    """R-083 read-only: TTS-статус — enabled/voice/speed (clamp min/max) + каталог голосов с installed-флагами."""
+    cid = _cid(request)
+    _obs.emit('api.voice.voices', 'read tts voices', correlation_id=cid, path='/api/voice/voices')
+    return JSONResponse({'success': True, 'correlation_id': cid, 'tts': _tts.get_engine().status()})
+
+
+@router.post('/api/voice/tts/config')
+def s_voice_tts_config(payload: dict, request: Request = None):
+    """R-083 mutating: настройка локального TTS-ответа — {voice?, speed?, enabled?, speak_answers?}. voice валидируется по каталогу, speed клампится min/max; speak_answers → loop.synthesize_answers (озвучка ответа агента)."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    cfg = _vstore.load_config()
+    tts_cfg = cfg.get('tts') or {}
+    patch = {'tts': {}}
+    if 'enabled' in payload:
+        patch['tts']['enabled'] = bool(payload.get('enabled'))
+    if payload.get('voice') is not None:
+        voice = str(payload.get('voice'))
+        known = [v.get('id') for v in _tts.get_engine().list_voices()]
+        if known and voice not in known:
+            return JSONResponse({'success': False, 'code': 'unknown_voice',
+                                 'error': 'unknown voice %r (есть: %s)' % (voice, ', '.join(known))}, status_code=400)
+        patch['tts']['voice'] = voice
+    if payload.get('speed') is not None:
+        try:
+            spd = float(payload.get('speed'))
+        except (TypeError, ValueError):
+            return JSONResponse({'success': False, 'code': 'invalid_speed', 'error': 'speed не число'}, status_code=400)
+        spd = max(float(tts_cfg.get('min_speed', 0.5)), min(float(tts_cfg.get('max_speed', 2.0)), spd))
+        patch['tts']['speed'] = round(spd, 3)
+    if 'speak_answers' in payload:
+        patch['loop'] = {'synthesize_answers': bool(payload.get('speak_answers'))}
+    if not any(patch.get(k) for k in ('tts', 'loop')):
+        return JSONResponse({'success': False, 'code': 'empty_patch',
+                             'error': 'нечего менять: voice/speed/enabled/speak_answers'}, status_code=400)
+    merged = _vstore.save_config(patch)
+    redacted = _vstore.redacted_config(merged)
+    _obs.inc('voice.tts.config')
+    _obs.emit('api.voice.tts_config', 'tts config via api', correlation_id=cid,
+              voice=(redacted.get('tts') or {}).get('voice'), speed=(redacted.get('tts') or {}).get('speed'),
+              enabled=(redacted.get('tts') or {}).get('enabled'))
+    _vstore.journal_append({'kind': 'tts_config', 'correlation_id': cid,
+                            'tts': {k: (redacted.get('tts') or {}).get(k) for k in ('enabled', 'voice', 'speed')},
+                            'loop': {'synthesize_answers': (redacted.get('loop') or {}).get('synthesize_answers')}})
+    return JSONResponse({'success': True, 'correlation_id': cid,
+                         'tts': redacted.get('tts'), 'loop': redacted.get('loop')})
+
+
+@router.get('/api/voice/channel/state')
+def s_voice_channel_state(request: Request):
+    """R-081 read-only: состояние микрофонного канала — recording (индикация записи), mode, vad_state, ptt, segments, local_only."""
+    cid = _cid(request)
+    _obs.emit('api.voice.channel_state', 'read channel state', correlation_id=cid, path='/api/voice/channel/state')
+    return JSONResponse({'success': True, 'correlation_id': cid, 'channel': _channel.get_channel().state()})
+
+
+@router.post('/api/voice/channel/push')
+def s_voice_channel_push(payload: dict, request: Request = None):
+    """R-081 mutating: PCM16-кадр микрофона {chunk_b64, ptt?, transcribe?} → VAD/PTT → сегмент → ASR local_only (аудио не уходит в облако). chunk_b64 может быть пустым при наличии ptt (press/release)."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    ptt = payload.get('ptt')
+    ptt = None if ptt is None else bool(ptt)
+    transcribe = payload.get('transcribe')
+    transcribe = True if transcribe is None else bool(transcribe)
+    chunk_b64 = payload.get('chunk_b64')
+    if ptt is None and (not isinstance(chunk_b64, str) or not chunk_b64):
+        return JSONResponse({'success': False, 'code': 'empty_chunk',
+                             'error': 'chunk_b64 обязателен (или передайте ptt=true/false)'}, status_code=400)
+    chunk = b''
+    if isinstance(chunk_b64, str) and chunk_b64:
+        try:
+            chunk = base64.b64decode(chunk_b64, validate=True)
+        except (binascii.Error, ValueError) as e:
+            return JSONResponse({'success': False, 'code': 'invalid_base64',
+                                 'error': 'chunk_b64 не валиден: %s' % e}, status_code=400)
+    res = _channel.get_channel().feed(chunk, ptt=ptt, transcribe=transcribe)
+    _obs.emit('api.voice.channel_push', 'mic chunk via api', correlation_id=cid, bytes=len(chunk), ptt=ptt,
+              recording=res.get('recording'), segment=bool(res.get('segment')))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'channel': _channel.get_channel().state(),
+                         'events': res.get('events'), 'segment': res.get('segment'),
+                         'recording': res.get('recording'), 'vad_state': res.get('vad_state')})
+
+
+@router.post('/api/voice/channel/reset')
+def s_voice_channel_reset(payload: dict, request: Request = None):
+    """R-081 mutating: сброс микрофонного канала (буфер, VAD, PTT, счётчик сегментов)."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    st = _channel.get_channel().reset()
+    _obs.emit('api.voice.channel_reset', 'channel reset via api', correlation_id=cid)
+    return JSONResponse({'success': True, 'correlation_id': cid, 'channel': st})
 
 
 @router.post('/api/voice/cloud-consent')

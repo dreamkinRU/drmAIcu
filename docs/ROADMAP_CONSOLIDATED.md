@@ -160,10 +160,10 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 
 | R-ID | Orig | Задача | P | Статус |
 |---|---|---|---|---|
-| R-080 | VOICE-01 | Выбор локального STT: русский язык, размер/квант модели, VRAM, задержка; кандидаты из реестра R-072 | P1 | AUDIT |
-| R-081 | VOICE-02 | Микрофонный канал: VAD, push-to-talk, постоянная индикация записи, полное локальное распознавание; аудио не покидает машину | P1 | OPEN после R-080 |
+| R-080 | VOICE-01 | Выбор локального STT: русский язык, размер/квант модели, VRAM, задержка; кандидаты из реестра R-072 | P1 | DONE (lane16 VOICE, issue #136) |
+| R-081 | VOICE-02 | Микрофонный канал: VAD, push-to-talk, постоянная индикация записи, полное локальное распознавание; аудио не покидает машину | P1 | DONE (lane16 VOICE, issue #136) |
 | R-082 | VOICE-03 | Intent-слой: речь → структурированное намерение → вызов capability через Gateway; тот же путь, что и текстовый консольный запрос | P2 | OPEN после R-081 |
-| R-083 | VOICE-04 | Локальный TTS-ответ: синтез речи локально, настройка голоса/скорости, отключаемый | P2 | OPEN |
+| R-083 | VOICE-04 | Локальный TTS-ответ: синтез речи локально, настройка голоса/скорости, отключаемый | P2 | DONE (lane16 VOICE, issue #136) |
 | R-084 | VOICE-05 | Диалог и прерывания: контекст диалога, barge-in, wake word — только после стабильности R-081..R-083 | P3 | OPEN |
 
 ### 8.5 Фаза 4 — действия на экране и с файлами ПК (ориентир v4.6–4.9)
@@ -475,6 +475,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE9-AUTO | 29.11.2026 | Issue #124, ветка `vibe/lane9-auto-phase-e-df2011` (draft PR): R-064 PROPOSED→DONE — автономный долгий цикл поверх vibe+council+checkpoint: `core/vibe/auto.py` (`AutoLoop`: задача → план (LLM, deterministic fallback) → шаги = `VibeLoop.run` (generate→preview→self-check→[apply]) → council R-057 на спорных шагах → checkpoint R-058 после каждого шага → продолжение; kill-switch `stop(cycle_id)`/`kill_all()` → `killed` между шагами + journal; лимиты `max_tasks`/`max_hours`/`max_tasks_per_hour` → `limit_reached`; метрика `auto_loop_tasks_per_hour` (gauge core/obs + `/api/vibe/auto/metrics`); CRITICAL-шаг только со single-use token TTL 15 мин (семантика Capability Gateway R-018) — без валидного токена не выполняется, цикл в `awaiting_confirmation`, resume с token применяет и продолжает; kill -9 → resume продолжает цикл с последней контрольной точки), REST `api/routes_vibe.py` (`/api/vibe/auto/*`: read-only GET + POST start/stop/resume/kill под origin-guard SEC-01), UI «AUTO (R-064)» в `VibeTab.tsx` + типы `src/types/index.ts`, `data/vibe/auto/` (.gitignore + README), `docs/VIBE.md` §10, `tests/test_vibe_auto.py` (15, моки LLM); ROADMAP §7 R-064 → DONE; CHANGELOG append (CRLF); version НЕ повышена (релиз v3.19.20 — после merge lane9–lane13) |
 | RELEASE-3.19.20 | 29.11.2026 | Wave 2 закрыта: R-162 (UPD-07), R-074/R-075, R-077/R-078, R-064 все DONE; аудит R-066..R-068 — отчёты в docs/AUDIT_*.md; PR #129–#133 (lane9–lane13) смержены; релиз v3.19.20; далее §8 фазы 1–5 по аудитам |
 | RELEASE-3.19.21 | 29.11.2026 | UX wave 2: R-163..R-167 DONE (MD-таб, fix-backends, cleanup v2, архив roadmap, UI-proposals); roadmap slimmed → ROADMAP_ARCHIVE.md; релиз v3.19.21 |
+| LANE16-VOICE | 29.11.2026 | Issue #136, ветка `vibe/lane16-voice-fb847e` (draft PR): R-080/R-081/R-083 AUDIT/OPEN→DONE — STT-аудит `core/voice/stt_audit.py` (матрица «модель → поддержка», бенчмарк WER/latency p50/p95/RTF только локально, отчёт `data/voice/stt_audit.json` в .gitignore), микрофонный канал `core/voice/channel.py` (VAD+PTT, индикация записи, ASR local_only — аудио не уходит в облако, cloud только opt-in R-037), TTS-ответ (`tts.enabled`/voice/speed/speak_answers); REST `api/routes_voice.py`: +GET /api/voice/audit, +POST /api/voice/audit/run, +GET /api/voice/voices, +POST /api/voice/tts/config, +GET /api/voice/channel/state, +POST /api/voice/channel/push|reset (mutating — origin-guard); UI VoiceTab + `src/services/voice.ts` + types; `docs/VOICE.md`; тесты `tests/test_voice_stt_audit.py` + `tests/test_voice_channel.py` (моки, без моделей); CHANGELOG append (CRLF); CI green (pytest + typecheck/build) |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

@@ -850,3 +850,14 @@
 - Управление агентами с магазином.
 - Улучшенные провайдеры с мониторингом RAM/VRAM.
 - Анализ кода с предложениями по исправлению.
+
+---
+
+## LANE16-VOICE (draft, issue #136) — 29.11.2026 — §8.4 R-080/R-081/R-083 → DONE (ветка `vibe/lane16-voice-fb847e`)
+
+- **R-080 · STT-аудит AUDIT→DONE** — новый `core/voice/stt_audit.py`: матрица «модель → поддержка» (ru/WER-оценка/disk/params/VRAM/latency/RTF/роль), бенчмарк tier'ов на сэмплах (WER, latency p50/p95, RTF — только локально, local_only), рекомендации (preferred tier по свободной VRAM, long-audio → large-v3, ADR-14), отчёт `data/voice/stt_audit.json` (в .gitignore, не коммитится); REST `GET /api/voice/audit` + `POST /api/voice/audit/run`; дефолтные цели `asr.audit` (wer_target 0.12, p95_ms_target 1500) в `core/voice/store.py`.
+- **R-081 · микрофонный канал DONE** — новый `core/voice/channel.py`: PCM16 → VAD (R-034) или push-to-talk → сегмент → WAV (stdlib `wave`) → ASR `local_only=True` (`core/voice/asr.py`: при local_only cloud fallback НЕ вызывается — аудио не покидает машину; cloud — только явный opt-in R-037 вне канала); индикация записи (`state().recording`, gauge `voice.channel.recording`), метрики `voice.channel.frames/segments/ptt`, journal kind `channel`; REST `GET /api/voice/channel/state`, `POST /api/voice/channel/push|reset`.
+- **R-083 · локальный TTS-ответ DONE** — `tts.enabled` (отключаемый) + `TTSEngine.status()` в `core/voice/tts.py`, voice из каталога, speed clamp min/max, `speak_answers` → `loop.synthesize_answers` (озвучка ответа агента); REST `GET /api/voice/voices`, `POST /api/voice/tts/config` (voice валидируется по каталогу, speed клампится).
+- **Файлы lane16**: `core/voice/{stt_audit,channel}.py` + правки `asr.py`/`tts.py`/`store.py`/`__init__.py`; `api/routes_voice.py` (новые эндпоинты; mutating — origin-guard); `src/components/tabs/VoiceTab.tsx` + новый `src/services/voice.ts` + `src/types/index.ts`; `docs/VOICE.md` (секции R-080/081/083); `.gitignore` (`data/voice/stt_audit.json`); `docs/ROADMAP_CONSOLIDATED.md` §8.4 → DONE + §13 append.
+- **Тесты**: `tests/test_voice_stt_audit.py` + `tests/test_voice_channel.py` (моки ASR/TTS/аудио, без скачивания моделей; e2e REST slim-окружение, origin-guard 403 без Origin, `/api/security/audit` покрывает новые mutating-роуты); voice-тесты 70 passed; `npm run typecheck` + `npm run build` чисто.
+- **Версия НЕ повышена** (запрещённая зона lane16 — релиз v3.19.22 после merge — владелец релиза).

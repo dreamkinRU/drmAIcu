@@ -815,6 +815,8 @@ export interface VoiceJournalEntry {
   elapsed_ms?: number;
   cloud_asr_enabled?: boolean;
   note?: string;
+  duration_sec?: number;
+  preferred_tier?: string;
 }
 
 export interface VoiceJournalResponse {
@@ -849,6 +851,146 @@ export interface VoiceSynthResponse {
   speed?: number;
   elapsed_ms?: number;
   correlation_id?: string;
+}
+
+// === Voice lane16 (§8.4, issue #136): R-080 STT-аудит, R-081 микрофонный канал, R-083 TTS-ответ ===
+
+export interface VoiceAuditRow {
+  tier: string;
+  model: string;
+  repo?: string;
+  vram_gb: number;
+  disk_gb?: number | null;
+  params_m?: number | null;
+  ru: string;
+  wer_ru_est?: number | null;
+  latency_class?: string | null;
+  rtf_est?: number | null;
+  role?: string;
+  installed: boolean;
+  bytes: number;
+}
+
+export interface VoiceAuditRecommendations {
+  preferred_tier: string;
+  long_audio_tier: string;
+  notes: string[];
+}
+
+export interface VoiceAuditTargets {
+  wer_target: number;
+  p95_ms_target: number;
+  report_file?: string;
+}
+
+export interface VoiceAuditReport {
+  schema_version: number;
+  generated_at: string;
+  language: string;
+  matrix: VoiceAuditRow[];
+  runtime: Record<string, unknown>;
+  benchmarks?: { language: string; tiers: Record<string, Record<string, unknown>> } | null;
+  recommendations: VoiceAuditRecommendations;
+  targets: VoiceAuditTargets;
+  last_report_at?: string | null;
+  correlation_id?: string;
+}
+
+export interface VoiceAuditResponse {
+  success: boolean;
+  correlation_id?: string;
+  audit: VoiceAuditReport;
+  last_report?: VoiceAuditReport | null;
+  error?: string;
+}
+
+export interface VoiceAuditRunResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  report?: VoiceAuditReport;
+}
+
+export interface VoiceChannelEvent {
+  type: string;
+  ts?: number;
+  [key: string]: unknown;
+}
+
+export interface VoiceChannelSegment {
+  index: number;
+  mode: string;
+  duration_sec: number;
+  bytes: number;
+  transcript?: string | null;
+  asr?: Record<string, unknown> | null;
+}
+
+export interface VoiceChannelState {
+  recording: boolean;
+  mode: string;
+  vad_state: string;
+  ptt: boolean;
+  segments: number;
+  buffered_bytes: number;
+  sample_rate: number;
+  local_only: boolean;
+  cloud: string;
+  last_transcript?: string | null;
+}
+
+export interface VoiceChannelStateResponse {
+  success: boolean;
+  correlation_id?: string;
+  channel: VoiceChannelState;
+  error?: string;
+}
+
+export interface VoiceChannelPushResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  channel: VoiceChannelState;
+  events?: VoiceChannelEvent[];
+  segment?: VoiceChannelSegment | null;
+  recording: boolean;
+  vad_state: string;
+}
+
+export interface VoiceVoiceInfo {
+  id: string;
+  language?: string;
+  quality?: string;
+  url?: string;
+  installed: boolean;
+  bytes: number;
+}
+
+export interface VoiceTtsStatus {
+  enabled: boolean;
+  voice?: string;
+  speed: number;
+  min_speed: number;
+  max_speed: number;
+  voices: VoiceVoiceInfo[];
+}
+
+export interface VoiceVoicesResponse {
+  success: boolean;
+  correlation_id?: string;
+  tts: VoiceTtsStatus;
+  error?: string;
+}
+
+export interface VoiceTtsConfigResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  tts?: Record<string, unknown>;
+  loop?: Record<string, unknown>;
 }
 
 // === Навыки (SKILL, lane3 Phase B: R-038..R-041) — markdown-first, capabilities через Gateway ===

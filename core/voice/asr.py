@@ -260,7 +260,9 @@ class ASRManager:
                 'model': str(cloud_cfg.get('provider') or 'cloud'), 'backend': 'cloud',
                 'confidence': (data or {}).get('confidence'), 'elapsed_ms': elapsed_ms, 'retries': 1}
 
-    def transcribe(self, audio_bytes, language='ru', tier=None, duration_sec=None, consent=None):
+    def transcribe(self, audio_bytes, language='ru', tier=None, duration_sec=None, consent=None, local_only=False):
+        """local_only=True (R-081 микрофонный канал): при ошибке локального ASR НЕ обращаться к cloud fallback —
+        аудио не покидает машину; вернуть local_asr_failed. Cloud — только явный opt-in вне канала (R-037)."""
         cfg = self._cfg()
         asr_cfg = cfg.get('asr') or {}
         if not audio_bytes:
@@ -308,6 +310,12 @@ class ASRManager:
                 last_error = e
                 _obs.emit('voice.asr', 'asr local failed', level='error', tier=chosen, error=str(e)[:120])
                 break
+        if local_only:
+            _obs.emit('voice.asr', 'asr local-only: cloud fallback отключён (R-081)', level='warning',
+                      tier=chosen, error=str(last_error)[:120])
+            return {'success': False, 'code': 'local_asr_failed', 'backend': 'local', 'local_only': True,
+                    'tier': chosen, 'model': TIERS[chosen]['model'],
+                    'error': 'локальный ASR недоступен, cloud fallback запрещён (local_only): %s' % str(last_error)[:200]}
         return self._cloud_fallback(audio_bytes, language, cfg, consent, reason='local_error: %s' % str(last_error)[:120])
 
 
@@ -323,6 +331,6 @@ def get_manager():
         return _MANAGER
 
 
-def transcribe(audio_bytes, language='ru', tier=None, duration_sec=None, consent=None):
+def transcribe(audio_bytes, language='ru', tier=None, duration_sec=None, consent=None, local_only=False):
     return get_manager().transcribe(audio_bytes, language=language, tier=tier,
-                                    duration_sec=duration_sec, consent=consent)
+                                    duration_sec=duration_sec, consent=consent, local_only=local_only)
