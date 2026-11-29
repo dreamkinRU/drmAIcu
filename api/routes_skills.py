@@ -5,6 +5,9 @@
   exec через gateway (core/plugins), метрики skill_execution_latency_p50.
 - R-040: редактор .md-навыков \u2014 create/update/validate/preview diff/rollback/delete.
 - R-041: локальный индекс пакетов (index.json) и импорт (diff rev/validate + sha256, injection отключен).
+- R-076 (lane14 SKILL-IMPORT, issue #134): import-before-trust — `POST /api/skills/import/preview`
+  (diff + checks + single-use review_token, без записи), `POST /api/skills/import` с опциональным
+  `review_token`, `GET /api/skills/{name}/verify` (rev/validate установленного: sha256 vs index.json).
 
 Регистрация \u2014 одна строка в api/__init__.py (ALL_ROUTERS); main.py монтирует все роутеры сам.
 Mutating-запросы защищены глобальным local_origin_guard middleware (require_origin=True, SEC-01/R-014).
@@ -80,6 +83,14 @@ def skill_source(name: str):
         return err('skill not found: %s' % name, 'not_found', 404)
     return ok(name=name, files={SKILL_MD: src[0], TOOL_SCHEMA: src[1]})
 
+@router.get('/{name}/verify')
+def skill_verify(name: str):
+    """R-076 (lane14): rev/validate установленного пакета — sha256 файлов на диске vs index.json (read-only)."""
+    r = get_skill_manager().validate_installed(name)
+    if r.get('code') == 'not_found':
+        return JSONResponse(r, status_code=404)
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
 
 # --- exec через Capability Gateway (R-039) ---
 
@@ -94,15 +105,31 @@ async def skills_exec(request: Request):
     return JSONResponse(r, status_code=200 if r.get('success') else 400)
 
 
-# --- импорт пакетов (R-041) ---
+# --- импорт пакетов: import-before-trust (R-041 + R-076, lane14, issue #134) ---
 
-@router.post('/import')
-async def skills_import(request: Request):
+@router.post('/import/preview')
+async def skills_import_preview(request: Request):
+    """R-076: diff-просмотр пакета ДО установки (никаких записей; POST — под origin-guard): scan/injection,
+    manifest (подпись + hash проверяются всегда), sandbox-контракт (fail closed если недоступен),
+    contract validate, unified diff, single-use review_token для последующего /import."""
     body = await _json(request)
     source = body.get('source')
     if not isinstance(source, str) or not source.strip():
-        return err('source required (local package directory)', 'invalid_source')
-    r = get_skill_manager().import_package(source.strip())
+        return err('source required (local package directory or .zip)', 'invalid_source')
+    r = get_skill_manager().preview_import(source.strip())
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
+
+@router.post('/import')
+async def skills_import(request: Request):
+    """R-041/R-076: импорт локального пакета (dir или .zip). Опциональный `review_token` из /import/preview —
+    single-use, привязан к source + content hash; rev/validate обязателен, sha256 файлов → index.json."""
+    body = await _json(request)
+    source = body.get('source')
+    if not isinstance(source, str) or not source.strip():
+        return err('source required (local package directory or .zip)', 'invalid_source')
+    r = get_skill_manager().import_package(source.strip(),
+                                           review_token=body.get('review_token') or None)
     return JSONResponse(r, status_code=200 if r.get('success') else 422)
 
 

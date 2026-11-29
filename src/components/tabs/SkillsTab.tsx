@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SkillsCtl } from '../../hooks/useSkills';
-import type { FileOpResult, SkillExecResult, SkillInfo, SkillPreviewResult } from '../../types';
+import type { FileOpResult, SkillExecResult, SkillImportPreviewResult, SkillInfo, SkillPreviewResult, SkillVerifyResult } from '../../types';
 import { fetchSkillSource } from '../../services/skills';
 
 interface SkillsTabProps {
@@ -44,7 +44,9 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
   const [execToken, setExecToken] = useState('');
   const [execResult, setExecResult] = useState<SkillExecResult | null>(null);
   const [importSource, setImportSource] = useState('');
+  const [importPreview, setImportPreview] = useState<SkillImportPreviewResult | null>(null);
   const [importResult, setImportResult] = useState<SkillPreviewResult | null>(null);
+  const [verifyResult, setVerifyResult] = useState<SkillVerifyResult | null>(null);
   const [mktPath, setMktPath] = useState('');
   const [mktKeyId, setMktKeyId] = useState('local-dev');
   const [mktResult, setMktResult] = useState<Record<string, unknown> | null>(null);
@@ -154,13 +156,30 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
     });
   }, [ctl, execCap, execParams, execToken, run]);
 
+  const onPreviewImport = useCallback(() => {
+    if (!importSource.trim()) return;
+    void run(async () => {
+      const r = await ctl.previewImport(importSource.trim());
+      setImportPreview(r);
+      setImportResult(null);
+    });
+  }, [ctl, importSource, run]);
+
   const onImport = useCallback(() => {
     if (!importSource.trim()) return;
     void run(async () => {
-      const r = await ctl.importPkg(importSource.trim());
+      const r = await ctl.importPkg(importSource.trim(), importPreview?.review_token);
       setImportResult(r as SkillPreviewResult);
+      if (r.success) setImportPreview(null);
     });
-  }, [ctl, importSource, run]);
+  }, [ctl, importSource, importPreview, run]);
+
+  const onVerify = useCallback(() => {
+    if (!selected) return;
+    void run(async () => {
+      setVerifyResult(await ctl.verify(selected));
+    });
+  }, [ctl, selected, run]);
 
   const onMktSign = useCallback(() => {
     if (!mktPath.trim()) return;
@@ -337,6 +356,9 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
                   >
                     ↩ Откат
                   </button>
+                  <button type="button" className={btnGhost} onClick={onVerify} disabled={busy}>
+                    🛡 Verify
+                  </button>
                   <button
                     type="button"
                     className={btnDanger}
@@ -358,6 +380,16 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
               {validateErrors && (
                 <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300 font-mono whitespace-pre-wrap">
                   {validateErrors.length > 0 ? validateErrors.join('\n') : 'Валидация пройдена'}
+                </div>
+              )}
+
+              {verifyResult && (
+                <div role="status" className={`rounded-lg border px-3 py-2 text-xs font-mono whitespace-pre-wrap ${
+                  verifyResult.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' : 'border-red-500/40 bg-red-500/10 text-red-200'
+                }`}>
+                  {verifyResult.ok
+                    ? `rev/validate OK: ${verifyResult.name} rev ${verifyResult.rev ?? '—'} (sha256 файлов = index.json)`
+                    : `rev/validate FAIL: ${JSON.stringify(verifyResult.mismatches ?? verifyResult.errors ?? verifyResult.error ?? verifyResult.code ?? '')}`}
                 </div>
               )}
 
@@ -435,12 +467,43 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
             <p className="text-[11px] text-gray-500">
               Импорт = diff rev/validate + sha256 в index.json. Injection отключён: только skill.md + tool.schema.json, код не исполняется. Публикации нет (ADR-07).
             </p>
-            <div className="flex gap-2">
-              <input className={`${inputCls} flex-1`} placeholder="путь к локальному пакету (каталог со skill.md + tool.schema.json)" value={importSource} onChange={e => setImportSource(e.target.value)} />
+            <div className="flex gap-2 flex-wrap">
+              <input className={`${inputCls} flex-1 min-w-52`} placeholder="путь к локальному пакету (каталог или .zip: skill.md + tool.schema.json)" value={importSource} onChange={e => setImportSource(e.target.value)} />
+              <button type="button" className={btnGhost} onClick={onPreviewImport} disabled={busy || !importSource.trim()}>
+                👁 Preview
+              </button>
               <button type="button" className={btnPrimary} onClick={onImport} disabled={busy || !importSource.trim()}>
                 ⇩ Импорт
               </button>
             </div>
+            {importPreview && (
+              <div className={`rounded-lg border p-3 space-y-2 ${importPreview.success ? 'border-cyan-500/30 bg-cyan-500/5' : 'border-amber-500/40 bg-amber-500/5'}`}>
+                <div className="flex gap-2 flex-wrap text-[11px] font-mono">
+                  <span className="text-gray-200">{importPreview.name ?? '?'} v{importPreview.version ?? '—'}</span>
+                  <span className={`px-1.5 py-0.5 rounded border ${importPreview.checks?.injection.ok ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-red-500/15 text-red-300 border-red-500/40'}`}>
+                    injection {importPreview.checks?.injection.ok ? 'OK' : importPreview.checks?.injection.reason ?? 'FAIL'}
+                  </span>
+                  <span className={`px-1.5 py-0.5 rounded border ${importPreview.checks?.manifest.present ? (importPreview.checks.manifest.ok ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-red-500/15 text-red-300 border-red-500/40') : 'bg-gray-800 text-gray-400 border-gray-700'}`}>
+                    manifest {importPreview.checks?.manifest.present ? (importPreview.checks.manifest.ok ? `signed ${importPreview.checks.manifest.signer}` : importPreview.checks.manifest.reason) : 'unsigned'}
+                  </span>
+                  <span className={`px-1.5 py-0.5 rounded border ${importPreview.checks?.sandbox.ok ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-amber-500/15 text-amber-300 border-amber-500/40'}`}>
+                    sandbox {importPreview.checks?.sandbox.reason ?? (importPreview.checks?.sandbox.ok ? 'ok' : '—')}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded border bg-blue-500/15 text-blue-300 border-blue-500/30">
+                    default access {importPreview.checks?.access_default ?? 'READ'}
+                  </span>
+                  {importPreview.review_token && (
+                    <span className="px-1.5 py-0.5 rounded border bg-gray-800 text-gray-400 border-gray-700">review_token single-use (TTL {importPreview.review_token_ttl}s)</span>
+                  )}
+                </div>
+                {importPreview.errors && importPreview.errors.length > 0 && (
+                  <div role="alert" className="text-[11px] text-red-300 font-mono whitespace-pre-wrap">{importPreview.errors.join('\n')}</div>
+                )}
+                <pre className="max-h-40 overflow-auto rounded-lg border border-gray-800 bg-gray-950/80 p-2 text-[11px] font-mono text-gray-300 whitespace-pre-wrap">
+                  {importPreview.diff || '(без изменений)'}
+                </pre>
+              </div>
+            )}
             {importResult && (
               <pre role="status" className={`max-h-40 overflow-auto rounded-lg border p-3 text-[11px] font-mono whitespace-pre-wrap ${
                 importResult.success ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200' : 'border-red-500/40 bg-red-500/5 text-red-200'
@@ -453,9 +516,11 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
                 <div className="text-xs text-gray-500">Индекс пуст.</div>
               )}
               {index && Object.entries(index.packages).map(([name, e]) => (
-                <div key={name} className="text-xs font-mono rounded-lg border border-gray-800 bg-gray-950/60 px-2 py-1.5 flex gap-2 flex-wrap">
+                <div key={name} className="text-xs font-mono rounded-lg border border-gray-800 bg-gray-950/60 px-2 py-1.5 flex gap-2 flex-wrap items-center">
                   <span className="text-gray-200">{name}</span>
                   <span className="text-gray-500">v{e.version}</span>
+                  {e.rev && <span className="px-1.5 py-0.5 rounded border bg-cyan-500/10 text-cyan-300 border-cyan-500/30">rev {e.rev.slice(-12)}</span>}
+                  {e.signed && <span className="px-1.5 py-0.5 rounded border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">signed</span>}
                   {Object.entries(e.files).map(([f, sha]) => (
                     <span key={f} className="text-gray-500">{f}:{sha.slice(0, 12)}…</span>
                   ))}

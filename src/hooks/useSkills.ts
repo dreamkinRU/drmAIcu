@@ -9,11 +9,13 @@ import {
   MarketplaceVerifyResult,
   SkillCapabilityInfo,
   SkillContractInfo,
+  SkillImportPreviewResult,
   SkillImportResult,
   SkillIndex,
   SkillInfo,
   SkillMetrics,
   SkillPreviewResult,
+  SkillVerifyResult,
 } from '../types';
 import {
   createSkill,
@@ -29,12 +31,14 @@ import {
   importSkillPackage,
   installMarketplacePackage,
   previewSkillDiff,
+  previewSkillImport,
   revokeMarketplacePackage,
   rollbackSkill,
   signMarketplacePackage,
   updateSkill,
   validateSkillDraft,
   verifyMarketplacePackage,
+  verifySkill,
 } from '../services/skills';
 import { POLL_INTERVALS } from '../utils/constants';
 
@@ -126,12 +130,22 @@ export function useSkills() {
     return r;
   }, [refresh]);
 
-  const importPkg = useCallback(async (source: string): Promise<SkillImportResult> => {
-    const r = await importSkillPackage(source);
-    notify(r.success, `Пакет импортирован: ${r.name ?? source}`, r.error || 'импорт не удался');
+  const previewImport = useCallback(async (source: string): Promise<SkillImportPreviewResult> => {
+    return previewSkillImport(source);
+  }, []);
+
+  const importPkg = useCallback(async (source: string, reviewToken?: string): Promise<SkillImportResult> => {
+    const r = await importSkillPackage(source, reviewToken);
+    notify(r.success, `Пакет импортирован: ${r.name ?? source} (rev ${r.rev ?? '—'})`, r.error || 'импорт не удался');
     await refresh();
     return r;
   }, [notify, refresh]);
+
+  const verify = useCallback(async (name: string): Promise<SkillVerifyResult> => {
+    const r = await verifySkill(name);
+    notify(r.ok === true, `${name}: rev/validate OK (sha256 vs index)`, r.ok === false ? `${name}: mismatch — ${JSON.stringify(r.mismatches ?? r.errors ?? r.error ?? '')}` : 'verify не удался');
+    return r;
+  }, [notify]);
 
   const mktSign = useCallback(async (path: string, keyId: string): Promise<MarketplaceSignResult> => {
     const r = await signMarketplacePackage(path, keyId);
@@ -167,7 +181,7 @@ export function useSkills() {
 
   return {
     skills, capabilities, metrics, index, mkt, mktAudit, contract, loading, notice, setNotice,
-    refresh, create, update, validate, preview, rollback, remove, exec, importPkg,
+    refresh, create, update, validate, preview, rollback, remove, exec, previewImport, importPkg, verify,
     mktSign, mktVerify, mktInstall, mktRevoke, fileOp,
   };
 }

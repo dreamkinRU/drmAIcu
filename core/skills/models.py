@@ -246,6 +246,9 @@ class SkillRecord:
     loaded_at: str = ''
     contract_version: str = SKILL_FORMAT_VERSION
     access: str = ''
+    # R-076 (lane14): True, если навык попал в data/skills через импорт пакета (запись в index.json) —
+    # тогда default access минимальный (READ), а не резолвится из permission level gateway.
+    imported: bool = False
 
     @property
     def valid(self):

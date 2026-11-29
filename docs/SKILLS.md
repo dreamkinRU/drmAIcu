@@ -41,7 +41,7 @@ capabilities: [repos.status, repos.log, repos.sync_preview]
 
 - **load**: сканирует `data/skills/`, парсит и валидирует каждый каталог; невалидный скилл не роняет загрузку — попадает в список с `valid: false` и `errors: [...]`.
 - **cache + hot-reload**: кэш `name → SkillRecord`, сигнатура = `(mtime_ns, size)` обоих файлов; каждый read (list/get/exec/capabilities) сравнивает сигнатуры и перечитывает только изменённые каталоги.
-- **capabilities**: `GET /api/skills/capabilities` отдаёт `<skill>.<cap>` в формате gateway (`id`, `target`, `permission`, `policy`, `schema`, `source: "skill:<name>"`); permission/policy резолвятся из registry плагина-источника.
+- **capabilities**: `GET /api/skills/capabilities` отдает `<skill>.<cap>` в формате gateway: `id`, `name`, `skill`, `target`, `permission`, `level` (нормализованный класс read/write/critical — фикс аудита R-067 в своих файлах core/skills/**, не строка permission), `policy`, `access`, `contract_version`, `schema`, `description`, `source: "skill:<name>"`; permission/policy/level резолвятся из registry плагина-источника; для импортированного пакета (R-076, §8) без явного access default минимальный READ.
 - **exec**: `POST /api/skills/exec` `{capability, params, confirmation_token?}` → валидация id и params по schema → делегирование в Capability Gateway плагинов `PluginManager.exec(<plugin>, <cap>, params, token)` (permissions + single-use confirmation token, TTL 15 мин, params-hash). Без прямых side-effects.
 - **Ошибки — структурные, не падение**: `invalid_capability_id`, `unknown_capability`, `invalid_params`, `plugin_not_running`, `permission_denied`, `confirmation_invalid` (replay/expired token), `unexpected_confirmation`, `capability_failed`, `gateway_unavailable`.
 - **Метрика**: `skill_execution_latency_p50` ≤ 200 ms — кольцо последних 512 вызовов + `core/obs` (`skills_exec_total`, `skills_exec_error_total`, gauge `skill_execution_latency_p50_ms`); `GET /api/skills/metrics`.
@@ -56,8 +56,10 @@ capabilities: [repos.status, repos.log, repos.sync_preview]
 | GET | `/api/skills/index` | локальный индекс пакетов (read-only, R-041) |
 | GET | `/api/skills/{name}` | детали навыка (schema, instructions, files sha256) |
 | GET | `/api/skills/{name}/source` | сырой `skill.md` + `tool.schema.json` |
+| GET | `/api/skills/{name}/verify` | rev/validate установленного пакета: sha256 файлов на диске vs index.json (read-only, R-076) |
 | POST | `/api/skills/exec` | exec capability через gateway |
-| POST | `/api/skills/import` | импорт локального пакета (R-041) |
+| POST | `/api/skills/import/preview` | diff-просмотр пакета ДО установки + checks (injection/manifest/sandbox) + single-use review_token (R-076, §8) |
+| POST | `/api/skills/import` | импорт локального пакета dir/.zip; опциональный review_token из preview (R-041 + R-076) |
 | POST | `/api/skills` | создать навык (валидация до записи) |
 | PUT | `/api/skills/{name}` | обновить (rev-бэкап, fail-closed откат при невалидном) |
 | POST | `/api/skills/{name}/validate` | dry-run валидация черновика |
@@ -77,7 +79,7 @@ capabilities: [repos.status, repos.log, repos.sync_preview]
 
 Импорт (`POST /api/skills/import` `{source: <локальный каталог>}`) = **diff rev/validate + хеш в манифесте**: пакет валидируется до любой записи, staging в `data/skills/.staging/`, unified diff против установленного, применение с rev-бэкапом в `data/skills/.backups/<name>/<rev>/`, sha256 обоих файлов пишется в index.json.
 
-**Injection отключен**: пакет может содержать только `skill.md` + `tool.schema.json`; любые другие файлы, symlink/reparse → `injection_rejected`; код пакета никогда не исполняется (скиллы — данные, не код). **Без публикации v1.0 (ADR-07)**: только локальный индекс, никаких marketplace/remote-эндпоинтов.
+**Injection отключен**: пакет может содержать только `skill.md` + `tool.schema.json`; любые другие файлы, symlink/reparse → `injection_rejected`; код пакета никогда не исполняется (скиллы — данные, не код). **Без публикации v1.0 (ADR-07)**: только локальный индекс, никаких marketplace/remote-эндпоинтов; если в пакете есть manifest.json — подпись+hash проверяются ВСЕГДА (fail closed, §8). См. §8 — import-before-trust (R-076).
 
 Runtime-артефакты gitignored: `data/skills/index.json`, `data/skills/.staging/`, `data/skills/.backups/`.
 
@@ -88,7 +90,7 @@ Runtime-артефакты gitignored: `data/skills/index.json`, `data/skills/.s
 - Все mutating REST — через `local_origin_guard` (Origin loopback, Host loopback, Sec-Fetch-Site); secrets не используются скиллами (только OS credential store плагинов, SEC-02).
 - Вызовы capabilities — только через gateway с permission-политикой и single-use tokens (replay → `confirmation_invalid`).
 
-Тесты: `tests/test_skills_format.py`, `tests/test_skills_loader.py`, `tests/test_skills_api.py`, `tests/test_skills_index.py`, `tests/test_skills_ui.py`.
+Тесты: `tests/test_skills_format.py`, `tests/test_skills_loader.py`, `tests/test_skills_api.py`, `tests/test_skills_index.py`, `tests/test_skills_ui.py`, `tests/test_skills_import_guard.py` (R-076).
 
 ## 7. Контракт v2 (SKILL-02 / R-074) и файловые скиллы (SKILL-03 / R-075) — lane12, issue #127
 
@@ -125,3 +127,23 @@ capabilities:
 **Marketplace (ADR-07)**: rev/validate обязателен для file-скиллов — локальные unsigned create/update/import пакетов с capabilities `files.*` отклоняются с code `marketplace_required` (fail closed); установка только через signed marketplace package (`sign` → `verify` → revocation → sandbox → install).
 
 Тесты: `tests/test_skills_contract_v2.py`, `tests/test_skills_fileskill.py`.
+
+## 8. Import-before-trust (SKILL-04 / R-076, lane14, issue #134)
+
+Импорт пакетов — **без доверия к коду**: пакет = данные (skill.md + tool.schema.json [+ manifest.json]), код никогда не исполняется. Все шаги fail closed, единый guard — `core/skills/import_guard.py`.
+
+Пайплайн (preview → install, разделены REST-эндпоинтами):
+
+1. **Diff-просмотр ДО установки** — `POST /api/skills/import/preview` `{source}`: сканирование + sha256 + manifest + sandbox + валидация контракта + unified diff относительно текущей установки; **никаких записей на диск**. В ответе — single-use `review_token` (TTL 15 мин, привязка к realpath(source) + content hash; in-memory `ReviewTokenStore`, как single-use confirmation tokens gateway R-018).
+2. **Установка** — `POST /api/skills/import` `{source, review_token?}`: если `review_token` передан — обязан быть валидным (single-use; replay/чужой пакет → `review_token_invalid`); без token импорт остаётся backward compatible. Далее: staging в `data/skills/.staging/` (запись O_EXCL|O_NOFOLLOW), rev-бэкап в `.backups/<name>/<rev>/`, запись, **rev/validate обязателен** — повторный sha256 установленных файлов сверяется с пакетом (mismatch → rollback, `hash_mismatch`), запись в `index.json` `{files sha256, rev, revs (≤50), signed, manifest_hash, content_hash, source, imported_at}` + audit-событие `import` в `data/skills/marketplace/audit.jsonl` (provenance).
+3. **rev/validate установленного** — `GET /api/skills/{name}/verify` (read-only): sha256 файлов на диске vs `index.json` → `{ok, indexed, rev, mismatches}` (tamper → `ok:false` + mismatches).
+4. **Подпись + hash в манифесте проверяются всегда**: если в пакете есть `manifest.json` — `Marketplace.verify_package_manifest` (HMAC-SHA256 + content hash + per-file sha256, ключ из `data/skills/marketplace/keys/`); любая ошибка (hash_mismatch/signature_invalid/unknown_key/...) → fail closed; пакет считается signed только при `ok`. Unsigned local пакет допустим, но default access минимальный.
+5. **Разрешения по умолчанию минимальные (READ)**: импортированный пакет (запись в index.json с `rev`/`imported_at`) без явного `access` в contract v2 получает `access: "READ"` в `GET /api/skills/capabilities` (не резолвится из permission level gateway); локально созданные (не импортированные) скиллы — как раньше (резолв из gateway level).
+6. **Sandbox-контракт** — `core.sandbox.verify_package(path)` через lazy-import; модуль недоступен или ошибка → fail closed (`sandbox_unavailable`/`sandbox_error`); для signed пакетов требуется `ok` (+ сверка hash с манифестом при наличии). Marketplace вызывает `import_package(..., sandbox_verified=True)` после своей проверки sandbox на исходном path.
+7. **Injection закрыт fail closed**: allowlist файлов, symlink/reparse (файл и каталог), выход за границу каталога, zip-traversal/symlink-entries/dup-entries, лимиты размеров (skill.md ≤ 200 KiB, tool.schema.json ≤ 1 MiB, manifest.json ≤ 64 KiB), только локальный source (dir или .zip; никаких URL — ADR-07).
+
+REST: `POST /api/skills/import/preview`, `POST /api/skills/import`, `GET /api/skills/{name}/verify` (mutating — под `local_origin_guard`, SEC-01/R-014). UI: панель «Локальный индекс пакетов» в SkillsTab — Preview (diff + checks + review_token) → Импорт (с token), per-skill кнопка Verify, rev/signed-бейджи в index.
+
+Фиксы аудита R-067 в своих файлах (`core/skills/**` только; `core/plugins/**` и gateway в `agent_engine.py` не тронуты — туда только репорт): `GET /api/skills/capabilities` отдает нормализованный `level` (read/write/critical через `core.plugins.permissions.permission_level`), а не полную строку permission — см. §2.
+
+Тесты: `tests/test_skills_import_guard.py` (18): scan dir/zip + injection (extra/symlink/traversal/oversize/bad zip), manifest signed ok + tamper fail closed, sandbox unavailable → fail closed, review_token single-use/replay/mismatch, rev/revs в index.json, validate_installed ok + tamper, default READ для импортированных, e2e REST (origin-guard 403, preview→import→verify flow).
