@@ -201,8 +201,8 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-090 | VB-01 | Аудит лимитов и ошибок провайдеров: где видны 429/401/квоты, как ведутся, фактическая матрица по провайдерам | P1 | AUDIT |
 | R-091 | VB-02 | Политика переключения: автоматическая цепочка fallback — локальная модель → облачный ключ → следующая облачная; каждая смена модели видна в UI и журнале | P1 | OPEN после R-090 |
 | R-092 | VB-03 | Vibe-Loop: генерация патча → self-check (тесты по затронутой области) → судья → превью в PATCHMASTER → apply после подтверждения | P1 | OPEN после R-074, AI-02 |
-| R-093 | VB-04 | Маршрутизация по типу задачи: «модель выбрана» и «код проверен тестами» — разные вещи; для code — отдельный контур (coder-модели из реестра) | P2 | OPEN после R-072 |
-| R-094 | VB-05 | Наблюдаемость вайб-циклов: отдельные метрики (успех первой итерации, стоимость, задержки) поверх OBS-01 | P2 | OPEN после R-092 |
+| R-093 | VB-04 | Маршрутизация по типу задачи: «модель выбрана» и «код проверен тестами» — разные вещи; для code — отдельный контур (coder-модели из реестра) | P2 | DONE (lane21 ROUTER-TASK, issue #146) |
+| R-094 | VB-05 | Наблюдаемость вайб-циклов: отдельные метрики (успех первой итерации, стоимость, задержки) поверх OBS-01 | P2 | DONE (lane21 ROUTER-TASK, issue #146) |
 
 ### 8.7 Матрица версий (ориентиры, не обещания)
 
@@ -503,6 +503,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | RELEASE-3.19.23 | 29.11.2026 | Локальный патч: R-168 DONE — MD-таб динамический список документов (`GET /api/docs/list`, все *.md из корня + docs/), `docs/ROADMAP.md` deprecated в UI, ссылки в HANDOFF/README/ARCHITECTURE/OPERATIONS → ROADMAP_CONSOLIDATED.md; релиз v3.19.23 |
 | RELEASE-3.19.24 | 29.11.2026 | Локальный патч: R-169 DONE — MD-таб: описания на кнопках, важные доки первыми, аудиты в конце (`_MD_LIST_FEATURED`/`_MD_LIST_DESC` в `/api/docs/list`); ревью roadmap обновлено; релиз v3.19.24 |
 | RELEASE-3.19.25 | 29.11.2026 | Локальный патч: R-170 (UPD-08) DONE — мастер обновлений не зависает на шаге 2 при отсутствии входящих (behind=0); релиз v3.19.25; далее — волна 4 (§8.6 R-090/R-091/R-093/R-094 + §8.5 R-087..R-089, lane19–lane23) |
+| LANE21-ROUTER-TASK | 29.11.2026 | Issue #146, ветка `vibe/lane21-router-task-df2011` (draft PR): §8.6 R-093/R-094 OPEN→DONE — R-093 ROUTE-02: роутинг по типу задачи (`core/router/matrix.py`: TASK_KINDS += stt/tts/screen, screen→vision R-086, merge purposes/size_gb из `core/model_registry` как VRAM-лимит, `simulate(task)` read-only + reason trace, `task_kinds()`; REST `api/routes_router.py`: read-only `GET /api/router/tasks` + `POST /api/router/simulate`; UI RouterTab: overview task→model + trace + purposes) + R-094 VIBE-METRICS (`core/obs.py` аддитивно: `vibe_metrics()`, snapshot['vibe'] + gauges/counters vibe.*, `/api/obs/metrics` отдаёт; UI VibeTab панель); `src/types/index.ts`; `tests/test_router_matrix_task.py` + `tests/test_obs_vibe_metrics.py` (16); ROADMAP §8.6 → DONE; CHANGELOG append (CRLF); version НЕ повышена (v3.19.25); CI green (pytest + typecheck/build) |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

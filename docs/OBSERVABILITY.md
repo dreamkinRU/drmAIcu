@@ -34,3 +34,14 @@
 ## UI
 
 Статусы/метрики потребляют read-only эндпоинты напрямую из табов: PluginsTab («Диагностика»), ProvidersTab («Протоколы провайдеров»), ModelsTab (TTFT по моделям), AgentsTab («Запуски агентов — provenance»).
+
+## R-094 (lane21, issue #146) — метрики vibe-циклов поверх OBS-01
+
+`core/obs.py` (аддитивно, существующие метрики не тронуты): `obs.vibe_metrics(base_dir=None)` — read-only читает state vibe-циклов через `core.vibe.load_state` (без записи/инициализации loop; fail-open: нет state/ошибка чтения -> `{'available': False, 'error': ...}`):
+
+- счётчики: `runs_total`, `runs_success`, `applied`, `escalations`, `cancelled`, `heal_retries`, `first_iteration_success`;
+- rates: `first_iteration_success_rate`, `success_rate`;
+- задержки run'ов: `avg_run_duration_sec`, `last_run_duration_sec` (по `created_at`/`finished_at`);
+- стоимость: `tokens_total`, `cost_usd_total` (сумма по run'ам, если они пишут `tokens`/`cost_usd`).
+
+`obs.snapshot_metrics()` отдаёт ключ `vibe` + gauges `vibe.first_iteration_success_rate` / `vibe.success_rate` / `vibe.avg_run_duration_sec` / `vibe.tokens_total` / `vibe.cost_usd_total` и counters `vibe.*`. REST `GET /api/obs/metrics` (read-only, correlation ID из `X-Correlation-ID`) подхватывает автоматически: `metrics.vibe`. UI: VibeTab — панель «R-094 · vibe-метрики поверх OBS-01» (счётчики + 1st-iter + avg run + tokens/cost + correlation id). Тесты: `tests/test_obs_vibe_metrics.py`.

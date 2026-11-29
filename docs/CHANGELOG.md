@@ -1,6 +1,13 @@
 # drmAIcu — История изменений
 
 
+## v3.19.25 (draft, не релизнуто) — lane21 ROUTER-TASK (issue #146, ветка `vibe/lane21-router-task-df2011`) — §8.6 R-093/R-094 DONE
+
+- **R-093 (ROUTE-02) DONE** — роутинг по типу задачи: `core/router/matrix.py` (TASK_KINDS += stt/tts/screen, screen→vision R-086; merge purposes/size_gb из `core/model_registry` — VRAM-лимит, lazy read-only; `simulate(task)` read-only + reason trace; `task_kinds()`; дефолтные локальные stt/tts-модели), REST `api/routes_router.py` (read-only `GET /api/router/tasks` + `POST /api/router/simulate`), UI RouterTab (overview task→model, «почему выбрана эта модель» — trace, колонка purposes), `core/router/__init__.py` экспорты.
+- **R-094 (VIBE-METRICS) DONE** — метрики vibe-циклов поверх OBS-01: `core/obs.py` (аддитивно, без ломки существующих): `vibe_metrics()` read-only из `core.vibe` state (1st-iteration success, success rate, задержки run'ов avg/last, tokens/cost, counters), `snapshot_metrics()['vibe']` + gauges/counters `vibe.*`; REST `GET /api/obs/metrics` отдаёт `metrics.vibe` (correlation ID из X-Correlation-ID); UI VibeTab — панель счётчиков.
+- **Файлы:** `src/types/index.ts` (RouterTaskKind += stt/tts/screen, RouterSimulate/Tasks/Trace, ObsVibeMetrics/ObsMetricsResponse), `src/components/tabs/RouterTab.tsx`, `src/components/tabs/VibeTab.tsx`, `tests/test_router_matrix_task.py` + `tests/test_obs_vibe_metrics.py` (16), `docs/ROUTER.md` §11, `docs/OBSERVABILITY.md` (R-094), ROADMAP §8.6 → DONE + §13 LANE21-ROUTER-TASK.
+- **Проверки:** pytest (test_router_*, test_obs*), `npm run typecheck`, `npm run build`, `npm run test:frontend` — зелёные. Версия НЕ повышена (v3.19.25).
+
 ## v3.19.25 Model (Текущая) — 29.11.2026 — локальный патч: фикс мастера обновлений (R-170 / UPD-08)
 
 - **R-170 (UPD-08) DONE** — баг: при нажатии «Входящая синхронизация» без входящих обновлений (state=CHECKED, behind=0) шаг 2 мастера навсегда показывал «Выполняется…». Теперь `updateSteps(state, nothingToApply)` — шаги 2/3 в состоянии pending (`src/components/tabs/updatePresentation.ts`, `src/components/updates/useUpdateWizard.ts`); ассерты в `tests/update_presentation.test.mjs` (`npm run test:frontend` green).

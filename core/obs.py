@@ -9,6 +9,10 @@ In-memory ring buffer с retention (max событий + max возраст), co
 
 Модуль stdlib-only на уровне import; read-only эндпоинты — в api/routes_system.py
 (/api/obs/events, /api/obs/metrics).
+
+R-094 (lane21, issue #146): vibe_metrics() — метрики vibe-циклов поверх OBS-01 (read-only читает
+core.vibe state: успех первой итерации, success rate, задержки run'ов, tokens/cost); snapshot_metrics()
+отдаёт их в ключе 'vibe' (+ gauges/counters vibe.*), REST /api/obs/metrics подхватывает автоматически.
 """
 import contextvars
 import json
@@ -191,8 +195,21 @@ class ObsStore:
         return rows[-limit:]
 
     def snapshot_metrics(self):
+        vibe = vibe_metrics()
         with self._lock:
             self._prune_locked()
+            if vibe.get('available'):
+                # R-094: vibe-счётчики/gauges поверх OBS-01 (аддитивно)
+                for k in ('runs_total', 'runs_success', 'applied', 'escalations', 'cancelled', 'heal_retries'):
+                    self._counters['vibe.' + k] = int(vibe.get(k) or 0)
+                if vibe.get('first_iteration_success_rate') is not None:
+                    self._gauges['vibe.first_iteration_success_rate'] = vibe['first_iteration_success_rate']
+                if vibe.get('success_rate') is not None:
+                    self._gauges['vibe.success_rate'] = vibe['success_rate']
+                if vibe.get('avg_run_duration_sec') is not None:
+                    self._gauges['vibe.avg_run_duration_sec'] = vibe['avg_run_duration_sec']
+                self._gauges['vibe.tokens_total'] = int(vibe.get('tokens_total') or 0)
+                self._gauges['vibe.cost_usd_total'] = float(vibe.get('cost_usd_total') or 0.0)
             counters = dict(self._counters)
             gauges = dict(self._gauges)
             events_total = self._seq
@@ -206,6 +223,7 @@ class ObsStore:
             'runs_kept': len(list(self._runs)),
             'runs_recent': self.runs(limit=20),
             'resources': sample_resources(),
+            'vibe': vibe,
         }
 
 
@@ -292,6 +310,78 @@ def sample_resources():
             'platform': sys.platform, 'sampled_at': _ts_now()}
 
 
+
+def _run_duration_sec(run):
+    """Длительность vibe-run по created_at/finished_at ('%Y-%m-%dT%H:%M:%S', локальное время loop). None если нет данных."""
+    try:
+        fmt = '%Y-%m-%dT%H:%M:%S'
+        c = str((run or {}).get('created_at') or '')
+        f = str((run or {}).get('finished_at') or '')
+        if not c or not f:
+            return None
+        return max(0.0, time.mktime(time.strptime(f, fmt)) - time.mktime(time.strptime(c, fmt)))
+    except Exception:
+        return None
+
+
+def vibe_metrics(base_dir=None):
+    """R-094 (VIBE-METRICS, lane21 issue #146): метрики vibe-циклов поверх OBS-01.
+
+    Read-only: читает state vibe-циклов через core.vibe.load_state (без записи/инициализации loop).
+    Метрики: успех первой итерации, success rate, задержки run'ов (avg/last), tokens/cost (если run их пишет),
+    счётчики (runs_total/runs_success/applied/escalations/cancelled/heal_retries).
+    Fail-open: нет state/ошибка чтения -> {'available': False, 'error': ...}."""
+    out = {
+        'available': False, 'error': '',
+        'counters': {},
+        'runs_total': 0, 'runs_success': 0, 'applied': 0, 'escalations': 0, 'cancelled': 0,
+        'heal_retries': 0, 'first_iteration_success': 0,
+        'first_iteration_success_rate': None, 'success_rate': None,
+        'avg_run_duration_sec': None, 'last_run_duration_sec': None,
+        'tokens_total': 0, 'cost_usd_total': 0.0,
+    }
+    try:
+        from core import vibe as _vibe
+        data, err = _vibe.load_state(base_dir)
+        if err:
+            out['error'] = str(err)
+            return out
+        data = data or _vibe.empty_state()
+        counters = dict(data.get('counters') or {})
+        out['counters'] = {str(k): int(v) for k, v in counters.items() if isinstance(v, (int, float))}
+        total = out['counters'].get('runs_total', 0)
+        first = out['counters'].get('first_iteration_success', 0)
+        succ = out['counters'].get('runs_success', 0)
+        out['runs_total'] = total
+        out['runs_success'] = succ
+        out['first_iteration_success'] = first
+        out['applied'] = out['counters'].get('applied', 0)
+        out['escalations'] = out['counters'].get('escalations', 0)
+        out['cancelled'] = out['counters'].get('cancelled', 0)
+        out['heal_retries'] = out['counters'].get('heal_retries', 0)
+        out['first_iteration_success_rate'] = round(first / total, 4) if total else None
+        out['success_rate'] = round(succ / total, 4) if total else None
+        durations = []
+        for r in (data.get('runs') or {}).values():
+            if not isinstance(r, dict):
+                continue
+            try:
+                out['tokens_total'] += int(r.get('tokens') or 0)
+                out['cost_usd_total'] += float(r.get('cost_usd') or 0.0)
+            except (TypeError, ValueError):
+                pass
+            d = _run_duration_sec(r)
+            if d is not None:
+                durations.append(d)
+        if durations:
+            out['avg_run_duration_sec'] = round(sum(durations) / len(durations), 3)
+            out['last_run_duration_sec'] = round(durations[-1], 3)
+        out['cost_usd_total'] = round(out['cost_usd_total'], 6)
+        out['available'] = True
+    except Exception as e:
+        out['error'] = '%s: %s' % (type(e).__name__, str(e)[:120])
+    return out
+
 _STORE = ObsStore()
 
 
@@ -332,3 +422,7 @@ def runs(limit=20):
 
 def snapshot_metrics():
     return _STORE.snapshot_metrics()
+
+
+def vibe_metrics_snapshot(base_dir=None):
+    return vibe_metrics(base_dir)

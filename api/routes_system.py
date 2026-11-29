@@ -407,6 +407,8 @@ def s_obs_events(request: Request, limit: int = 200, kind: str = '', correlation
 def s_obs_metrics(request: Request):
     """OBS-01: метрики — counters/gauges, история запусков LLM (TTFT/provenance), ресурсы RAM/VRAM.
 
+    R-094 (lane21): в metrics.vibe — метрики vibe-циклов (1st-iteration success, задержки, tokens/cost).
+
     Read-only. «unsupported ≠ 0»: на неподдерживаемой платформе ресурсы отдаются как
     {'supported': false, ...: null}, а не 0."""
     cid = _obs.correlation_from_request(request)

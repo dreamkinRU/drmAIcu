@@ -6,10 +6,13 @@ import type {
   RouterQuotaRemaining,
   RouterQuotaResponse,
   RouterResultResponse,
+  RouterSimulateResponse,
   RouterStatusResponse,
   RouterSyncResponse,
   RouterTask,
   RouterTaskKind,
+  RouterTasksResponse,
+  RouterTraceEntry,
 } from '../../types';
 
 async function getJson<T>(url: string): Promise<T | null> {
@@ -35,7 +38,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T | null> {
   }
 }
 
-const TASK_KINDS: RouterTaskKind[] = ['chat', 'code', 'reasoning', 'vision', 'tools', 'summarize', 'long_context'];
+const TASK_KINDS: RouterTaskKind[] = ['chat', 'code', 'reasoning', 'vision', 'tools', 'summarize', 'long_context', 'stt', 'tts', 'screen'];
 
 function fmtNum(v: number | null | undefined) {
   return v === null || v === undefined ? '—' : String(v);
@@ -62,18 +65,22 @@ export default function RouterTab() {
   const [requiresVision, setRequiresVision] = useState(false);
   const [requiresTools, setRequiresTools] = useState(false);
   const [decision, setDecision] = useState<RouterDecision | null>(null);
+  const [trace, setTrace] = useState<RouterTraceEntry[] | null>(null);
+  const [tasks, setTasks] = useState<RouterTasksResponse | null>(null);
   const [syncUrl, setSyncUrl] = useState('');
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [s, m, q] = await Promise.all([
+    const [s, m, q, t] = await Promise.all([
       getJson<RouterStatusResponse>('/api/router/status'),
       getJson<RouterMatrixResponse>('/api/router/matrix'),
       getJson<RouterQuotaResponse>('/api/router/quota'),
+      getJson<RouterTasksResponse>('/api/router/tasks'),
     ]);
     if (s) setStatus(s);
     if (m) setMatrix(m);
     if (q) setQuota(q);
+    if (t) setTasks(t);
   }, []);
 
   useEffect(() => {
@@ -99,8 +106,30 @@ export default function RouterTab() {
       return;
     }
     setDecision(r.decision);
+    setTrace(null);
     setNotice(null);
     void refresh();
+  };
+
+  const runSimulate = async () => {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    const task: RouterTask = {
+      kind: taskKind,
+      context_tokens: parseInt(contextTokens, 10) || 0,
+      requires_vision: requiresVision,
+      requires_tools: requiresTools,
+    };
+    const r = await postJson<RouterSimulateResponse>('/api/router/simulate', { task });
+    setBusy(false);
+    if (!r || !r.success) {
+      setNotice(r?.error || 'Сервер недоступен');
+      return;
+    }
+    setDecision(r.decision);
+    setTrace(r.trace);
+    setNotice(`Simulate (read-only): ${r.latency_ms} мс, trace ${r.trace.length} записей — state не менялся`);
   };
 
   const recordResult = async (okVal: boolean) => {
@@ -235,6 +264,15 @@ export default function RouterTab() {
           >
             Lookup
           </button>
+          <button
+            type="button"
+            onClick={runSimulate}
+            disabled={busy}
+            title="R-093: read-only симуляция — decision + reason trace, state не меняется"
+            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-700 hover:bg-gray-600 text-gray-200 disabled:opacity-50"
+          >
+            Simulate (trace)
+          </button>
         </div>
         {decision && (
           <div className="rounded-lg border border-gray-700 bg-gray-950/60 p-3 space-y-1.5">
@@ -255,6 +293,76 @@ export default function RouterTab() {
             <div className="text-[11px] text-gray-400 break-words">{decision.reason}</div>
           </div>
         )}
+        {trace && trace.length > 0 && (
+          <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3">
+            <div className="text-[11px] font-bold text-gray-400 mb-1.5">
+              reason trace (R-093, simulate) — score / skipped:
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[11px]">
+                <thead>
+                  <tr className="text-left text-gray-600 border-b border-gray-800">
+                    <th className="py-1 pr-2">Кандидат</th>
+                    <th className="py-1 pr-2">Тип</th>
+                    <th className="py-1 pr-2">Score</th>
+                    <th className="py-1 pr-2">Статус</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {trace.map((t, i) => (
+                    <tr key={i} className={`border-b border-gray-800/60 ${t.selected ? 'bg-emerald-500/10' : ''}`}>
+                      <td className="py-1 pr-2 font-mono text-gray-300">{t.key ?? t.provider}</td>
+                      <td className="py-1 pr-2 text-gray-500">{t.kind ?? '—'}</td>
+                      <td className="py-1 pr-2 font-mono text-gray-400">{t.score !== undefined ? t.score : '—'}</td>
+                      <td className="py-1 pr-2">
+                        {t.selected ? (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-emerald-500/10 border-emerald-500/40 text-emerald-300">selected</span>
+                        ) : t.skipped ? (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-red-500/10 border-red-500/40 text-red-300">skip: {t.why}</span>
+                        ) : (
+                          <span className="text-gray-600">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
+        <h3 className="text-sm font-bold text-gray-200 mb-2">
+          R-093 ROUTE-02 — роутинг по типу задачи (task → model, read-only overview)
+        </h3>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-left text-gray-500 border-b border-gray-800">
+                <th className="py-1.5 pr-3">Задача</th>
+                <th className="py-1.5 pr-3">Требует</th>
+                <th className="py-1.5 pr-3">Модель</th>
+                <th className="py-1.5 pr-3">Почему (reason)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(tasks?.overview ?? []).map(o => (
+                <tr key={o.kind} className="border-b border-gray-800/60 hover:bg-gray-800/30">
+                  <td className="py-1.5 pr-3 font-mono text-gray-200" title={o.label}>{o.kind}</td>
+                  <td className="py-1.5 pr-3 text-gray-400">{o.required_capabilities.join(', ')}</td>
+                  <td className="py-1.5 pr-3 font-mono text-cyan-300">
+                    {o.decision.provider ? `${o.decision.provider}/${o.decision.model}` : '— нет кандидата —'}
+                  </td>
+                  <td className="py-1.5 pr-3 text-[11px] text-gray-500 max-w-md break-words">{o.decision.reason}</td>
+                </tr>
+              ))}
+              {(tasks?.overview ?? []).length === 0 && (
+                <tr><td colSpan={4} className="py-3 text-center text-gray-500">Нет данных /api/router/tasks</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
@@ -266,6 +374,7 @@ export default function RouterTab() {
                 <th className="py-1.5 pr-3">Модель</th>
                 <th className="py-1.5 pr-3">Тип</th>
                 <th className="py-1.5 pr-3">Capabilities</th>
+                <th className="py-1.5 pr-3">Purposes (registry)</th>
                 <th className="py-1.5 pr-3">VRAM GB</th>
                 <th className="py-1.5 pr-3">Ctx</th>
                 <th className="py-1.5 pr-3">Success</th>
@@ -282,6 +391,7 @@ export default function RouterTab() {
                     </span>
                   </td>
                   <td className="py-1.5 pr-3 text-gray-400">{m.capabilities.join(', ')}</td>
+                  <td className="py-1.5 pr-3 text-gray-500">{(m.purposes ?? []).join(', ') || '—'}</td>
                   <td className="py-1.5 pr-3 font-mono text-gray-300">{fmtNum(m.vram_gb)}</td>
                   <td className="py-1.5 pr-3 font-mono text-gray-300">{fmtNum(m.context_tokens)}</td>
                   <td className="py-1.5 pr-3 font-mono text-gray-300">
@@ -291,7 +401,7 @@ export default function RouterTab() {
                 </tr>
               ))}
               {models.length === 0 && (
-                <tr><td colSpan={7} className="py-3 text-center text-gray-500">Матрица пуста — нажмите Sync</td></tr>
+                <tr><td colSpan={8} className="py-3 text-center text-gray-500">Матрица пуста — нажмите Sync</td></tr>
               )}
             </tbody>
           </table>

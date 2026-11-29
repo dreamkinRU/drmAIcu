@@ -11,6 +11,11 @@ auto-update success-rate/attempts/latency и метрика local_model_utilizat
 (owner 'core/router', schema_version=1, atomic_write_json, fail closed на unknown schema).
 
 Модуль stdlib-only на import (urllib для probe — lazy); чужих тяжёлых зависимостей нет.
+
+Lane21 ROUTER-TASK (issue #146, R-093 / ROUTE-02): роутинг по типу задачи — TASK_KINDS += stt/tts/screen
+(screen -> vision, R-086); merge VRAM/purposes из core/model_registry (size_gb как VRAM-лимит,
+purposes -> capabilities, lazy read-only); simulate(task) — read-only decision + reason trace без записи
+state/метрик; task_kinds() — список типов задач.
 Секреты/API-ключи НИГДЕ не хранятся (только OS credential store, SEC-02) — в matrix.json
 только счётчики и флаги.
 """
@@ -28,7 +33,18 @@ from .quota import get_quota_tracker
 MATRIX_SCHEMA_VERSION = 1
 MATRIX_OWNER = 'core/router'
 
-TASK_KINDS = ('chat', 'code', 'reasoning', 'vision', 'tools', 'summarize', 'long_context')
+TASK_KINDS = ('chat', 'code', 'reasoning', 'vision', 'tools', 'summarize', 'long_context', 'stt', 'tts', 'screen')
+
+# R-093 (ROUTE-02, lane21 issue #146): типы задач vibe/screen. 'screen' роутится через vision-контур (R-086):
+# required capabilities для kind = TASK_KIND_CAPS[kind] или (kind,).
+TASK_KIND_CAPS = {'screen': ('vision',)}
+
+TASK_KIND_LABELS = {
+    'chat': 'чат', 'code': 'код (отдельный контур coder-моделей)', 'reasoning': 'рассуждения',
+    'vision': 'vision (VLM)', 'tools': 'tool-calling', 'summarize': 'суммаризация',
+    'long_context': 'длинный контекст', 'stt': 'распознавание речи (STT)', 'tts': 'синтез речи (TTS)',
+    'screen': 'экранный контур (через vision, R-086)',
+}
 
 LOCAL_PROVIDERS = {'ollama', 'bionic', 'lmstudio', 'strata'}
 CLOUD_PROVIDERS = {'groq', 'openrouter', 'together', 'huggingface', 'gemini'}
@@ -56,6 +72,9 @@ _DEFAULT_MODELS = [
     {'provider': 'bionic', 'model': '', 'capabilities': ['chat']},
     {'provider': 'lmstudio', 'model': '', 'capabilities': ['chat']},
     {'provider': 'strata', 'model': '', 'capabilities': ['chat']},
+    # R-093: локальные stt/tts-модели по умолчанию (назначения из model_registry: stt/tts)
+    {'provider': 'ollama', 'model': 'whisper-large-v3', 'capabilities': ['stt'], 'vram_gb': 3.0, 'context_tokens': 32768},
+    {'provider': 'ollama', 'model': 'kokoro-82m', 'capabilities': ['tts'], 'vram_gb': 1.0, 'context_tokens': 32768},
 ]
 
 
@@ -79,7 +98,21 @@ def _guess_capabilities(model_name):
         caps.append('reasoning')
     if 'tool' in low or 'function' in low or '70b' in low or '8b' in low:
         caps.append('tools')
+    # R-093: stt/tts по имени (whisper и т.п.)
+    if 'whisper' in low or '-stt' in low or 'stt-' in low:
+        caps.append('stt')
+    if any(t in low for t in ('kokoro', 'piper', 'xtts', 'bark', 'melo', 'tts')):
+        caps.append('tts')
     return caps
+
+
+def _registry_entry(provider, model):
+    """R-093: lazy read-only из core/model_registry (purposes + size_gb как VRAM-лимит). Fail-open: None."""
+    try:
+        from core import model_registry
+        return model_registry.get_registry().get(str(provider or ''), str(model or ''))
+    except Exception:
+        return None
 
 
 def probe_local_models(base_url, timeout=2.0):
@@ -274,48 +307,64 @@ class CapabilityMatrix:
     def _required_capabilities(self, task):
         caps = set()
         kind = str((task or {}).get('kind') or 'chat')
-        caps.add(kind if kind in TASK_KINDS else 'chat')
+        if kind not in TASK_KINDS:
+            kind = 'chat'
+        # R-093: screen -> vision (vision-контур R-086)
+        caps.update(TASK_KIND_CAPS.get(kind, (kind,)))
         if (task or {}).get('requires_vision'):
             caps.add('vision')
         if (task or {}).get('requires_tools'):
             caps.add('tools')
         return caps
 
-    def lookup(self, task):
-        """task: {kind, context_tokens?, requires_vision?, requires_tools?} -> decision dict (≤ 5 мс, без I/O)."""
-        t0 = time.perf_counter()
+    def _effective(self, m):
+        """R-093: capabilities/VRAM модели + merge из model_registry (purposes -> capabilities, size_gb -> VRAM). Read-only."""
+        reg = _registry_entry(m['provider'], m['model']) or {}
+        caps = set(m.get('capabilities') or []) | {str(p) for p in (reg.get('purposes') or [])}
+        vram_gb = m.get('vram_gb')
+        if vram_gb is None and reg.get('size_gb') is not None:
+            try:
+                vram_gb = float(reg['size_gb'])
+            except (TypeError, ValueError):
+                vram_gb = None
+        purposes = [str(p) for p in (reg.get('purposes') or [])]
+        return caps, vram_gb, purposes
+
+    def _evaluate(self, task):
+        """R-093: общий scoring для lookup/simulate -> (scored desc, skipped, required). Read-only (без записи stats/obs)."""
         task = task if isinstance(task, dict) else {}
         required = self._required_capabilities(task)
         ctx_tokens = int(task.get('context_tokens') or 0)
-        # lane17 R-070 (ADR-09): allow_cloud=False — cloud исключён из рассмотрения (только opt-in)
+        # lane17 R-070 (ADR-09): allow_cloud=False — cloud исключается из рассмотрения (только opt-in)
         allow_cloud = task.get('allow_cloud', None)
         with self._lock:
             models = list(self._models.values())
             vram_free = self._vram_free_gb
-            stats = dict(self._stats)
         quota = get_quota_tracker()
         scored = []
         skipped = []
         for m in models:
             if not m.get('enabled', True):
                 continue
-            if not required <= set(m.get('capabilities') or []):
-                skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'capability'})
+            key = _model_key(m['provider'], m['model'])
+            caps, vram_gb, purposes = self._effective(m)
+            if not required <= caps:
+                skipped.append({'key': key, 'why': 'capability', 'purposes': purposes})
                 continue
             if ctx_tokens and m.get('context_tokens') and ctx_tokens > int(m['context_tokens']):
-                skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'context_window'})
+                skipped.append({'key': key, 'why': 'context_window'})
                 continue
-            if m['kind'] == 'local' and vram_free is not None and m.get('vram_gb') is not None:
-                if float(m['vram_gb']) + VRAM_RESERVE_GB > vram_free:
-                    skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'vram'})
+            if m['kind'] == 'local' and vram_free is not None and vram_gb is not None:
+                if float(vram_gb) + VRAM_RESERVE_GB > vram_free:
+                    skipped.append({'key': key, 'why': 'vram'})
                     continue
             if m['kind'] == 'cloud':
                 if allow_cloud is False:
-                    skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'cloud:opt-in(ADR-09)'})
+                    skipped.append({'key': key, 'why': 'cloud:opt-in(ADR-09)'})
                     continue
                 rem = quota.remaining(m['provider'])
                 if rem.get('hard_stopped'):
-                    skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'quota:' + str(rem.get('reason', ''))})
+                    skipped.append({'key': key, 'why': 'quota:' + str(rem.get('reason', ''))})
                     continue
             attempts = int(m.get('attempts', 0))
             successes = int(m.get('successes', 0))
@@ -326,11 +375,12 @@ class CapabilityMatrix:
             score = SUCCESS_WEIGHT * success_rate + LATENCY_WEIGHT * latency_score - COST_WEIGHT * cost
             if m['kind'] == 'local':
                 score += LOCAL_FIRST_BONUS
-            scored.append({'entry': m, 'score': score})
+            scored.append({'entry': m, 'score': score, 'purposes': purposes})
         scored.sort(key=lambda s: s['score'], reverse=True)
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        with self._lock:
-            self._stats['lookups'] = int(self._stats.get('lookups', 0)) + 1
+        return scored, skipped, required
+
+    @staticmethod
+    def _decide(scored, skipped, required, latency_ms):
         if scored:
             best = scored[0]['entry']
             reason_parts = ['local-first (ADR-09)' if best['kind'] == 'local' else 'cloud (нет локального кандидата или он заблокирован VRAM/quota; opt-in ADR-09)']
@@ -342,6 +392,17 @@ class CapabilityMatrix:
         else:
             decision = {'model': '', 'provider': '', 'reason': 'no candidate: ' + ('; '.join('%s(%s)' % (s['key'], s['why']) for s in skipped) or 'matrix empty'),
                         'latency_ms': latency_ms, 'candidates': 0}
+        return decision
+
+    def lookup(self, task):
+        """task: {kind, context_tokens?, requires_vision?, requires_tools?, allow_cloud?} -> decision dict (<= 5 ms, без I/O)."""
+        t0 = time.perf_counter()
+        task = task if isinstance(task, dict) else {}
+        scored, skipped, required = self._evaluate(task)
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        with self._lock:
+            self._stats['lookups'] = int(self._stats.get('lookups', 0)) + 1
+        decision = self._decide(scored, skipped, required, latency_ms)
         try:
             obs.inc('router.lookup')
             obs.gauge('router.lookup_ms.last', latency_ms)
@@ -352,6 +413,37 @@ class CapabilityMatrix:
         except Exception:
             pass
         return decision
+
+    def simulate(self, task):
+        """R-093 (ROUTE-02): read-only симуляция роутинга — decision + полный reason trace (scores + skipped).
+
+        Ничего не пишет: ни stats, ни matrix.json, ни obs-метрики (в отличие от lookup/record_result)."""
+        t0 = time.perf_counter()
+        task = task if isinstance(task, dict) else {}
+        scored, skipped, required = self._evaluate(task)
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        decision = self._decide(scored, skipped, required, latency_ms)
+        trace = []
+        for s in scored:
+            e = s['entry']
+            trace.append({'key': _model_key(e['provider'], e['model']), 'provider': e['provider'],
+                          'model': e['model'], 'kind': e['kind'], 'score': round(float(s['score']), 4),
+                          'selected': False, 'purposes': s.get('purposes') or []})
+        for s in skipped:
+            trace.append({'key': s['key'], 'skipped': True, 'why': s['why'],
+                          'purposes': s.get('purposes') or []})
+        if scored:
+            trace[0]['selected'] = True
+        norm = {'kind': str(task.get('kind') or 'chat')}
+        if task.get('context_tokens'):
+            norm['context_tokens'] = int(task['context_tokens'])
+        if task.get('requires_vision'):
+            norm['requires_vision'] = True
+        if task.get('requires_tools'):
+            norm['requires_tools'] = True
+        if task.get('allow_cloud') is not None:
+            norm['allow_cloud'] = bool(task['allow_cloud'])
+        return {'task': norm, 'decision': decision, 'trace': trace, 'latency_ms': latency_ms}
 
     # ---------------------------------------------------------- record_result
 
@@ -409,10 +501,13 @@ class CapabilityMatrix:
             out = []
             for m in self._models.values():
                 attempts = int(m.get('attempts', 0))
+                _caps, vram_gb, purposes = self._effective(m)
                 out.append({
                     'provider': m['provider'], 'model': m['model'], 'name': m.get('name', ''),
-                    'kind': m['kind'], 'capabilities': list(m.get('capabilities', [])),
-                    'vram_gb': m.get('vram_gb'), 'context_tokens': m.get('context_tokens'),
+                    'kind': m['kind'], 'capabilities': sorted(_caps),
+                    'purposes': purposes,
+                    'vram_gb': vram_gb if vram_gb is not None else m.get('vram_gb'),
+                    'context_tokens': m.get('context_tokens'),
                     'free': bool(m.get('free', False)), 'enabled': bool(m.get('enabled', True)),
                     'attempts': attempts, 'successes': int(m.get('successes', 0)),
                     'success_rate': round(m['successes'] / attempts, 4) if attempts else None,
@@ -428,6 +523,7 @@ class CapabilityMatrix:
             stats['vram_free_gb'] = self._vram_free_gb
             stats['vram_supported'] = self._vram_supported
             stats['policy'] = {'local_first': True, 'cloud': 'opt-in (ADR-09); fallback только quota 429 (ADR-12)'}
+            stats['task_kinds'] = [t['kind'] for t in task_kinds()]
             stats['load_error'] = self._load_error
             total_runs = int(stats.get('total_runs', 0))
             local_runs = int(stats.get('local_runs', 0))
@@ -486,3 +582,18 @@ def lookup(task):
 def record_result(task, model, ok, latency_ms, tokens, provider=None):
     """Модульный shortcut: auto-update success-rate в matrix."""
     return get_matrix().record_result(task, model, ok, latency_ms, tokens, provider=provider)
+
+
+def simulate(task):
+    """R-093 (ROUTE-02): модульный shortcut — read-only симуляция: get_matrix().simulate(task) -> {task, decision, trace, latency_ms}."""
+    return get_matrix().simulate(task)
+
+
+def task_kinds():
+    """R-093: список типов задач роутера -> [{'kind', 'required_capabilities', 'label'}]."""
+    out = []
+    for k in TASK_KINDS:
+        out.append({'kind': k,
+                    'required_capabilities': list(TASK_KIND_CAPS.get(k, (k,))),
+                    'label': TASK_KIND_LABELS.get(k, k)})
+    return out
