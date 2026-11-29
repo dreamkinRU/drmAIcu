@@ -27,6 +27,11 @@ DEFAULT_CONFIG = {
         'hybrid_confidence': 0.6,
         'vram_evict_threshold': 0.85,
         'max_loaded_models': 2,
+        'audit': {
+            'wer_target': 0.12,
+            'p95_ms_target': 1500,
+            'report_file': 'stt_audit.json',
+        },
     },
     'vad': {
         'enabled': True,
@@ -39,6 +44,7 @@ DEFAULT_CONFIG = {
         'wake_word': {'enabled': False},
     },
     'tts': {
+        'enabled': True,
         'voice': 'ru-RU-dmitri-medium',
         'speed': 1.0,
         'min_speed': 0.5,
@@ -270,3 +276,23 @@ def installed_models(base_dir=None):
 
 def redacted_config(cfg):
     return redact_obj(cfg)
+
+
+def save_runtime_json(name, obj, base_dir=None):
+    """Runtime-JSON в data/voice/ (например stt_audit.json, R-080): atomic write; имя — простое имя файла, без путей."""
+    base = base_dir or VOICE_DIR
+    name = os.path.basename(str(name or ''))
+    if not name:
+        raise ValueError('bad runtime json name: %r' % (name,))
+    with _lock:
+        _atomic_write_json(os.path.join(base, name), obj)
+    return obj
+
+
+def load_runtime_json(name, default=None, base_dir=None):
+    """Чтение runtime-JSON из data/voice/ (default при отсутствии/повреждении)."""
+    base = base_dir or VOICE_DIR
+    name = os.path.basename(str(name or ''))
+    if not name:
+        return default
+    return _read_json(os.path.join(base, name), default)
