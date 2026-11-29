@@ -199,7 +199,7 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-ID | Orig | Задача | P | Статус |
 |---|---|---|---|---|
 | R-090 | VB-01 | Аудит лимитов и ошибок провайдеров: где видны 429/401/квоты, как ведутся, фактическая матрица по провайдерам | P1 | AUDIT |
-| R-091 | VB-02 | Политика переключения: автоматическая цепочка fallback — локальная модель → облачный ключ → следующая облачная; каждая смена модели видна в UI и журнале | P1 | OPEN после R-090 |
+| R-091 | VB-02 | Политика переключения: автоматическая цепочка fallback — локальная модель → облачный ключ → следующая облачная; каждая смена модели видна в UI и журнале | P1 | DONE (lane20 FALLBACK-CHAIN, issue #145; ADR-09/ADR-12) |
 | R-092 | VB-03 | Vibe-Loop: генерация патча → self-check (тесты по затронутой области) → судья → превью в PATCHMASTER → apply после подтверждения | P1 | OPEN после R-074, AI-02 |
 | R-093 | VB-04 | Маршрутизация по типу задачи: «модель выбрана» и «код проверен тестами» — разные вещи; для code — отдельный контур (coder-модели из реестра) | P2 | OPEN после R-072 |
 | R-094 | VB-05 | Наблюдаемость вайб-циклов: отдельные метрики (успех первой итерации, стоимость, задержки) поверх OBS-01 | P2 | OPEN после R-092 |
@@ -503,6 +503,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | RELEASE-3.19.23 | 29.11.2026 | Локальный патч: R-168 DONE — MD-таб динамический список документов (`GET /api/docs/list`, все *.md из корня + docs/), `docs/ROADMAP.md` deprecated в UI, ссылки в HANDOFF/README/ARCHITECTURE/OPERATIONS → ROADMAP_CONSOLIDATED.md; релиз v3.19.23 |
 | RELEASE-3.19.24 | 29.11.2026 | Локальный патч: R-169 DONE — MD-таб: описания на кнопках, важные доки первыми, аудиты в конце (`_MD_LIST_FEATURED`/`_MD_LIST_DESC` в `/api/docs/list`); ревью roadmap обновлено; релиз v3.19.24 |
 | RELEASE-3.19.25 | 29.11.2026 | Локальный патч: R-170 (UPD-08) DONE — мастер обновлений не зависает на шаге 2 при отсутствии входящих (behind=0); релиз v3.19.25; далее — волна 4 (§8.6 R-090/R-091/R-093/R-094 + §8.5 R-087..R-089, lane19–lane23) |
+| LANE20-FALLBACK-CHAIN | 29.11.2026 | Issue #145, ветка `vibe/lane20-fallback-chain-r091-df2011` (draft PR): §8.6 R-091 OPEN→DONE — авто-цепочка fallback local → cloud-A → cloud-B в `core/router/{failover,triggers}.py`: триггер quota 429 на любом hop (ADR-12 §12.1) + local-hop `local_unavailable`/`timeout` (opt-in политикой `local_switch_triggers`, дефолт — строгий 429-only); ADR-09 `allow_cloud=false` — cloud вне цепочки (приоритет task → data/router/config.json → settings.json); health pre-check локальных hop (`health_check`, fail-open, SSRF-guard); политика `chain_order`/`max_hops`/`cooldown_sec` (whitelist `save_config`); каждый hop — OBS-01 `router.failover.*` + journal (`skip_health`/`switch`/...) + счётчики (`router.local_switches`, `router.health.skipped`) с correlation_id; explain/status показывают политику; `docs/FAILOVER.md` секция R-091; `tests/test_failover_chain.py` (+12) + `tests/test_failover_triggers.py` (+7), старые кейсы не тронуты; CHANGELOG append (CRLF); версия НЕ повышена (релиз после merge — владелец) |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |

@@ -65,3 +65,45 @@ def test_provider_error_carries_status_kind_headers():
 def test_describe_trigger():
     assert '429' in triggers.describe_trigger('quota_429')
     assert triggers.describe_trigger(None) == ''
+
+
+# --- R-091 (lane20 FALLBACK-CHAIN, issue #145): local-hop триггеры health/timeout ---
+
+def test_r091_local_trigger_constants():
+    assert triggers.LOCAL_SWITCH_TRIGGERS == frozenset({'local_unavailable', 'timeout'})
+    assert triggers.ALL_SWITCH_TRIGGERS == frozenset({'quota_429', 'local_unavailable', 'timeout'})
+    assert triggers.SWITCH_TRIGGERS == frozenset({'quota_429'}), 'ADR-12 §12.1 не меняется'
+
+
+def test_classify_hop_error_429_any_tier():
+    assert triggers.classify_hop_error('local', status_code=429) == 'quota_429'
+    assert triggers.classify_hop_error('cloud_free', status_code=429, kind='http') == 'quota_429'
+    assert triggers.classify_hop_error('cloud_paid', status_code='429') == 'quota_429'
+
+
+def test_classify_hop_error_local_health_and_timeout():
+    assert triggers.classify_hop_error('local', kind='timeout') == 'timeout'
+    assert triggers.classify_hop_error('local', kind='abort') == 'local_unavailable'
+    assert triggers.classify_hop_error('local', kind='connection') == 'local_unavailable'
+    assert triggers.classify_hop_error('local', kind='conn_reset') == 'local_unavailable'
+    assert triggers.classify_hop_error('local', status_code=500, kind='http') is None
+    assert triggers.classify_hop_error('local', kind='context_overflow') is None
+
+
+def test_classify_hop_error_cloud_stays_429_only():
+    assert triggers.classify_hop_error('cloud_free', kind='timeout') is None
+    assert triggers.classify_hop_error('cloud_free', kind='abort') is None
+    assert triggers.classify_hop_error('cloud_paid', status_code=500, kind='http') is None
+
+
+def test_should_switch_hop_local_triggers_opt_in():
+    assert triggers.should_switch_hop('local', status_code=429) is True
+    assert triggers.should_switch_hop('local', kind='timeout') is False, 'дефолт — строгий 429-only'
+    assert triggers.should_switch_hop('local', kind='timeout', local_triggers={'timeout'}) is True
+    assert triggers.should_switch_hop('local', kind='abort', local_triggers=frozenset({'local_unavailable'})) is True
+    assert triggers.should_switch_hop('cloud_free', kind='timeout', local_triggers={'timeout', 'local_unavailable'}) is False
+
+
+def test_describe_trigger_r091():
+    assert 'local_unavailable' in triggers.describe_trigger('local_unavailable')
+    assert 'timeout' in triggers.describe_trigger('timeout')
