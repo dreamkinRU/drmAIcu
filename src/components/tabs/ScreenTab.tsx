@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import ScreenUiaActionsPanel from './ScreenUiaActionsPanel';
 import type {
   ScreenCaptureResponse,
   ScreenContext,
@@ -601,6 +602,8 @@ export default function ScreenTab() {
         )}
         {!screenCtx && <div className="text-xs text-gray-500">Нажмите «Обновить контекст» — read-only, без записи клавиш/кликов.</div>}
       </div>
+      {/* lane22 SCREEN-UIA2 (issue #147): R-087 — UIA-first действия (клик/ввод/hotkeys), vision-fallback */}
+      <ScreenUiaActionsPanel />
     </div>
   );
 }

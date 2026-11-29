@@ -1978,6 +1978,82 @@ export interface ScreenContextResponse {
   error?: string;
 }
 
+// lane22 SCREEN-UIA2 (issue #147): R-087 UIA-first actions (core/screen/uia_actions.py, vision-index -> UIA element -> coords)
+export interface ScreenUiaActionSpec {
+  id: string;
+  permission: string;
+  level: string;
+  policy: string;
+  schema?: unknown;
+  description?: string;
+  source?: string;
+}
+
+export interface ScreenUiaResolvedElement {
+  name?: string;
+  automation_id?: string;
+  class_name?: string;
+  control_type?: number | null;
+  rect?: { left: number; top: number; right: number; bottom: number } | null;
+  process?: string;
+  score?: number;
+}
+
+export interface ScreenUiaResolution {
+  backend: string | null;
+  code?: string;
+  point?: number[] | null;
+  target?: string | null;
+  needles?: string[];
+  score?: number;
+  element?: ScreenUiaResolvedElement | null;
+  match?: ScreenIndexQueryMatch | null;
+  index_match?: ScreenIndexQueryMatch | null;
+  uia_available?: boolean;
+}
+
+export interface ScreenUiaActionsStatusResponse {
+  success: boolean;
+  correlation_id: string;
+  actions: ScreenUiaActionSpec[];
+  backends: Record<string, { available: boolean }>;
+  index_available: boolean;
+  limits: Record<string, number | boolean>;
+  rate: { max_per_minute: number; recent: number; min_interval_sec: number };
+  abort_set: boolean;
+  autonomous: boolean;
+}
+
+export interface ScreenUiaResolveResponse {
+  success: boolean;
+  correlation_id: string;
+  dry_run?: boolean;
+  code?: string | null;
+  resolution?: ScreenUiaResolution;
+  error?: string;
+}
+
+export interface ScreenUiaActionResponse {
+  success: boolean;
+  correlation_id?: string;
+  status?: string;
+  code?: string;
+  error?: string;
+  errors?: string[];
+  capability?: string;
+  confirmation?: unknown;
+  permission?: string;
+  result?: unknown;
+  action?: string;
+  backend?: string;
+  point?: number[] | null;
+  target?: string | null;
+  dry_run?: boolean;
+  plan?: Record<string, unknown> | null;
+  resolution?: ScreenUiaResolution | null;
+  elapsed_ms?: number;
+}
+
 export interface RouterResultResponse {
   success: boolean;
   result: {
