@@ -2590,6 +2590,7 @@ export interface VibeRun {
   patch: { patch_id?: string; operations?: Array<Record<string, unknown>>; description?: string } | null;
   preview: Record<string, unknown> | null;
   self_check: Record<string, unknown> | null;
+  selfcheck_full?: SelfCheckVerdict | null;
   applied: Record<string, unknown> | null;
   error: string;
   confirmation_required: boolean;
@@ -3315,4 +3316,27 @@ export interface LlamaCppChatResult {
   content?: string;
   model?: string;
   usage?: Record<string, number>;
+}
+
+// lane26 SELF-CHECK (R-092, issue #156) — verdict self-check в изолированной песочнице
+export interface SelfCheckVerdict {
+  success: boolean;
+  verdict: 'pass' | 'fail';
+  reasons: string[];
+  checks: Record<string, unknown>;
+  duration_ms: number;
+  max_duration_ms?: number;
+  never_run?: boolean;
+}
+
+export interface SelfCheckStatusResponse {
+  success: boolean;
+  selfcheck: SelfCheckVerdict;
+  limits: Record<string, unknown>;
+}
+
+export interface SelfCheckRunResponse {
+  success: boolean;
+  run_id: string;
+  selfcheck: SelfCheckVerdict;
 }

@@ -244,3 +244,38 @@ async def vibe_auto_resume(cycle_id: str, request: Request):
     code = r.get('code')
     status = 200 if r.get('success') else (404 if code == 'not_found' else 409 if code in ('confirmation_required', 'bad_status') else 403 if code in ('confirmation_invalid', 'checkpoint_unreadable') else 422)
     return JSONResponse(r, status_code=status)
+
+
+# --- lane26 SELF-CHECK (issue #156, R-092): self-check патча в изолированной песочнице ---
+
+@router.get('/selfcheck/status')
+def vibe_selfcheck_status(request: Request):
+    """R-092 read-only: последний verdict self-check + лимиты."""
+    from core.vibe.selfcheck import SelfCheck
+    _cid(request)
+    return ok(selfcheck=SelfCheck().status(),
+              limits={'max_duration_sec': 600, 'note': 'fail-closed: упавший self-check = патч не применяется'})
+
+
+@router.post('/selfcheck/run')
+async def vibe_selfcheck_run(request: Request):
+    """R-092 mutating: прогнать self-check для патча run'а (или произвольного patch из body)."""
+    from core.vibe.selfcheck import SelfCheck
+    _cid(request)
+    body = await _json(request)
+    patch = body.get('patch')
+    run_id = str(body.get('run_id') or '')
+    if patch is None and run_id:
+        run = get_vibe_loop().get_run(run_id)
+        if not run:
+            return JSONResponse({'success': False, 'code': 'not_found', 'error': 'run not found'}, status_code=404)
+        patch = run.get('patch')
+    if not isinstance(patch, dict) or not patch.get('operations'):
+        return JSONResponse({'success': False, 'code': 'no_patch', 'error': 'нет патча (нужен run_id с patch или patch в body)'}, status_code=422)
+    r = SelfCheck().run(patch)
+    if run_id:
+        try:
+            get_vibe_loop().record_selfcheck(run_id, r)
+        except Exception:
+            pass
+    return JSONResponse({'success': True, 'run_id': run_id, 'selfcheck': r}, status_code=200)
