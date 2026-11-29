@@ -2602,7 +2602,7 @@ export interface VibeRun {
   orchestration?: unknown;
 }
 
-export type VibeMode = 'single' | 'orchestrated';
+export type VibeMode = 'single' | 'orchestrated' | 'pipeline';  // lane36 R-111: pipeline (варианты → self-check → judge)
 
 export type VibeRunStatus =
   | 'running'
@@ -3339,4 +3339,30 @@ export interface SelfCheckRunResponse {
   success: boolean;
   run_id: string;
   selfcheck: SelfCheckVerdict;
+}
+
+// lane36 R-111: pipeline-ответ (multi-model → self-check → judge)
+export interface VibePipelineVariant {
+  model?: string;
+  provider?: string;
+  ok: boolean;
+  error?: string;
+  selfcheck?: { verdict?: string; reasons?: string[] } | null;
+}
+
+export interface VibePipelineSubtask {
+  subtask: string;
+  index: number;
+  ok: boolean;
+  winner?: { model?: string; provider?: string };
+  error?: string;
+  variants?: VibePipelineVariant[];
+}
+
+export interface VibePipelineResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  subtasks?: VibePipelineSubtask[];
+  patch?: { patch_id?: string; operations?: Array<Record<string, unknown>>; description?: string } | null;
 }

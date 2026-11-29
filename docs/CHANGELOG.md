@@ -1,5 +1,9 @@
 # drmAIcu — История изменений
 
+## v3.19.30 (draft, lane36 VIBE-PIPELINE) — волна 7 — issue #178 — §9.1 R-111 DONE
+
+- **R-111 DONE**: pipeline — N вариантов от разных моделей → self-check каждого (verdict+reasons, R-092 песочница) → judge → winner; REST `POST /api/vibe/pipeline/run` (patch без автоприменения), VibeTab режим pipeline.
+
 ## v3.19.29 Model — 29.11.2026 — хвост волн 5+6 (lane26 + lane32; issue #156/#162 → PR #173/#172, CI green, смержены в main)
 
 - **Волна 5 хвост: R-092 vibe-loop self-check (lane26, PR #173)** — патч → git worktree-песочница → apply → целевые pytest + typecheck → verdict pass/fail, fail-closed; REST `/api/vibe/selfcheck/{status,run}`; VibeTab.
