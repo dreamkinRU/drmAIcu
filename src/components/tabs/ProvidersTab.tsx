@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy } from '../../types';
+import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy, ProviderQuotaAudit, ProvidersProfileSnapshotWithAudit } from '../../types';
 
 interface ProvidersTabProps {
   providers: Provider[];
@@ -864,6 +864,21 @@ function ProtocolsPanel({
 
 // lane17 LOCAL-CORE (issue #137): R-069 единый профиль локальных провайдеров + R-070 политика ADR-09
 // (local-first по умолчанию, cloud — только opt-in allow_cloud с видимой пометкой) + probe (SSRF-guard на бэке).
+// lane19 QUOTA-AUDIT (issue #144): R-090 — badge аудита лимитов/ошибок провайдера (quota_exhausted|auth_failed|rate_limited|server_error|unknown).
+function quotaAuditBadge(a?: ProviderQuotaAudit | null): { text: string; cls: string; title: string } | null {
+  if (!a || !a.last || !a.total) return null;
+  const c = a.last.class;
+  const day = a.day?.total ?? 0;
+  const title = `R-090: last=${c} status=${a.last.status_code ?? '—'} source=${a.last.source}` +
+    (a.last.retry_after_sec != null ? ` retry-after=${a.last.retry_after_sec}s` : '') +
+    ` · day total=${a.day?.total ?? 0} quota=${a.day?.quota_events ?? 0} · week total=${a.week?.total ?? 0} · ${a.last.detail || ''}`;
+  if (c === 'quota_exhausted') return { text: `QUOTA ×${day}`, cls: 'border-red-500/60 text-red-300 bg-red-500/15', title };
+  if (c === 'rate_limited') return { text: `RATE-LIMIT ×${day}`, cls: 'border-amber-500/60 text-amber-300 bg-amber-500/15', title };
+  if (c === 'auth_failed') return { text: `AUTH ×${day}`, cls: 'border-orange-500/60 text-orange-300 bg-orange-500/15', title };
+  if (c === 'server_error') return { text: `5XX ×${day}`, cls: 'border-red-500/40 text-red-200 bg-red-500/10', title };
+  return { text: `ERR ×${day}`, cls: 'border-gray-600 text-gray-400 bg-gray-800/50', title };
+}
+
 function LocalCorePanel() {
   const [snap, setSnap] = useState<ProvidersProfileSnapshot | null>(null);
   const [policy, setPolicy] = useState<LocalPolicy | null>(null);
@@ -936,6 +951,10 @@ function LocalCorePanel() {
   const localRows = (snap?.providers || []).filter(p => p.kind === 'local');
   const cloudRows = (snap?.providers || []).filter(p => p.kind === 'cloud');
   const ttftByProvider = new Map((snap?.ttft?.per_provider || []).map(r => [r.provider, r]));
+  const snapA = snap as ProvidersProfileSnapshotWithAudit | null;
+  const auditList = new Map((snapA?.quota_audit || []).map(a => [a.provider, a]));
+  const auditOf = (id: string): ProviderQuotaAudit | null =>
+    ((snapA?.providers || []).find(p => p.id === id)?.quota_audit) ?? auditList.get(id) ?? null;
 
   return (
     <div className="rounded-xl border border-emerald-800/60 bg-gray-900/50 mb-6">
@@ -945,6 +964,10 @@ function LocalCorePanel() {
           <span>LOCAL-CORE (R-069..R-071): профиль локальных провайдеров + политика {policy?.adr || 'ADR-09'}</span>
           <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${policy?.allow_cloud ? 'border-amber-500/50 text-amber-300 bg-amber-500/10' : 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'}`}>
             {policy?.marker || 'LOCAL-FIRST'}
+          </span>
+          <span className="px-2 py-0.5 rounded border text-[11px] font-mono border-cyan-500/50 text-cyan-300 bg-cyan-500/10"
+            title="R-090 QUOTA-AUDIT: аудит лимитов/ошибок провайдеров (429/401/402/quota/rate-limit; fail-closed: unknown != quota)">
+            R-090 QUOTA-AUDIT
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -970,12 +993,16 @@ function LocalCorePanel() {
               : p.status === 'disabled'
                 ? 'border-gray-600 text-gray-400 bg-gray-800/40'
                 : 'border-red-500/40 text-red-300 bg-red-500/10';
+          const qa = quotaAuditBadge(auditOf(p.id));
           return (
             <div key={p.id} className="rounded-lg border border-gray-800 bg-gray-950/60 p-3 space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-white text-sm">{p.id}</span>
-                <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${statusBadge}`}>
-                  {p.status}{p.online ? ' · ' + p.latency_ms + 'мс' : ''} · {p.models_count} моделей
+                <span className="flex items-center gap-1.5">
+                  {qa && <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${qa.cls}`} title={qa.title}>{qa.text}</span>}
+                  <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${statusBadge}`}>
+                    {p.status}{p.online ? ' · ' + p.latency_ms + 'мс' : ''} · {p.models_count} моделей
+                  </span>
                 </span>
               </div>
               <div className="text-[11px] font-mono text-gray-400 truncate" title={p.base_url}>{p.protocol} · {p.streaming} · {p.health_path} · timeout {p.timeout_sec}s · {p.base_url}</div>
@@ -993,12 +1020,18 @@ function LocalCorePanel() {
           <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3">
             <div className="font-bold text-white text-sm mb-1">☁️ Cloud (только opt-in, ADR-09)</div>
             <div className="flex flex-wrap gap-1.5">
-              {cloudRows.map(p => (
-                <span key={p.id} className={`px-2 py-0.5 rounded border text-[11px] font-mono ${p.enabled ? 'border-amber-500/40 text-amber-300 bg-amber-500/10' : 'border-gray-700 text-gray-500 bg-gray-900/60'}`}
-                  title={p.degradation || p.error || ''}>
-                  {p.id}: {p.enabled ? 'opt-in on' : 'off'}{p.api_key_configured ? ' · key ✓' : ' · нет key'}
-                </span>
-              ))}
+              {cloudRows.map(p => {
+                const qa = quotaAuditBadge(auditOf(p.id));
+                return (
+                  <span key={p.id} className="inline-flex items-center gap-1">
+                    <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${p.enabled ? 'border-amber-500/40 text-amber-300 bg-amber-500/10' : 'border-gray-700 text-gray-500 bg-gray-900/60'}`}
+                      title={p.degradation || p.error || ''}>
+                      {p.id}: {p.enabled ? 'opt-in on' : 'off'}{p.api_key_configured ? ' · key ✓' : ' · нет key'}
+                    </span>
+                    {qa && <span className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${qa.cls}`} title={qa.title}>{qa.text}</span>}
+                  </span>
+                );
+              })}
             </div>
           </div>
         )}

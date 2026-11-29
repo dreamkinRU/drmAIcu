@@ -14,6 +14,25 @@ from .shared import CONFIG, log, load_cfg, rebuild_engine, get_engine
 router = APIRouter()
 
 
+def _record_provider_error(pid, status_code=None, headers=None, body=None, error=None, source='ping'):
+    """R-090 (lane19 QUOTA-AUDIT, issue #144): записать recorded HTTP-ошибку провайдера в core/router/quota.py.
+
+    Fail-soft (никогда не ломает ping); без сетевых вызовов; секреты не сохраняются (SEC-02).
+    """
+    try:
+        from core.router import quota as router_quota
+        router_quota.record_error(pid, status_code=status_code, headers=headers, body=body, error=error, source=source)
+    except Exception:
+        pass
+
+
+def _resp_bits(r, limit=500):
+    try:
+        return dict(r.headers), str(getattr(r, 'text', '') or '')[:limit]
+    except Exception:
+        return None, ''
+
+
 @router.get('/api/bionic/models')
 def s_bionic_models(url: str = ''):
     try:
@@ -100,6 +119,8 @@ def s_providers_ping(payload: dict):
                 if r.status_code == 200:
                     models = [m.get('name', '') for m in r.json().get('models', []) if m.get('name')]
                     return pid, {'online': True, 'latency': ms, 'models': models}
+                hdrs, text = _resp_bits(r)
+                _record_provider_error(pid, status_code=r.status_code, headers=hdrs, body=text)
                 return pid, {'online': False, 'latency': 0, 'models': [], 'error': f'HTTP {r.status_code}'}
             elif pid == 'gemini':
                 if not api_key:
@@ -108,6 +129,8 @@ def s_providers_ping(payload: dict):
                 ms = int((time.perf_counter() - t0) * 1000)
                 if r.status_code == 200:
                     return pid, {'online': True, 'latency': ms, 'models': ['gemini-1.5-flash', 'gemini-2.0-flash']}
+                hdrs, text = _resp_bits(r)
+                _record_provider_error(pid, status_code=r.status_code, headers=hdrs, body=text)
                 return pid, {'online': False, 'latency': 0, 'models': [], 'error': f'HTTP {r.status_code}'}
             elif pid == 'huggingface':
                 if not api_key:
@@ -116,6 +139,8 @@ def s_providers_ping(payload: dict):
                 ms = int((time.perf_counter() - t0) * 1000)
                 if r.status_code == 200:
                     return pid, {'online': True, 'latency': ms, 'models': ['meta-llama/Llama-3.1-8B-Instruct', 'Qwen/Qwen2.5-Coder-32B-Instruct']}
+                hdrs, text = _resp_bits(r)
+                _record_provider_error(pid, status_code=r.status_code, headers=hdrs, body=text)
                 return pid, {'online': False, 'latency': 0, 'models': [], 'error': f'HTTP {r.status_code}'}
             else:
                 base = KNOWN_PROVIDER_BASE.get(pid)
@@ -134,8 +159,11 @@ def s_providers_ping(payload: dict):
                     data = r.json().get('data', [])
                     models = [m.get('id', '') for m in data if m.get('id') and 'embed' not in m.get('id', '').lower()]
                     return pid, {'online': True, 'latency': ms, 'models': models}
+                hdrs, text = _resp_bits(r)
+                _record_provider_error(pid, status_code=r.status_code, headers=hdrs, body=text)
                 return pid, {'online': False, 'latency': 0, 'models': [], 'error': f'HTTP {r.status_code}'}
         except Exception as e:
+            _record_provider_error(pid, error=str(e)[:200])
             return pid, {'online': False, 'latency': 0, 'models': [], 'error': str(e)[:80]}
 
     statuses = {}
@@ -403,3 +431,44 @@ def s_models_resources_release(payload: dict):
     from core import providers_profile as pp
     res = pp.release_claim((payload or {}).get('claim_id'))
     return JSONResponse({'success': bool(res.get('ok')), **res}, status_code=200 if res.get('ok') else 404)
+
+
+# ======================================================================
+# lane19 QUOTA-AUDIT (issue #144): R-090 / QUOTA-01 — аудит лимитов/ошибок
+# провайдеров (429/401/402/quota/rate-limit из recorded HTTP-ответов).
+# Read-only GET + mutating POST record (глобальный local_origin_guard, SEC-01).
+# ======================================================================
+
+@router.get('/api/providers/quota-audit')
+def s_providers_quota_audit():
+    """R-090: аудит ошибок/лимитов всех провайдеров (class, daily/weekly счётчики, окна, источник, last). Read-only."""
+    from core.router import quota as router_quota
+    return JSONResponse({'success': True, 'audit': router_quota.error_audit(),
+                         'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})
+
+
+@router.get('/api/providers/quota-audit/{provider}')
+def s_providers_quota_audit_one(provider: str):
+    """R-090: аудит ошибок/лимитов одного провайдера. Read-only."""
+    from core.router import quota as router_quota
+    return JSONResponse({'success': True, 'audit': router_quota.error_audit(str(provider or '')),
+                         'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})
+
+
+@router.post('/api/providers/quota-audit/record')
+def s_providers_quota_audit_record(payload: dict):
+    """R-090: записать recorded ответ провайдера {provider, status_code?, headers?, body?, error?, source?}.
+
+    Классификация quota_exhausted|auth_failed|rate_limited|server_error|unknown (fail-closed: unknown != quota),
+    daily/weekly счётчики в core/router/quota.py. Mutating POST — глобальный origin-guard (SEC-01).
+    """
+    from core.router import quota as router_quota
+    body = payload or {}
+    provider = str(body.get('provider') or '').strip()
+    if not provider:
+        return JSONResponse({'success': False, 'error': 'provider required'}, status_code=400)
+    headers = body.get('headers') if isinstance(body.get('headers'), dict) else None
+    res = router_quota.record_error(provider, status_code=body.get('status_code'), headers=headers,
+                                    body=body.get('body'), error=body.get('error'),
+                                    source=str(body.get('source') or 'api'))
+    return JSONResponse({'success': bool(res.get('ok')), **res})

@@ -10,6 +10,9 @@ R-070 (LOC-03) политика local-first по умолчанию (ADR-09 ACCE
 - `probe()` / `health_snapshot()` — health локальных серверов (SSRF-guard `guards.validate_url`, loopback/private ок);
   cloud НЕ пингуется (local-first: никаких внешних вызовов по умолчанию).
 - `ttft_stats()` — TTFT/TPS-агрегаты по провайдеру/модели из `core.obs` runs (OBS-01, read-only emit).
+- R-090 (lane19 QUOTA-AUDIT, issue #144): `quota_audit_view(pid)` / `quota_audit_all()` — read-only view
+  аудита лимитов/ошибок провайдеров из `core/router/quota.py` (lazy import, None/[] при недоступности);
+  в `health_snapshot()` каждая row получает `quota_audit`, в `profile_snapshot()` — top-level `quota_audit`.
 - R-071: `resource_view()` / `register_claim()` / `admit_local_model()` — occupied VRAM, приоритеты
   потребителей (screen > voice > agents > router) через ResourceGovernor (core.plugins.resource_governor,
   read-only import) + VRAM-claims; принцип OBS-01 «unsupported ≠ 0»: без nvidia-smi vram = {supported: false,
@@ -284,6 +287,26 @@ def port_to_provider(port):
         return None
 
 
+# ---------------------------------------------------------------- R-090 quota/error audit (lane19, issue #144; read-only, lazy)
+
+def quota_audit_view(pid):
+    """R-090: read-only аудит ошибок/лимитов провайдера из core/router/quota.py (None при недоступности)."""
+    try:
+        from core.router import quota as router_quota
+        return router_quota.get_quota_tracker().error_audit(str(pid or ''))
+    except Exception:
+        return None
+
+
+def quota_audit_all():
+    """R-090: read-only аудит всех известных провайдеров ([] при недоступности)."""
+    try:
+        from core.router import quota as router_quota
+        return router_quota.get_quota_tracker().error_audit()
+    except Exception:
+        return []
+
+
 # ---------------------------------------------------------------- probe / health (SSRF-guard)
 
 def probe(base_url, timeout=2.0, style=None):
@@ -419,7 +442,8 @@ def health_snapshot(config, engine=None, timeout=1.5, probe_locals=True):
         row = {'id': pid, 'kind': p['kind'], 'protocol': p['protocol'], 'streaming': p['streaming'], 'auth': p['auth'],
                'enabled': enabled, 'base_url': _redact(resolve_base_url(cfg, pid)), 'health_path': p['health_path'],
                'timeout_sec': p['timeout_sec'], 'health_style': p.get('health_style', ''),
-               'online': None, 'latency_ms': 0, 'models_count': 0, 'status': 'disabled', 'degradation': ''}
+               'online': None, 'latency_ms': 0, 'models_count': 0, 'status': 'disabled', 'degradation': '',
+               'quota_audit': quota_audit_view(pid)}
         if pid in LOCAL_PROVIDER_IDS:
             key_cfg = _LOCAL_KEY_CFG.get(pid, '')
             row['api_key_configured'] = bool(key_cfg and str(cfg.get(key_cfg, '') or '').strip())
@@ -623,5 +647,6 @@ def profile_snapshot(config, engine=None, timeout=1.5, probe_locals=True):
         'context_limits': {pid: context_limits(pid, '', cfg) for pid in LOCAL_PROVIDER_IDS},
         'ttft': ttft_stats(),
         'resources': resource_view(),
+        'quota_audit': quota_audit_all(),
         'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
     }

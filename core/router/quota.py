@@ -11,6 +11,13 @@ cost cap. НИКАКОГО silent fallback на paid: consume() при исче�
 STORAGE_CONTRACT §8.1 envelope (owner 'core/router', schema_version=1, atomic replace,
 fail closed на unknown schema — такой файл не перезаписывается).
 
+R-090 (lane19 QUOTA-AUDIT, issue #144, QUOTA-01): аудит лимитов/ошибок провайдеров —
+`classify_response()` (единый разбор 429/401/402/quota/rate-limit из HTTP-ответа: status + body +
+headers Retry-After / x-ratelimit-*; класс `quota_exhausted|auth_failed|rate_limited|server_error|unknown`;
+fail-closed: неизвестная ошибка НЕ считается quota) + `record_error()`/`error_audit()` —
+daily/weekly счётчики, окна (UTC day / ISO week), источник (source) в state `providers.<pid>.audit`.
+Никаких внешних вызовов: запись по recorded ответам/логам.
+
 Модуль stdlib-only на import.
 """
 import os
@@ -46,6 +53,127 @@ _HEADER_MAP = {
     'retry-after': 'retry_after_sec',
 }
 
+# ---------------------------------------------------------------- R-090 QUOTA-AUDIT (lane19, issue #144)
+
+ERROR_QUOTA_EXHAUSTED = 'quota_exhausted'
+ERROR_AUTH_FAILED = 'auth_failed'
+ERROR_RATE_LIMITED = 'rate_limited'
+ERROR_SERVER_ERROR = 'server_error'
+ERROR_UNKNOWN = 'unknown'
+
+ERROR_CLASSES = (ERROR_QUOTA_EXHAUSTED, ERROR_AUTH_FAILED, ERROR_RATE_LIMITED, ERROR_SERVER_ERROR, ERROR_UNKNOWN)
+
+#: классы, считающиеся quota/limit; fail-closed: ERROR_UNKNOWN НЕ входит (неизвестная ошибка != quota)
+QUOTA_ERROR_CLASSES = frozenset({ERROR_QUOTA_EXHAUSTED, ERROR_RATE_LIMITED})
+
+_QUOTA_TEXT_PATTERNS = ('insufficient_quota', 'quota_exceeded', 'quota exhausted', 'quota exceeded',
+                        'quota limit', 'daily quota', 'monthly quota', 'out of quota', 'quota',
+                        'payment required', 'billing', 'out of credits')
+_RATE_TEXT_PATTERNS = ('rate limit', 'rate_limit', 'ratelimit', 'too many requests', '429')
+_AUTH_TEXT_PATTERNS = ('unauthorized', 'invalid api key', 'invalid_api_key', 'authentication', 'forbidden', 'api key', '401', '403')
+
+
+def _has_any(text, patterns):
+    return any(p in text for p in patterns)
+
+
+def _headers_lower(headers):
+    return {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+
+
+def _body_text(body):
+    """Текст ошибки из body ответа: dict (error.message/code/type, message/detail/...), str, list."""
+    if body is None:
+        return ''
+    if isinstance(body, dict):
+        parts = []
+        err = body.get('error')
+        if isinstance(err, dict):
+            for k in ('message', 'code', 'type', 'status'):
+                if err.get(k) is not None:
+                    parts.append(str(err[k]))
+        elif err is not None:
+            parts.append(str(err))
+        for k in ('message', 'detail', 'msg', 'description', 'code'):
+            v = body.get(k)
+            if isinstance(v, str):
+                parts.append(v)
+        return ' '.join(parts)
+    if isinstance(body, (list, tuple)):
+        return ' '.join(_body_text(x) for x in body)
+    return str(body)
+
+
+def _first_num(hdrs, keys):
+    for k in keys:
+        if k in hdrs:
+            n = _num(hdrs[k])
+            if n is not None:
+                return int(n) if float(n).is_integer() else round(float(n), 3)
+    return None
+
+
+def _parse_retry_after_sec(hdrs):
+    return _first_num(hdrs, ('retry-after', 'retry-after-seconds', 'x-ratelimit-reset-seconds'))
+
+
+def _parse_ratelimit_hint(hdrs):
+    """x-ratelimit-* / Retry-After -> {'remaining','limit','reset_sec'}; None, если заголовков нет.
+
+    Только числовые оценки — raw-значения заголовков (в т.ч. Authorization) НЕ сохраняются (SEC-02).
+    """
+    out = {
+        'remaining': _first_num(hdrs, ('x-ratelimit-remaining', 'x-ratelimit-remaining-requests', 'x-ratelimit-remaining-tokens')),
+        'limit': _first_num(hdrs, ('x-ratelimit-limit', 'x-ratelimit-limit-requests', 'x-ratelimit-limit-tokens')),
+        'reset_sec': _first_num(hdrs, ('x-ratelimit-reset', 'x-ratelimit-reset-requests', 'x-ratelimit-reset-tokens', 'x-ratelimit-reset-seconds')),
+    }
+    if all(v is None for v in out.values()) and 'retry-after' not in hdrs:
+        return None
+    return out
+
+
+def classify_response(status_code=None, headers=None, body=None, error=None):
+    """R-090: единый разбор recorded HTTP-ответа провайдера -> класс ошибки.
+
+    Источники: status code, body (error.message/code/...), headers (Retry-After, x-ratelimit-*), error text.
+    -> {'class': quota_exhausted|auth_failed|rate_limited|server_error|unknown, 'is_quota', 'status_code',
+        'retry_after_sec', 'rate_limit', 'detail'}.
+    Fail-closed: неизвестная ошибка -> 'unknown', is_quota=False (НЕ считается quota).
+    """
+    hdrs = _headers_lower(headers)
+    text = ('%s %s' % (_body_text(body), error or '')).strip().lower()
+    try:
+        code = int(status_code) if status_code is not None else None
+    except (TypeError, ValueError):
+        code = None
+    retry_after = _parse_retry_after_sec(hdrs)
+    rl = _parse_ratelimit_hint(hdrs)
+    if code == 429:
+        cls = ERROR_QUOTA_EXHAUSTED if _has_any(text, _QUOTA_TEXT_PATTERNS) else ERROR_RATE_LIMITED
+    elif code in (401, 403):
+        cls = ERROR_AUTH_FAILED
+    elif code == 402:
+        cls = ERROR_QUOTA_EXHAUSTED
+    elif code is not None and 500 <= code < 600:
+        cls = ERROR_SERVER_ERROR
+    elif _has_any(text, _QUOTA_TEXT_PATTERNS):
+        cls = ERROR_QUOTA_EXHAUSTED
+    elif _has_any(text, _RATE_TEXT_PATTERNS):
+        cls = ERROR_RATE_LIMITED
+    elif _has_any(text, _AUTH_TEXT_PATTERNS):
+        cls = ERROR_AUTH_FAILED
+    elif rl is not None and rl.get('remaining') == 0:
+        cls = ERROR_RATE_LIMITED
+    else:
+        cls = ERROR_UNKNOWN
+    detail = ' '.join(text.split())[:200]
+    try:
+        detail = obs._redact(detail)
+    except Exception:
+        pass
+    return {'class': cls, 'is_quota': cls in QUOTA_ERROR_CLASSES, 'status_code': code,
+            'retry_after_sec': retry_after, 'rate_limit': rl, 'detail': detail}
+
 
 def _hour_window(now):
     return int(now // HOUR_SEC) * HOUR_SEC
@@ -53,6 +181,10 @@ def _hour_window(now):
 
 def _day_key(now):
     return datetime.fromtimestamp(now, tz=timezone.utc).strftime('%Y-%m-%d')
+
+
+def _week_key(now):
+    return datetime.fromtimestamp(now, tz=timezone.utc).strftime('%G-W%V')
 
 
 def _num(v):
@@ -188,6 +320,7 @@ class QuotaTracker:
                 'hard_stopped': hard_stopped,
                 'reason': reason,
                 'limits': {'tokens_hour': tokens_hour_limit, 'req_day': req_day_limit},
+                'audit': self._audit_view(pid, now),
                 'load_error': self._load_error,
             }
 
@@ -290,6 +423,99 @@ class QuotaTracker:
             pass
         return {'ok': True, 'parsed': len(parsed), 'saved': saved, 'remaining': rem}
 
+    # ---------------------------------------------------------- R-090 error audit (QUOTA-01, lane19 issue #144)
+
+    def _audit_state(self, provider, now):
+        """State аудита per provider: providers.<pid>.audit {total, by_class, sources, last, day{date,...}, week{week,...}}.
+
+        Окна: day = UTC date, week = ISO week; при смене окна счётчики окна сбрасываются.
+        """
+        pid = str(provider or '')
+        st = self._providers.setdefault(pid, {})
+        au = st.setdefault('audit', {})
+        day_key = _day_key(now)
+        d = au.setdefault('day', {})
+        if d.get('date') != day_key:
+            d['date'] = day_key
+            d['total'] = 0
+            d['quota_events'] = 0
+            d['by_class'] = {}
+        week_key = _week_key(now)
+        w = au.setdefault('week', {})
+        if w.get('week') != week_key:
+            w['week'] = week_key
+            w['total'] = 0
+            w['quota_events'] = 0
+            w['by_class'] = {}
+        au.setdefault('total', 0)
+        au.setdefault('by_class', {})
+        au.setdefault('sources', {})
+        au.setdefault('last', None)
+        return st, au, d, w
+
+    def record_error(self, provider, status_code=None, headers=None, body=None, error=None, source='', now=None):
+        """R-090: записать recorded ошибку/лимит провайдера (без сетевых вызовов — по ответам/логам).
+
+        Классификация — classify_response(); daily/weekly счётчики + окно + источник в state (quota.json).
+        Fail-closed: unknown НЕ считается quota. Секреты не сохраняются (только класс/status/числовые rate-limit оценки, detail redacted).
+        -> {'ok', 'provider', 'class', 'is_quota', 'status_code', 'retry_after_sec', 'source', 'saved', 'audit', 'load_error'}.
+        """
+        now = time.time() if now is None else float(now)
+        pid = str(provider or '')
+        cls = classify_response(status_code=status_code, headers=headers, body=body, error=error)
+        src = str(source or 'unknown')[:40]
+        c = cls['class']
+        with self._lock:
+            _, au, d, w = self._audit_state(pid, now)
+            au['total'] = int(au.get('total', 0)) + 1
+            au['by_class'][c] = int(au.get('by_class', {}).get(c, 0)) + 1
+            for win in (d, w):
+                win['total'] = int(win.get('total', 0)) + 1
+                bc = win.setdefault('by_class', {})
+                bc[c] = int(bc.get(c, 0)) + 1
+                if cls['is_quota']:
+                    win['quota_events'] = int(win.get('quota_events', 0)) + 1
+            au['sources'][src] = int(au.get('sources', {}).get(src, 0)) + 1
+            au['last'] = {'ts': now, 'class': c, 'status_code': cls['status_code'], 'is_quota': cls['is_quota'],
+                          'retry_after_sec': cls['retry_after_sec'], 'source': src, 'detail': cls['detail'][:200]}
+            saved = self._save()
+            view = self._audit_view(pid, now)
+        try:
+            obs.inc('router.quota.error', provider=pid, **{'class': c})
+            obs.emit('router.quota.error', 'provider error %s: class=%s status=%s is_quota=%s source=%s retry_after=%s' % (
+                pid, c, cls['status_code'], cls['is_quota'], src, cls['retry_after_sec']),
+                level='warning' if cls['is_quota'] else 'info', provider=pid, status_code=cls['status_code'],
+                err_class=c, is_quota=cls['is_quota'], source=src, retry_after_sec=cls['retry_after_sec'])
+        except Exception:
+            pass
+        return {'ok': True, 'provider': pid, 'class': c, 'is_quota': cls['is_quota'],
+                'status_code': cls['status_code'], 'retry_after_sec': cls['retry_after_sec'],
+                'source': src, 'saved': saved, 'audit': view, 'load_error': self._load_error}
+
+    def _audit_view(self, pid, now):
+        with self._lock:
+            _, au, d, w = self._audit_state(pid, now)
+            last = au.get('last')
+            return {'provider': pid,
+                    'total': int(au.get('total', 0)),
+                    'by_class': dict(au.get('by_class', {})),
+                    'sources': dict(au.get('sources', {})),
+                    'last': dict(last) if isinstance(last, dict) else None,
+                    'day': {'date': d.get('date'), 'total': int(d.get('total', 0)),
+                            'quota_events': int(d.get('quota_events', 0)), 'by_class': dict(d.get('by_class', {}))},
+                    'week': {'week': w.get('week'), 'total': int(w.get('total', 0)),
+                             'quota_events': int(w.get('quota_events', 0)), 'by_class': dict(w.get('by_class', {}))},
+                    'load_error': self._load_error}
+
+    def error_audit(self, provider=None, now=None):
+        """R-090 view: аудит ошибок/лимитов одного провайдера или всех известных (limit/tracker)."""
+        now = time.time() if now is None else float(now)
+        if provider:
+            return self._audit_view(str(provider), now)
+        with self._lock:
+            pids = sorted(set(self._providers) | set(self.limits))
+        return [self._audit_view(pid, now) for pid in pids]
+
     # ---------------------------------------------------------- reset / views
 
     def reset(self, provider=None, now=None):
@@ -383,3 +609,14 @@ def remaining(provider, now=None):
 
 def consume(provider, tokens, cost_usd=0.0, now=None):
     return get_quota_tracker().consume(provider, tokens, cost_usd=cost_usd, now=now)
+
+
+def record_error(provider, status_code=None, headers=None, body=None, error=None, source='', now=None):
+    """R-090: module-level record_error -> QuotaTracker.record_error (см. выше)."""
+    return get_quota_tracker().record_error(provider, status_code=status_code, headers=headers, body=body,
+                                            error=error, source=source, now=now)
+
+
+def error_audit(provider=None, now=None):
+    """R-090: module-level error_audit -> QuotaTracker.error_audit (view всех или одного провайдера)."""
+    return get_quota_tracker().error_audit(provider, now=now)
