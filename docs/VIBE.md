@@ -73,3 +73,30 @@ R-058 (lane7 LOOPS, issue #118): дополнительно per-run checkpoint-�
 
 `tests/test_vibe_store.py` (envelope fail-closed, journal redaction, single-use tokens), `test_vibe_healing.py` (сигналы, escalation, ротация), `test_vibe_orchestrator.py` (extract patch JSON, план, judge #N, merge), `test_vibe_loop.py` (полный цикл, checkpoint/resume kill -9, CRITICAL confirmation, thumbs_down heal), `test_vibe_api.py` (e2e REST: read-only, origin-guard 403 без Origin, run→apply flow). Все внешние вызовы — моки, без скачиваний и без реальных LLM.
 `tests/test_vibe_checkpoint.py` (lane7, issue #118, R-058): kill -9 → resume (эмуляция падения: checkpoint на диске → новый «процесс» → resume, в т.ч. с потерянным state.json), checkpoint после каждого шага, atomic write (fsync, tmp не остаётся), envelope fail closed на unknown schema_version, path traversal в run_id, CRITICAL resume со свежим token, e2e REST `/api/vibe/checkpoints` + `/runs/{id}/resume`.
+
+## 10. AUTO-01 (R-064, lane9, issue #124) — автономный долгий цикл (задача → план → шаги → self-check → продолжение)
+
+`core/vibe/auto.py` — `AutoLoop` поверх VIBE-01/02/03 + council (R-057) + checkpoint (R-058). Цикл: `plan` (LLM-планировщик → JSON-массив подзадач, cap 10; deterministic fallback — разрезка по предложениям) → для каждого шага `execute` (это обычный `VibeLoop.run`: generate → preview → self-check → [apply]) → при упавшем/спорном шаге опционально `council` (R-057 `run_council`, только вызов, read-only) → checkpoint после каждого шага → продолжение со следующим шагом.
+
+- **Kill-switch**: `stop(cycle_id)` / `kill_all()` — persisted флаг в state + in-memory event; исполняющий поток останавливается между шагами (in-flight шаг доигрывает), статус `killed`, journal `vibe.auto.kill`/`vibe.auto.kill_all`. Новый `start` снимает глобальный kill-switch.
+- **Лимиты**: `max_tasks` (шагов за цикл, cap 20), `max_hours` (время цикла, cap 24), `max_tasks_per_hour` (rate limit, cap 120) — при превышении до старта шага статус `limit_reached` + journal `vibe.auto.limit`, цикл останавливается.
+- **Метрики**: `auto_loop_tasks_per_hour` — gauge `core/obs` + `GET /api/vibe/auto/metrics`; counters `auto_loop.*` (cycles/tasks/council_calls/confirmations_required/killed/limit).
+- **CRITICAL-шаги — только через confirmation UI**: single-use token (TTL 15 мин, params-hash — семантика Capability Gateway R-018, `core/vibe.confirmation_manager`). Без валидного токена CRITICAL apply НЕ выполняется (fail closed): цикл встает в `awaiting_confirmation`, `resume(cycle_id, confirmation_token=...)` применяет шаг (`VibeLoop.apply_run` с token) и продолжает цикл; невалидный token → `confirmation_invalid`, шаг не применяется.
+- **Checkpoint/resume (kill -9)**: state `data/vibe/auto/state.json` + per-cycle checkpoint `data/vibe/auto/checkpoints/<cycle_id>.json` (R-058 primitives, envelope §8.1, atomic write, fail closed) пишутся после каждого шага; `resume` читает последний checkpoint с диска (даже если run evict-нут из state) и продолжает цикл с последней контрольной точки, а не с начала.
+- **Persistence**: `data/vibe/auto/` (state/journal/confirmations/checkpoints — в `.gitignore`, в git только README), journal событий `vibe.auto.*` с redaction SEC-02.
+
+REST (`api/routes_vibe.py`, все mutating POST — под глобальным `local_origin_guard` SEC-01):
+
+| Метод | Endpoint | Назначение |
+|---|---|---|
+| GET | `/api/vibe/auto` , `/api/vibe/auto/metrics` | status + метрики incl. `auto_loop_tasks_per_hour` (read-only) |
+| GET | `/api/vibe/auto/cycles` , `/api/vibe/auto/cycles/{id}` | список циклов; цикл + journal + checkpoint (read-only) |
+| GET | `/api/vibe/auto/journal` | journal `vibe.auto.*` (read-only) |
+| POST | `/api/vibe/auto/start` | `{task, mode, apply, council, max_tasks, max_hours, max_tasks_per_hour, background, confirmation_token?}` |
+| POST | `/api/vibe/auto/{cycle_id}/stop` | kill-switch цикла |
+| POST | `/api/vibe/auto/{cycle_id}/resume` | resume после kill -9; опц. `confirmation_token` для CRITICAL-шага |
+| POST | `/api/vibe/auto/kill` | глобальный kill-switch |
+
+UI: секция «AUTO (R-064)» в `VibeTab.tsx` — задача, лимиты (max tasks/hours/tasks-h), apply/council, запуск (background), список циклов со статусами, Stop (kill-switch), Resume, Kill all, чип `tasks/h`.
+
+Тесты: `tests/test_vibe_auto.py` (15): план (parse/fallback), полный цикл done + метрики + journal + checkpoint, kill-switch между шагами, kill_all, лимиты max_tasks/max_hours/max_tasks_per_hour + окно часа метрики, CRITICAL без токена не выполняется → resume с token применяет (невалидный → confirmation_invalid), kill -9 (KeyboardInterrupt) → новый «процесс» → resume продолжает цикл с последней точки, council retry/abort, e2e REST (read-only, origin-guard 403 без Origin, start/stop/resume/kill). Все вызовы — моки/deterministic fixtures, без реальных LLM.

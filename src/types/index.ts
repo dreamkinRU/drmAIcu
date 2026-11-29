@@ -1656,6 +1656,121 @@ export interface VibeJournalResponse {
   error?: string;
 }
 
+export type VibeAutoCycleStatus =
+  | 'running'
+  | 'awaiting_confirmation'
+  | 'done'
+  | 'failed'
+  | 'killed'
+  | 'limit_reached';
+
+export type VibeAutoStepStatus =
+  | 'pending'
+  | 'running'
+  | 'done'
+  | 'failed'
+  | 'awaiting_confirmation';
+
+export interface VibeAutoStep {
+  index: number;
+  task: string;
+  status: VibeAutoStepStatus;
+  run_id?: string;
+  error?: string;
+}
+
+export interface VibeAutoLimits {
+  max_tasks: number;
+  max_hours: number;
+  max_tasks_per_hour: number;
+}
+
+export interface VibeAutoCycle {
+  cycle_id: string;
+  task: string;
+  mode: VibeMode;
+  apply: boolean;
+  council: boolean;
+  status: VibeAutoCycleStatus;
+  step: string;
+  plan: VibeAutoStep[];
+  current: number;
+  limits: VibeAutoLimits;
+  counters: Record<string, number>;
+  kill_switch: boolean;
+  error: string;
+  created_at: string;
+  updated_at: string;
+  finished_at: string;
+}
+
+export interface VibeAutoMetrics {
+  counters: Record<string, number>;
+  auto_loop_tasks_per_hour: number;
+  limits: VibeAutoLimits;
+  global_kill: boolean;
+}
+
+export interface VibeAutoStatus {
+  cycles_total: number;
+  active: string[];
+  max_cycles: number;
+  checkpoints: number;
+  metrics: VibeAutoMetrics;
+  statuses: VibeAutoCycleStatus[];
+}
+
+export interface VibeAutoStatusResponse {
+  success: boolean;
+  status: VibeAutoStatus;
+  correlation_id?: string;
+  error?: string;
+}
+
+export interface VibeAutoCyclesResponse {
+  success: boolean;
+  cycles: VibeAutoCycle[];
+  error?: string;
+}
+
+export interface VibeAutoCycleDetailResponse {
+  success: boolean;
+  cycle: VibeAutoCycle;
+  journal: VibeJournalEntry[];
+  checkpoint?: { run_id: string; step?: string; saved_at?: string; error?: string } | null;
+  error?: string;
+}
+
+export interface VibeAutoJournalResponse {
+  success: boolean;
+  journal: VibeJournalEntry[];
+  error?: string;
+}
+
+export interface VibeAutoMetricsResponse {
+  success: boolean;
+  metrics: VibeAutoMetrics;
+  error?: string;
+}
+
+export interface VibeAutoStartResponse {
+  success: boolean;
+  cycle?: VibeAutoCycle;
+  background?: boolean;
+  code?: string;
+  reason?: string;
+  run_id?: string;
+  error?: string;
+}
+
+export interface VibeAutoActionResponse {
+  success: boolean;
+  cycle?: VibeAutoCycle;
+  killed?: number;
+  code?: string;
+  error?: string;
+}
+
 export interface SandboxRuntimeInfo {
   platform: string;
   sandbox: string;
