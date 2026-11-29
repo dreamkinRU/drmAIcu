@@ -2732,3 +2732,29 @@ export interface ProvidersProfileSnapshotWithAudit extends ProvidersProfileSnaps
   providers: ProviderProfileRowWithAudit[];
   quota_audit?: ProviderQuotaAudit[];
 }
+
+// R-127 · OPS-01 (lane33, issue #163): read-only doctor-отчёт — GET /api/doctor (core/doctor.py)
+export type DoctorStatus = 'ok' | 'warn' | 'error';
+
+export interface DoctorCheck {
+  id: string;
+  name: string;
+  status: DoctorStatus;
+  detail: string;
+  recommendation: string;
+}
+
+export interface DoctorReport {
+  success: boolean;
+  tool: 'doctor';
+  read_only: boolean;
+  app_version: string;
+  platform: string;
+  base: string;
+  generated_at: string;
+  duration_ms: number;
+  time_budget_ms: number;
+  overall: DoctorStatus;
+  counts: Record<DoctorStatus, number>;
+  checks: DoctorCheck[];
+}
