@@ -65,6 +65,8 @@ Phase B, §4.3 ROADMAP_CONSOLIDATED: R-042..R-045 (MCP-01..04), ADR-10 (MCP bidi
 | GET | `/api/mcp/servers/{sid}/secrets` | lane13: keys секретов `mcp.<sid>` (read-only, значения не отдаём) |
 | POST | `/api/mcp/servers/{sid}/secrets` | lane13: write-only запись в `core/plugins/secrets.py` (в ответе только keys) |
 | DELETE | `/api/mcp/servers/{sid}/secrets/{key}` | lane13: удалить секрет |
+| GET | `/api/mcp/server/tools` | lane15 R-079: экспортируемые наружу READ tools drmAIcu как MCP-server (name → capability → class read, read-only) |
+| GET | `/api/mcp/server/export` | lane15 R-079: манифест server-export (transports stdio + rpc/sse, read_only stage, ide_config, tools_count, identity) |
 
 Все mutating `/api/mcp/*` проходят глобальный origin-guard SEC-01 (main.py, require_origin=True) — см. `/api/security/audit`. Формат ответов как у остального API: `{'success': True, ...}` / `{'success': False, 'error': ..., 'code': ...}`.
 
@@ -105,3 +107,12 @@ Cursor / Claude Desktop / Cline — конфиг (stdio, read-only tools на п
 - SSRF-guard: любой URL sse/streamable — только через `guards.validate_url` (схема http/https, без userinfo, без link-local/metadata/multicast/reserved) + loopback-only (`transports.validate_mcp_url`); при наличии `allowed_hosts` в конфиге сервера хост обязан быть в allowlist. Внешние (не-loopback) MCP-серверы запрещены политикой local-first.
 - REST (все mutating — глобальный origin-guard SEC-01): см. таблицу §3 — `POST/DELETE /api/mcp/servers*`, `POST .../restart`, `GET /api/mcp/health`, `GET/POST/DELETE .../secrets*`. UI: вкладка MCP (`McpTab.tsx`) — add/delete сервера, restart, health, секреты (keys + write-only).
 - Тесты: `tests/test_mcp_external.py` — envelope roundtrip/legacy/fail-closed, resolve_ref (secrets→os_env), stdio env из секретов (fake server echo), HTTP headers из секретов (fake HTTP echo), SSRF allowlist, CRUD/secrets, e2e REST incl. origin-guard 403.
+## 8. drmAIcu как MCP-сервер — экспорт capabilities наружу (lane15, §8.3: R-079, issue #135)
+
+Первый этап — **ТОЛЬКО READ** (fail closed): WRITE/CRITICAL не экспортируются, `tools/call` по ним → JSON-RPC -32602 «tool not exported (read-only stage)".
+
+- `core/mcp/capability_export.py` — mapping capability → MCP tool schema с **обязательной классификацией** `export_class(record)`: экспортируется только класс `read` (`permission_level(permission) == 'read'`), иначе `blocked` и tool нет в `tools/list`. Свои READ tools `drmai_*`: `drmai_diagnostics` (версия/платформа, Gateway capabilities по уровням, внешние MCP-servers, identity), `drmai_updates_status` (read-only состояние обновлений из `core/updater`: versions/progress/journal-статус/`update_available` — без process lock и без записи journal), `drmai_repos_*` (repos READ — делегирование в Gateway capabilities `repos.*` с permission `repos.read`, policy auto). Поверх этого Gateway READ capabilities (builtin + plugins + внешние `mcp.<server>.<tool>`) экспортируются в `core/mcp/server.py::McpServerCore._read_tools`.
+- Transports: stdio (`python -m core.mcp.server`) + SSE/streamable HTTP (`POST /api/mcp/rpc`, `GET /api/mcp/sse`) — как в MCP-02/03. В stdio-режиме аудит `tools/call` уходит в **stderr** (stdout — только JSON-RPC).
+- Секреты — ТОЛЬКО через secrets-модуль (`core/plugins/secrets.py`, `data/plugins/secrets/mcp.<sid>.secrets.json`); ответы `tools/call` и аудит проходят redaction SEC-02 (`capability_export.redact` = `api.shared.redact_text` + SecretManager.redact по всем `mcp.*`) и OBS-01 (`core.obs` emit `mcp.server.tool_call`, без значений параметров).
+- REST (read-only): `GET /api/mcp/server/tools` (список экспортируемых READ tools: name/capability/permission/cls/source/inputSchema), `GET /api/mcp/server/export` (манифест: protocol_version, transports stdio + http rpc/sse, read_only stage, ide_config, tools_count, identity). UI: McpTab — секция «Экспортируемые READ tools — R-079» (таблица tools + вызов через `POST /api/mcp/rpc`).
+- Тесты: `tests/test_mcp_server_export.py` (unit: export_class fail closed, redact, handlers; McpServerCore: tools/list + tools/call fail closed; fake MCP client — stdio subprocess + e2e REST через TestClient; внешний fake MCP-server из `tests/mcp_fake_server.py`).

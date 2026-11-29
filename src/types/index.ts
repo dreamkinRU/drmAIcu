@@ -354,6 +354,41 @@ export interface McpIdentity {
   confirmation: string;
 }
 
+export interface McpExportedTool {
+  name: string;
+  description: string;
+  inputSchema: unknown;
+  capability: string;
+  permission: string;
+  cls: McpPermissionClass;
+  source: string;
+}
+
+export interface McpServerToolsInfo {
+  success: boolean;
+  read_only: boolean;
+  stage: string;
+  identity: McpIdentity;
+  tools_count: number;
+  tools: McpExportedTool[];
+}
+
+export interface McpServerExportInfo {
+  success: boolean;
+  server_name: string;
+  protocol_version: string;
+  read_only: boolean;
+  stage: string;
+  transports: {
+    stdio: { command: string; args: string[]; cwd: string };
+    http: { rpc: string; sse: string };
+  };
+  ide_config: { mcpServers: Record<string, { command: string; args: string[]; cwd: string }> };
+  tools_count: number;
+  tool_names: string[];
+  identity: McpIdentity;
+}
+
 export interface PluginActivityEntry {
   ts: string;
   level: 'info' | 'warn' | 'error' | 'action';

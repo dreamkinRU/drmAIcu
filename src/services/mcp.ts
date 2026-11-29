@@ -3,7 +3,9 @@ import {
   McpHealthRow,
   McpMetrics,
   McpPermissionRow,
+  McpServerExportInfo,
   McpServerInfo,
+  McpServerToolsInfo,
   McpServerUpsert,
   McpToolInfo,
 } from '../types';
@@ -63,6 +65,39 @@ export async function fetchMcpExport(): Promise<McpExportInfo | null> {
     return data?.success ? data : null;
   } catch {
     return null;
+  }
+}
+
+export async function fetchMcpServerTools(): Promise<McpServerToolsInfo | null> {
+  try {
+    const res = await fetch('/api/mcp/server/tools');
+    const data = await j<McpServerToolsInfo>(res);
+    return data?.success && Array.isArray(data.tools) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMcpServerExport(): Promise<McpServerExportInfo | null> {
+  try {
+    const res = await fetch('/api/mcp/server/export');
+    const data = await j<McpServerExportInfo>(res);
+    return data?.success ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function callExportedMcpTool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  try {
+    const res = await fetch('/api/mcp/rpc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    });
+    return (await j<Record<string, unknown>>(res)) ?? { error: 'no response' };
+  } catch {
+    return { error: 'network error' };
   }
 }
 

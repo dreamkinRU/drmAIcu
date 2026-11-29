@@ -6,13 +6,16 @@ import {
   McpHealthRow,
   McpMetrics,
   McpPermissionRow,
+  McpServerExportInfo,
   McpServerInfo,
+  McpServerToolsInfo,
   McpServerUpsert,
   McpToolInfo,
   McpTransportKind,
 } from '../../types';
 import {
   approveCapabilityConfirmation,
+  callExportedMcpTool,
   callMcpTool,
   deleteMcpSecret,
   deleteMcpServer,
@@ -22,6 +25,8 @@ import {
   fetchMcpPermissions,
   fetchMcpSecretKeys,
   fetchMcpServers,
+  fetchMcpServerExport,
+  fetchMcpServerTools,
   fetchMcpTools,
   healthMcpServer,
   restartMcpServer,
@@ -53,6 +58,9 @@ export default function McpTab() {
   const [rows, setRows] = useState<McpPermissionRow[]>([]);
   const [metrics, setMetrics] = useState<McpMetrics | null>(null);
   const [exportInfo, setExportInfo] = useState<McpExportInfo | null>(null);
+  const [serverTools, setServerTools] = useState<McpServerToolsInfo | null>(null);
+  const [serverExport, setServerExport] = useState<McpServerExportInfo | null>(null);
+  const [exportCall, setExportCall] = useState<{ name: string; params: string; result: Record<string, unknown> | null } | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [callTarget, setCallTarget] = useState<{ server: string; tool: string } | null>(null);
@@ -66,13 +74,15 @@ export default function McpTab() {
   const [draft, setDraft] = useState({ id: '', name: '', transport: 'stdio' as McpTransportKind, command: '', args: '', url: '', autostart: true });
 
   const refresh = useCallback(async () => {
-    const [s, t, p, m, e, h] = await Promise.all([
+    const [s, t, p, m, e, h, st, se] = await Promise.all([
       fetchMcpServers(),
       fetchMcpTools(),
       fetchMcpPermissions(),
       fetchMcpMetrics(),
       fetchMcpExport(),
       fetchMcpHealthAll(),
+      fetchMcpServerTools(),
+      fetchMcpServerExport(),
     ]);
     if (s) setServers(s);
     if (t) setTools(t);
@@ -88,6 +98,8 @@ export default function McpTab() {
     if (m) setMetrics(m);
     if (e) setExportInfo(e);
     if (h) setHealthAll(h);
+    if (st) setServerTools(st);
+    if (se) setServerExport(se);
   }, []);
 
   useEffect(() => {
@@ -150,6 +162,30 @@ export default function McpTab() {
     }
   };
 
+  const onExportCall = async () => {
+    if (!exportCall) return;
+    let args: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(exportCall.params || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed;
+    } catch {
+      setNotice({ kind: 'err', text: 'params — невалидный JSON-объект' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await callExportedMcpTool(exportCall.name, args);
+      setExportCall(c => (c ? { ...c, result: r } : c));
+      const res = r?.result as { isError?: boolean } | undefined;
+      const errMsg = (r?.error as { message?: string } | string | undefined);
+      setNotice(res?.isError || (r?.error && !r.result)
+        ? { kind: 'err', text: String(typeof errMsg === 'object' ? errMsg?.message : errMsg || 'isError') }
+        : { kind: 'ok', text: `tool ${exportCall.name} выполнен (read-only export)` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onSavePerms = async (server: string) => {
     await run(() => saveMcpPermissions(server, draftPerms[server] || {}), `Permissions сохранены для ${server}`);
   };
@@ -208,7 +244,7 @@ export default function McpTab() {
         <div>
           <h2 className="text-xl font-bold text-white">🔌 MCP — Model Context Protocol</h2>
           <p className="text-xs text-gray-400 mt-1">
-            MCP-01..04 (R-042..R-045): внешние MCP-servers → capabilities Gateway; drmAIcu как MCP-server для IDE (stdio, read-only).
+            MCP-01..04 (R-042..R-045): внешние MCP-servers → capabilities Gateway; drmAIcu как MCP-server для IDE (stdio, read-only). R-079 (lane15): экспорт своих READ tools (drmai_*: диагностика/обновления/repos) внешним MCP-клиентам — только READ, fail closed.
             Конфиг серверов: <span className="font-mono">data/mcp/servers.json</span>. SSE/streamable — только loopback; default CRITICAL для MCP tools.
           </p>
         </div>
@@ -474,6 +510,74 @@ export default function McpTab() {
           <div className="space-y-2">
             <p className="text-xs text-gray-400">{exportInfo.notes} Команда: <span className="font-mono text-gray-200">{exportInfo.entry.command} {exportInfo.entry.args.join(' ')}</span> (cwd: <span className="font-mono">{exportInfo.entry.cwd}</span>)</p>
             <pre className="text-[11px] text-gray-300 bg-gray-950 rounded p-2 overflow-x-auto max-h-48">{JSON.stringify(exportInfo.ide_config, null, 2)}</pre>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-500">Загрузка…</p>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-3">
+        <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">Экспортируемые READ tools — R-079 (lane15)</h3>
+        {serverTools ? (
+          <div className="space-y-2">
+            <p className="text-xs text-gray-400">
+              drmAIcu как MCP-сервер: только READ (fail closed; stage: {serverTools.stage}). Transports: stdio <span className="font-mono text-gray-200">{serverExport?.transports.stdio.command} {serverExport?.transports.stdio.args.join(' ')}</span> · HTTP <span className="font-mono text-gray-200">{serverExport?.transports.http.rpc}</span> · SSE <span className="font-mono text-gray-200">{serverExport?.transports.http.sse}</span> · protocol {serverExport?.protocol_version}. Tools: {serverTools.tools_count}.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-gray-500 border-b border-gray-800">
+                    <th className="py-1.5 pr-3">tool</th>
+                    <th className="py-1.5 pr-3">capability</th>
+                    <th className="py-1.5 pr-3">class</th>
+                    <th className="py-1.5 pr-3">source</th>
+                    <th className="py-1.5 pr-3"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {serverTools.tools.map(t => (
+                    <tr key={t.name} className="border-b border-gray-800/60">
+                      <td className="py-1.5 pr-3 font-mono text-gray-200" title={t.description}>{t.name}</td>
+                      <td className="py-1.5 pr-3 font-mono text-gray-400">{t.capability}</td>
+                      <td className="py-1.5 pr-3"><StatusChip tone={LEVEL_TONE[t.cls] || 'ok'} label={`cls ${t.name}`}>{t.cls}</StatusChip></td>
+                      <td className="py-1.5 pr-3 text-gray-500">{t.source}</td>
+                      <td className="py-1.5 pr-3">
+                        <button type="button" disabled={busy}
+                          onClick={() => setExportCall({ name: t.name, params: '{}', result: null })}
+                          className="px-2 py-1 rounded bg-indigo-600/80 hover:bg-indigo-500 text-white text-[11px] font-bold disabled:opacity-50">
+                          Вызвать</button>
+                      </td>
+                    </tr>
+                  ))}
+                  {serverTools.tools.length === 0 && (
+                    <tr><td colSpan={5} className="py-2 text-gray-500">Нет экспортируемых tools (Capability Gateway недоступен).</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {exportCall && (
+              <div className="rounded-lg border border-indigo-500/40 bg-indigo-500/5 p-3 space-y-2">
+                <div className="text-xs font-bold text-indigo-300">
+                  tools/call {exportCall.name} через POST /api/mcp/rpc (read-only export; WRITE/CRITICAL не экспортируются)
+                </div>
+                <textarea
+                  value={exportCall.params}
+                  onChange={e => setExportCall(c => (c ? { ...c, params: e.target.value } : c))}
+                  rows={3}
+                  aria-label="export tool params JSON"
+                  className="w-full rounded bg-gray-950 border border-gray-700 text-gray-200 text-xs font-mono p-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                  placeholder='{"path": "/abs/repo"}'
+                />
+                <div className="flex gap-2">
+                  <button type="button" onClick={onExportCall} disabled={busy}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50">
+                    ▶ Выполнить</button>
+                </div>
+                {exportCall.result && (
+                  <pre className="text-[11px] text-gray-300 bg-gray-950 rounded p-2 overflow-x-auto max-h-48">{JSON.stringify(exportCall.result, null, 2)}</pre>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <p className="text-xs text-gray-500">Загрузка…</p>

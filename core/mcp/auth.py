@@ -165,3 +165,15 @@ def redacted_server_cfg(cfg):
 
 def allowed_env_keys():
     return sorted(BASE_ENV_ALLOWLIST)
+
+
+# Lane15 MCP-SERVER (§8.3: R-079, issue #135): server-export drmAIcu наружу — ТОЛЬКО READ на первом этапе.
+EXPORT_STAGE_READ_ONLY = True
+
+
+def export_read_only(permission):
+    """R-079: экспортируется ли capability наружу как MCP tool — только класс read (fail closed: write/critical/unknown → False)."""
+    try:
+        return permission_level(permission) == 'read'
+    except ValueError:
+        return False
