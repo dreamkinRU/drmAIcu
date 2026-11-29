@@ -211,7 +211,15 @@ class McpServerCore:
 
 
 def run_stdio(gateway=None, manager=None):
-    """stdio loop: строки JSON-RPC из stdin → ответы в stdout (flush). До EOF. Аудит — в stderr (stdout только JSON-RPC)."""
+    """stdio loop: строки JSON-RPC из stdin → ответы в stdout (flush). До EOF. Аудит — в stderr (stdout только JSON-RPC).
+
+    Windows: консоль может быть cp1252 — поэтому stdout переключаем в UTF-8 и пишем
+    ensure_ascii=True (JSON-RPC по stdio ASCII-safe; не-ASCII → \\uXXXX, клиент раскодирует)."""
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
     core = McpServerCore(gateway=gateway, manager=manager, stdio_mode=True, export_own=True)
     for line in sys.stdin:
         line = line.strip()
@@ -220,7 +228,7 @@ def run_stdio(gateway=None, manager=None):
         resp = core.handle_payload(line)
         if resp is None:
             continue
-        sys.stdout.write(json.dumps(resp, ensure_ascii=False) + '\n')
+        sys.stdout.write(json.dumps(resp, ensure_ascii=True) + '\n')
         sys.stdout.flush()
 
 
