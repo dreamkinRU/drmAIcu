@@ -6,6 +6,15 @@ import type {
   VoiceJournalEntry,
   VoiceMetricsResponse,
   VoiceModelsResponse,
+  VoiceSessionConfigPatch,
+  VoiceSessionConfigResponse,
+  VoiceSessionInterruptResponse,
+  VoiceSessionPlaybackResponse,
+  VoiceSessionPushResponse,
+  VoiceSessionStartResponse,
+  VoiceSessionStateResponse,
+  VoiceSessionStopResponse,
+  VoiceSessionWakewordResponse,
   VoiceStatusResponse,
   VoiceSynthResponse,
   VoiceTtsConfigResponse,
@@ -127,4 +136,38 @@ export function voiceChannelPushApi(chunkB64: string, ptt: boolean | null, trans
 
 export function voiceChannelResetApi(): Promise<VoiceChannelStateResponse | null> {
   return postJson<VoiceChannelStateResponse>('/api/voice/channel/reset', {});
+}
+
+// --- lane25 §8.4 (R-084): dialog / barge-in / wake word — /api/voice/session/* ---
+
+export function voiceSessionStateApi(): Promise<VoiceSessionStateResponse | null> {
+  return getJson<VoiceSessionStateResponse>('/api/voice/session/state');
+}
+
+export function voiceSessionWakewordApi(): Promise<VoiceSessionWakewordResponse | null> {
+  return getJson<VoiceSessionWakewordResponse>('/api/voice/session/wakeword');
+}
+
+export function voiceSessionStartApi(patch: { mode?: 'dialog' | 'wake'; wake_word?: boolean; barge_in?: boolean; auto_continue?: boolean } = {}): Promise<VoiceSessionStartResponse | null> {
+  return postJson<VoiceSessionStartResponse>('/api/voice/session/start', patch);
+}
+
+export function voiceSessionStopApi(): Promise<VoiceSessionStopResponse | null> {
+  return postJson<VoiceSessionStopResponse>('/api/voice/session/stop', {});
+}
+
+export function voiceSessionPushApi(chunkB64: string, ptt: boolean | null): Promise<VoiceSessionPushResponse | null> {
+  return postJson<VoiceSessionPushResponse>('/api/voice/session/push', { chunk_b64: chunkB64, ptt });
+}
+
+export function voiceSessionInterruptApi(reason = 'user'): Promise<VoiceSessionInterruptResponse | null> {
+  return postJson<VoiceSessionInterruptResponse>('/api/voice/session/interrupt', { reason });
+}
+
+export function voiceSessionPlaybackApi(ended = true): Promise<VoiceSessionPlaybackResponse | null> {
+  return postJson<VoiceSessionPlaybackResponse>('/api/voice/session/playback', { ended });
+}
+
+export function voiceSessionConfigApi(patch: VoiceSessionConfigPatch): Promise<VoiceSessionConfigResponse | null> {
+  return postJson<VoiceSessionConfigResponse>('/api/voice/session/config', patch);
 }

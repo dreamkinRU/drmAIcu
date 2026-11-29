@@ -5,9 +5,11 @@ import type {
   VoiceJournalEntry,
   VoiceMetricsResponse,
   VoiceModelsResponse,
+  VoiceSessionState,
   VoiceStatusResponse,
   VoiceTtsStatus,
   VoiceTurnResponse,
+  VoiceWakeWordStatus,
 } from '../../types';
 import {
   voiceAuditApi,
@@ -19,6 +21,14 @@ import {
   voiceJournalApi,
   voiceMetricsApi,
   voiceModelsApi,
+  voiceSessionConfigApi,
+  voiceSessionInterruptApi,
+  voiceSessionPlaybackApi,
+  voiceSessionPushApi,
+  voiceSessionStartApi,
+  voiceSessionStateApi,
+  voiceSessionStopApi,
+  voiceSessionWakewordApi,
   voiceStatusApi,
   voiceSynthesizeApi,
   voiceTtsConfigApi,
@@ -87,9 +97,20 @@ export default function VoiceTab() {
   const [speakAnswers, setSpeakAnswers] = useState(true);
   const micRef = useRef<MicCapture | null>(null);
   const pttRef = useRef(false);
+  // lane25 §8.4 R-084
+  const [session, setSession] = useState<VoiceSessionState | null>(null);
+  const [wakeWord, setWakeWord] = useState<VoiceWakeWordStatus | null>(null);
+  const [wakeEnabled, setWakeEnabled] = useState(false);
+  const [bargeIn, setBargeIn] = useState(true);
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const sessionRef = useRef<VoiceSessionState | null>(null);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   const refresh = useCallback(async () => {
-    const [s, m, mt, j, ch, au, v] = await Promise.all([
+    const [s, m, mt, j, ch, au, v, sess, ww] = await Promise.all([
       voiceStatusApi(),
       voiceModelsApi(),
       voiceMetricsApi(50),
@@ -97,6 +118,8 @@ export default function VoiceTab() {
       voiceChannelStateApi(),
       voiceAuditApi(),
       voiceVoicesApi(),
+      voiceSessionStateApi(),
+      voiceSessionWakewordApi(),
     ]);
     if (s) setStatus(s);
     if (m) setModels(m);
@@ -105,6 +128,14 @@ export default function VoiceTab() {
     if (ch && ch.success) setChannel(ch.channel);
     if (au && au.success) setAudit(au);
     if (v && v.success) setTtsStatus(v.tts);
+    if (sess && sess.success) {
+      setSession(sess.session);
+      setBargeIn(sess.session.barge_in);
+    }
+    if (ww && ww.success) {
+      setWakeWord(ww.wakeword);
+      setWakeEnabled(ww.wakeword.enabled);
+    }
   }, []);
 
   useEffect(() => {
@@ -148,6 +179,10 @@ export default function VoiceTab() {
   const playB64 = (b64: string) => {
     try {
       const a = new Audio('data:audio/wav;base64,' + b64);
+      a.onended = () => {
+        const sess = sessionRef.current;
+        if (sess && sess.active) void voiceSessionPlaybackApi(true);
+      };
       audioRef.current = a;
       void a.play().catch(() => setNotice('Автовоспроизведение заблокировано браузером'));
     } catch {
@@ -156,6 +191,21 @@ export default function VoiceTab() {
   };
 
   const pushChunk = useCallback(async (b64: string, ptt: boolean | null) => {
+    const sess = sessionRef.current;
+    if (sess && sess.active) {
+      const r = await voiceSessionPushApi(b64, ptt);
+      if (!r || !r.success) return;
+      setSession(r.session);
+      if (r.segment?.transcript) setText(r.segment.transcript);
+      if (r.turn) {
+        if (r.turn.transcript) setText(r.turn.transcript);
+        if (r.turn.audio_b64) playB64(r.turn.audio_b64);
+        setTurn({ success: r.turn.success, answer: r.turn.answer, error: r.turn.error, intent: r.turn.intent, capability: r.turn.capability, confirmation_required: r.turn.confirmation_required, e2e_ms: r.turn.e2e_ms, correlation_id: r.correlation_id });
+      }
+      const barge = (r.events || []).find((e) => e.type === 'barge_in');
+      if (barge) setNotice('Barge-in (R-084): озвучка остановлена — слушаю…');
+      return;
+    }
     const r = await voiceChannelPushApi(b64, ptt, true);
     if (!r || !r.success) return;
     setChannel(r.channel);
@@ -292,11 +342,64 @@ export default function VoiceTab() {
     void refresh();
   };
 
+  // lane25 §8.4 R-084: dialog-сессия
+  const startSession = async (wake: boolean) => {
+    setSessionBusy(true);
+    setNotice(null);
+    const r = await voiceSessionStartApi(wake ? { mode: 'wake', wake_word: true } : { mode: 'dialog' });
+    setSessionBusy(false);
+    if (r && r.success) {
+      setSession(r.session);
+      setNotice(`Диалог (R-084): сессия ${r.session.session_id ?? '—'} · state=${r.session.state} · ASR tier=${r.asr_tier ?? '—'} · VRAM-claims: ${(r.claims || []).length}`);
+    } else {
+      setNotice((r && r.error) || 'Не удалось стартовать dialog-сессию');
+    }
+    void refresh();
+  };
+
+  const stopSession = async () => {
+    setSessionBusy(true);
+    const r = await voiceSessionStopApi();
+    setSessionBusy(false);
+    if (r && r.success) setSession(r.session);
+    void refresh();
+  };
+
+  const interruptSession = async () => {
+    const r = await voiceSessionInterruptApi('ui');
+    if (r && r.success) {
+      setSession(r.session);
+      const a = audioRef.current;
+      if (a) {
+        try {
+          a.pause();
+          a.currentTime = 0;
+        } catch {
+          /* noop */
+        }
+      }
+      setNotice('Barge-in (R-084): озвучка остановлена');
+    }
+    void refresh();
+  };
+
+  const saveDialogConfig = async () => {
+    const r = await voiceSessionConfigApi({ wake_word_enabled: wakeEnabled, barge_in: bargeIn });
+    setNotice(
+      r && r.success
+        ? `Диалог (R-084): wake word=${wakeEnabled ? 'ВКЛ (opt-in)' : 'ВЫКЛ (по умолчанию)'} · barge_in=${bargeIn ? 'да' : 'нет'}`
+        : (r && r.error) || 'Не удалось сохранить конфиг диалога'
+    );
+    void refresh();
+  };
+
   const res = status?.resources;
   const gauges = metrics?.gauges || {};
   const counters = metrics?.counters || {};
   const auditReport = audit?.audit;
   const recording = Boolean(channel?.recording) || pttHeld;
+  const sessionActive = Boolean(session?.active);
+  const sessionSpeaking = Boolean(session?.speaking);
 
   return (
     <div className="space-y-6">
@@ -409,6 +512,97 @@ export default function VoiceTab() {
         <div className="text-[11px] text-gray-500">
           Аудио не покидает машину: канал → ASR local_only (cloud — только явный opt-in R-037 вне канала). Распознанный сегмент подставляется в поле ниже.
           {channel?.last_transcript ? <span className="block text-gray-300 mt-1">Последний transcript: «{channel.last_transcript}»</span> : null}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-3">
+        <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">
+          💬 Диалог (R-084): сессия + barge-in + wake word — поверх R-081..R-083
+        </h3>
+        <div className="flex items-center gap-3 flex-wrap">
+          <button
+            type="button"
+            disabled={sessionBusy}
+            onClick={() => (sessionActive ? void stopSession() : void startSession(false))}
+            className={`px-4 py-2 rounded-lg text-xs font-bold border ${
+              sessionActive
+                ? 'border-red-500/60 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+                : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+            } disabled:opacity-40`}
+          >
+            {sessionActive ? '■ Стоп диалога' : '▶ Диалог (VAD)'}
+          </button>
+          <button
+            type="button"
+            disabled={sessionBusy || !wakeWord?.available}
+            onClick={() => (sessionActive ? void stopSession() : void startSession(true))}
+            title={wakeWord ? wakeWord.reason : 'wake word статус неизвестен'}
+            className="px-4 py-2 rounded-lg text-xs font-bold border border-fuchsia-500/50 bg-fuchsia-500/10 text-fuchsia-300 hover:bg-fuchsia-500/20 disabled:opacity-40"
+          >
+            ▶ Диалог + wake word
+          </button>
+          <button
+            type="button"
+            disabled={!sessionActive || !sessionSpeaking}
+            onClick={() => void interruptSession()}
+            className="px-4 py-2 rounded-lg text-xs font-bold border border-amber-500/50 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 disabled:opacity-40"
+            title="Barge-in: остановить озвучку и слушать"
+          >
+            ✋ Barge-in
+          </button>
+          <span
+            className={`px-2 py-1 rounded-md text-[11px] font-bold border ${
+              sessionSpeaking
+                ? 'bg-amber-500/15 border-amber-500/50 text-amber-300 animate-pulse'
+                : sessionActive && session?.state === 'armed'
+                  ? 'bg-fuchsia-500/15 border-fuchsia-500/50 text-fuchsia-300'
+                  : sessionActive
+                    ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                    : 'bg-gray-800 border-gray-700 text-gray-400'
+            }`}
+          >
+            {sessionActive ? `● ${session?.state ?? ''}${sessionSpeaking ? ' (TTS)' : ''}` : '○ idle'}
+          </span>
+          <span className="text-[11px] text-gray-500 font-mono">
+            {session
+              ? `сессия ${session.session_id ?? '—'} · turn'ов: ${session.turns}/${session.max_turns} · claims: ${session.claims.length} · ASR ${session.asr_tier ?? '—'} · local_only: ${session.local_only ? 'да' : 'нет'}`
+              : '—'}
+          </span>
+        </div>
+        <div className="flex items-center gap-4 flex-wrap text-xs">
+          <label className="flex items-center gap-1.5 text-gray-300 cursor-pointer" title="vad.wake_word.enabled — строго opt-in, по умолчанию ВЫКЛ; openWakeWord локально, маленькая модель">
+            <input type="checkbox" checked={wakeEnabled} onChange={(e) => setWakeEnabled(e.target.checked)} />
+            Wake word (opt-in{wakeWord ? (wakeWord.available ? `, ${wakeWord.model}` : ` — недоступен: ${wakeWord.reason}`) : ''})
+          </label>
+          <label className="flex items-center gap-1.5 text-gray-300 cursor-pointer" title="Речь во время TTS останавливает воспроизведение">
+            <input type="checkbox" checked={bargeIn} onChange={(e) => setBargeIn(e.target.checked)} />
+            Barge-in
+          </label>
+          <button
+            type="button"
+            onClick={() => void saveDialogConfig()}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-cyan-500/50 text-cyan-300 hover:bg-cyan-500/10"
+          >
+            Сохранить
+          </button>
+          {wakeWord && (
+            <span className={`text-[11px] ${wakeWord.available ? 'text-emerald-300' : 'text-amber-300'}`}>
+              openWakeWord: {wakeWord.available ? 'доступен' : 'нет'} · порог {wakeWord.threshold} · VRAM ~{wakeWord.vram_gb} GB
+            </span>
+          )}
+        </div>
+        {session?.last_turn && (
+          <div className="rounded-lg border border-gray-800 bg-gray-950 p-3 text-xs space-y-1">
+            <div className="text-gray-500">
+              последний turn: <span className="text-gray-300">{session.last_turn.intent}</span>
+              {typeof session.last_turn.e2e_ms === 'number' ? <> · e2e: <span className="text-gray-300">{session.last_turn.e2e_ms} мс</span></> : null}
+              {session.last_turn.has_audio ? <span className="text-amber-300"> · озвучен</span> : null}
+            </div>
+            {session.last_turn.answer ? <div className="text-gray-200 whitespace-pre-wrap">{session.last_turn.answer}</div> : null}
+          </div>
+        )}
+        <div className="text-[11px] text-gray-500">
+          Непрерывный диалог: несколько реплик подряд без PTT (сессия с таймаутом молчания {session?.session_timeout_sec ?? 30} с). Barge-in — речь во время TTS останавливает озвучку. При простое {session?.idle_unload_sec ?? 60} с ASR/wake word выгружаются (VRAM-claims, R-071). Аудио не покидает машину (local_only).
         </div>
       </div>
 

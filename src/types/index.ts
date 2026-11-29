@@ -1140,6 +1140,156 @@ export interface VoiceTtsConfigResponse {
   loop?: Record<string, unknown>;
 }
 
+// === Voice lane25 (§8.4, issue #155): R-084 dialog / barge-in / wake word — /api/voice/session/* (api/routes_voice_session.py) ===
+
+export interface VoiceWakeWordStatus {
+  enabled: boolean;
+  model: string;
+  backend: string;
+  threshold: number;
+  refractory_ms: number;
+  vram_gb: number;
+  installed: boolean;
+  available: boolean;
+  reason: string;
+  active?: boolean;
+}
+
+export interface VoiceSessionTurn {
+  success: boolean;
+  transcript?: string;
+  intent?: string;
+  capability?: string | null;
+  confirmation_required?: boolean;
+  answer?: string;
+  audio_b64?: string | null;
+  e2e_ms?: number;
+  error?: string;
+}
+
+export interface VoiceSessionLastTurn {
+  transcript?: string;
+  intent?: string;
+  capability?: string | null;
+  confirmation_required?: boolean;
+  answer?: string;
+  has_audio?: boolean;
+  e2e_ms?: number;
+}
+
+export interface VoiceSessionState {
+  active: boolean;
+  session_id?: string | null;
+  state: string; // idle | armed | listening | speaking
+  mode: string;
+  wake_word: VoiceWakeWordStatus;
+  barge_in: boolean;
+  auto_continue: boolean;
+  speaking: boolean;
+  recording?: boolean;
+  vad_state?: string;
+  turns: number;
+  segments?: number;
+  claims: string[];
+  asr_tier?: string | null;
+  started_at?: number | null;
+  last_activity?: number | null;
+  session_timeout_sec: number;
+  idle_unload_sec: number;
+  max_turns: number;
+  wake_window_until?: number | null;
+  last_turn?: VoiceSessionLastTurn | null;
+  local_only: boolean;
+}
+
+export interface VoiceSessionStateResponse {
+  success: boolean;
+  correlation_id?: string;
+  session: VoiceSessionState;
+  error?: string;
+}
+
+export interface VoiceSessionWakewordResponse {
+  success: boolean;
+  correlation_id?: string;
+  wakeword: VoiceWakeWordStatus;
+  error?: string;
+}
+
+export interface VoiceSessionStartResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  already_active?: boolean;
+  session: VoiceSessionState;
+  claims?: string[];
+  asr_tier?: string | null;
+  wakeword?: VoiceWakeWordStatus;
+}
+
+export interface VoiceSessionStopResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  already_stopped?: boolean;
+  session: VoiceSessionState;
+  events?: VoiceChannelEvent[];
+}
+
+export interface VoiceSessionPushResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  session: VoiceSessionState;
+  events?: VoiceChannelEvent[];
+  segment?: VoiceChannelSegment | null;
+  turn?: VoiceSessionTurn | null;
+  recording?: boolean;
+  vad_state?: string;
+}
+
+export interface VoiceSessionInterruptResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  session: VoiceSessionState;
+  events?: VoiceChannelEvent[];
+}
+
+export interface VoiceSessionPlaybackResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  session: VoiceSessionState;
+  events?: VoiceChannelEvent[];
+}
+
+export interface VoiceSessionConfigPatch {
+  wake_word_enabled?: boolean;
+  threshold?: number;
+  model?: string;
+  refractory_ms?: number;
+  barge_in?: boolean;
+  auto_continue?: boolean;
+  session_timeout_sec?: number;
+  idle_unload_sec?: number;
+  max_turns?: number;
+}
+
+export interface VoiceSessionConfigResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  wake_word?: Record<string, unknown>;
+  dialog?: Record<string, unknown>;
+}
+
 // === Voice lane24 (§8.4, issue #154): R-082 intent-слой — текст/речь → intent+entities → capability через Gateway ===
 
 export interface VoiceIntentModelInfo {
