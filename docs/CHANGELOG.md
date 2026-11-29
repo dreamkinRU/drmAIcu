@@ -1,5 +1,13 @@
 # drmAIcu — История изменений
 
+## v3.19.28 Model — 29.11.2026 — волны 5+6 (lane24–lane31, lane33; issue #154–#163 → PR #164–#171, все CI зелёные, смержены в main)
+
+- **Волна 5: R-082 intent-слой (lane24, PR #165), R-084 диалог/barge-in/wake word (lane25, PR #168), R-107/R-108 офлайн ASR/TTS (lane27, PR #167), R-095 + R-097/R-098 Local Model Manager (lane28, PR #171) — DONE.**
+- **Волна 6: R-099 privacy-стирание (lane29, PR #170), R-113 context-browsing (lane30, PR #164), R-115 RAG по docs/ (lane31, PR #166), R-127 doctor + R-131 e2e-набор (lane33, PR #169) — DONE.**
+- **Фиксы CI по ходу: posix-se separators в path local_models (windows), ASCII-safe JSON в doctor CLI (windows).**
+- **Ещё в работе: lane26 (R-092 vibe self-check), lane32 (R-073 llama.cpp).**
+- pytest 1057 passed (локально, игнор-лист nicegui/ollama), typecheck/build/test:frontend чисто; релиз v3.19.28
+
 
 ## v3.19.28 (draft, без релиза) — lane27 OFFLINE-VOICE (issue #157, ветка `vibe/lane27-offline-voice-r107-r108-df2011`) — волна 5: §9.1 R-107/R-108 DONE
 
