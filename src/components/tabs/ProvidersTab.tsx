@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Provider, TabId } from '../../types';
+import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy } from '../../types';
 
 interface ProvidersTabProps {
   providers: Provider[];
@@ -386,6 +386,7 @@ export default function ProvidersTab(props: ProvidersTabProps) {
         onToggle={() => setShowProtocols(v => !v)}
         onRefresh={loadProtocols}
       />
+      <LocalCorePanel />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <div className="lg:col-span-5 space-y-3">
         <div className="flex items-center justify-between px-1 mb-2">
@@ -857,6 +858,168 @@ function ProtocolsPanel({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// lane17 LOCAL-CORE (issue #137): R-069 единый профиль локальных провайдеров + R-070 политика ADR-09
+// (local-first по умолчанию, cloud — только opt-in allow_cloud с видимой пометкой) + probe (SSRF-guard на бэке).
+function LocalCorePanel() {
+  const [snap, setSnap] = useState<ProvidersProfileSnapshot | null>(null);
+  const [policy, setPolicy] = useState<LocalPolicy | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const sp = await fetch('/api/providers/profiles?probe=true&timeout=1.5');
+      const sr = await fetch('/api/providers/policy');
+      const jp = await sp.json();
+      const jr = await sr.json();
+      if (jp?.success) setSnap(jp as ProvidersProfileSnapshot);
+      if (jr?.success) setPolicy(jr.policy as LocalPolicy);
+    } catch { /* панель остаётся пустой */ }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 15000);
+    return () => clearInterval(id);
+  }, [load]);
+
+  const postJson = async (url: string, body: unknown) => {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { r, j: await r.json().catch(() => null) };
+  };
+
+  const toggleCloudOptIn = async () => {
+    if (!policy) return;
+    setBusy(true);
+    setMsg('');
+    try {
+      const { r, j } = await postJson('/api/providers/config', { config: { allow_cloud: !policy.allow_cloud } });
+      if (j?.success) {
+        setMsg(!policy.allow_cloud ? 'CLOUD OPT-IN включён (ADR-09): облако доступно явно' : 'CLOUD OFF: local-first, облако только по quota 429 (ADR-12)');
+        await load();
+      } else {
+        setMsg('⚠ ' + (j?.error || ('HTTP ' + r.status)));
+      }
+    } catch (e: any) {
+      setMsg('⚠ ' + String(e?.message || e));
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(''), 6000);
+    }
+  };
+
+  const probeNow = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const { j } = await postJson('/api/providers/probe', { timeout: 2.0 });
+      setMsg(j?.success
+        ? 'probe: ' + (j.results || []).map((x: any) => x.provider + '=' + (x.ok ? 'ok' : 'off')).join(', ')
+        : '⚠ ' + (j?.error || 'probe failed'));
+      await load();
+    } catch (e: any) {
+      setMsg('⚠ ' + String(e?.message || e));
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(''), 6000);
+    }
+  };
+
+  const localRows = (snap?.providers || []).filter(p => p.kind === 'local');
+  const cloudRows = (snap?.providers || []).filter(p => p.kind === 'cloud');
+  const ttftByProvider = new Map((snap?.ttft?.per_provider || []).map(r => [r.provider, r]));
+
+  return (
+    <div className="rounded-xl border border-emerald-800/60 bg-gray-900/50 mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
+          <span>🧭</span>
+          <span>LOCAL-CORE (R-069..R-071): профиль локальных провайдеров + политика {policy?.adr || 'ADR-09'}</span>
+          <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${policy?.allow_cloud ? 'border-amber-500/50 text-amber-300 bg-amber-500/10' : 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'}`}>
+            {policy?.marker || 'LOCAL-FIRST'}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={probeNow} disabled={busy}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
+            🔍 Probe локальных
+          </button>
+          <button type="button" onClick={toggleCloudOptIn} disabled={busy || !policy}
+            title="ADR-09: облачный провайдер — только явный opt-in (allow_cloud в settings.json) с пометкой в UI/логах"
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border disabled:opacity-50 ${policy?.allow_cloud ? 'bg-amber-600/30 border-amber-500/60 text-amber-200 hover:bg-amber-600/50' : 'bg-gray-800 border-gray-700 text-gray-200 hover:bg-gray-700'}`}>
+            {policy?.allow_cloud ? '☁️ Cloud: OPT-IN ON' : '🔒 Cloud: OFF (opt-in)'}
+          </button>
+        </div>
+      </div>
+      {msg && <div className="px-4 pb-2 text-[11px] text-cyan-300 font-mono">{msg}</div>}
+      <div className="px-4 pb-4 grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {localRows.map(p => {
+          const ttft = ttftByProvider.get(p.id);
+          const statusBadge = p.status === 'ok'
+            ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10'
+            : p.status === 'degraded'
+              ? 'border-amber-500/40 text-amber-300 bg-amber-500/10'
+              : p.status === 'disabled'
+                ? 'border-gray-600 text-gray-400 bg-gray-800/40'
+                : 'border-red-500/40 text-red-300 bg-red-500/10';
+          return (
+            <div key={p.id} className="rounded-lg border border-gray-800 bg-gray-950/60 p-3 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-white text-sm">{p.id}</span>
+                <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${statusBadge}`}>
+                  {p.status}{p.online ? ' · ' + p.latency_ms + 'мс' : ''} · {p.models_count} моделей
+                </span>
+              </div>
+              <div className="text-[11px] font-mono text-gray-400 truncate" title={p.base_url}>{p.protocol} · {p.streaming} · {p.health_path} · timeout {p.timeout_sec}s · {p.base_url}</div>
+              <div className="text-[11px] text-gray-500">
+                ctx: {snap?.context_limits?.[p.id]?.context_tokens ?? '—'}
+                {ttft ? ` · TTFT avg ${ttft.avg_ttft_sec ?? '—'}s · last ${ttft.last_ttft_sec ?? '—'}s · ${ttft.runs} runs` : ' · TTFT пока нет'}
+              </div>
+              {p.degradation && p.status !== 'ok' && (
+                <div className="text-[11px] text-amber-400/90 bg-amber-500/5 border border-amber-500/20 rounded px-2 py-1">{p.degradation}</div>
+              )}
+            </div>
+          );
+        })}
+        {cloudRows.length > 0 && (
+          <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3">
+            <div className="font-bold text-white text-sm mb-1">☁️ Cloud (только opt-in, ADR-09)</div>
+            <div className="flex flex-wrap gap-1.5">
+              {cloudRows.map(p => (
+                <span key={p.id} className={`px-2 py-0.5 rounded border text-[11px] font-mono ${p.enabled ? 'border-amber-500/40 text-amber-300 bg-amber-500/10' : 'border-gray-700 text-gray-500 bg-gray-900/60'}`}
+                  title={p.degradation || p.error || ''}>
+                  {p.id}: {p.enabled ? 'opt-in on' : 'off'}{p.api_key_configured ? ' · key ✓' : ' · нет key'}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {snap?.resources && (
+          <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3">
+            <div className="font-bold text-white text-sm mb-1">🧠 VRAM (R-071)</div>
+            {snap.resources.vram.supported ? (
+              <div className="text-[11px] font-mono text-gray-300">
+                {snap.resources.vram.used_gb} / {snap.resources.vram.total_gb} GB занято · free {snap.resources.vram.free_gb} GB
+                {snap.resources.vram_occupied_claims_gb > 0 && <> · claims {snap.resources.vram_occupied_claims_gb} GB</>}
+              </div>
+            ) : (
+              <div className="text-[11px] font-mono text-gray-500">VRAM недоступен (unsupported ≠ 0, OBS-01) — admit fail-open</div>
+            )}
+            <div className="text-[11px] text-gray-500 mt-1">
+              приоритеты: {Object.entries(snap.resources.consumer_priority).sort((a, b) => a[1] - b[1]).map(([k]) => k).join(' > ')}
+              {snap.resources.governor && <> · ResourceGovernor: до {snap.resources.governor.max_concurrent_calls} вызовов, {snap.resources.governor.worker_count} воркеров</>}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

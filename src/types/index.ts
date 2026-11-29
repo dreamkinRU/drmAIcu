@@ -84,6 +84,116 @@ export interface OllamaModel {
   size_gb: number;
 }
 
+// lane17 LOCAL-CORE (R-069..R-072, issue #137): единый профиль провайдера + политика ADR-09
+export interface LocalPolicy {
+  adr: string;
+  status: string;
+  local_first: boolean;
+  cloud: string;
+  allow_cloud: boolean;
+  cloud_fallback: string;
+  marker: string;
+  note: string;
+}
+
+export interface ProviderProfileRow {
+  id: string;
+  kind: string;
+  protocol: string;
+  streaming: string;
+  auth: string;
+  enabled: boolean;
+  api_key_configured: boolean;
+  base_url: string;
+  health_path: string;
+  health_style: string;
+  timeout_sec: number;
+  online: boolean | null;
+  latency_ms: number;
+  models_count: number;
+  models?: string[];
+  error?: string;
+  status: string;
+  degradation: string;
+}
+
+export interface TtftAgg {
+  provider: string;
+  model?: string;
+  runs: number;
+  avg_ttft_sec: number | null;
+  avg_tps?: number | null;
+  avg_elapsed_sec?: number | null;
+  last_ttft_sec: number | null;
+}
+
+export interface ResourceClaim {
+  id: string;
+  consumer: string;
+  vram_gb: number;
+  model: string;
+  priority: number;
+  ts: number;
+}
+
+export interface ResourceView {
+  vram: { supported: boolean; used_gb: number | null; total_gb: number | null; free_gb: number | null; gpus: number };
+  vram_occupied_claims_gb: number;
+  vram_free_after_claims_gb: number | null;
+  ram: Record<string, unknown>;
+  claims: ResourceClaim[];
+  consumer_priority: Record<string, number>;
+  governor: { max_workers: number | null; max_concurrent_calls: number | null; worker_count: number | null } | null;
+  policy: string;
+}
+
+export interface ProvidersProfileSnapshot {
+  schema_version: number;
+  policy: LocalPolicy;
+  providers: ProviderProfileRow[];
+  context_limits: Record<string, { provider: string; model: string; context_tokens: number; limits: unknown; bounds: unknown }>;
+  ttft: { per_model: TtftAgg[]; per_provider: TtftAgg[] };
+  resources: ResourceView;
+  generated_at: string;
+}
+
+// R-072: модельный реестр
+export type ModelPurpose = 'chat' | 'vision' | 'stt' | 'tts' | 'code';
+
+export interface ModelRegistryEntry {
+  provider: string;
+  model: string;
+  name: string;
+  kind: string;
+  size_gb: number | null;
+  quant: string | null;
+  purposes: ModelPurpose[];
+  capabilities: string[];
+  source: string;
+  last_used_at: string | null;
+  usage_count: number;
+  total_tokens: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RegistryMatrixRow {
+  provider: string;
+  model: string;
+  kind: string;
+  capabilities: string[];
+  vram_gb: number | null;
+  context_tokens: number | null;
+  enabled: boolean;
+  size_gb?: number | null;
+  quant?: string | null;
+  purposes?: ModelPurpose[];
+  last_used_at?: string | null;
+  usage_count?: number;
+  success_rate?: number | null;
+  avg_latency_ms?: number | null;
+}
+
 export interface PatchInfo {
   filename: string;
   filepath: string;
