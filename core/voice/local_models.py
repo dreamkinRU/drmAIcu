@@ -124,7 +124,7 @@ def list_models(base_dir=None):
                 path = local_path(kind, e['id'], base_dir)
                 installed = is_installed(kind, e['id'], base_dir)
                 size = path_size(path) if installed else 0
-                rel = os.path.relpath(path, _base(base_dir))
+                rel = os.path.relpath(path, _base(base_dir)).replace(os.sep, '/')
             except LocalModelError:
                 installed, size, rel = False, 0, ''
             row = dict(e)
@@ -267,7 +267,7 @@ def download(kind, id, base_dir=None, hf_snapshot=None, http_get=None, progress_
         return {'success': False, 'code': e.code, 'kind': kind, 'id': mid, 'error': e.message}
     if is_installed(kind, mid, base_dir):
         return {'success': True, 'kind': kind, 'id': mid, 'already_installed': True, 'downloaded': False,
-                'installed': True, 'path': os.path.relpath(path, _base(base_dir)), 'bytes': path_size(path)}
+                'installed': True, 'path': os.path.relpath(path, _base(base_dir)).replace(os.sep, '/'), 'bytes': path_size(path)}
     _progress_set(key, 'downloading', file=entry.get('file', ''), model=entry.get('model', ''))
     try:
         if kind == 'asr':
@@ -296,7 +296,7 @@ def download(kind, id, base_dir=None, hf_snapshot=None, http_get=None, progress_
     if progress_cb is not None:
         progress_cb(size, size)
     return {'success': True, 'kind': kind, 'id': mid, 'downloaded': True, 'already_installed': False,
-            'installed': installed, 'backend': backend, 'path': os.path.relpath(path, _base(base_dir)),
+            'installed': installed, 'backend': backend, 'path': os.path.relpath(path, _base(base_dir)).replace(os.sep, '/'),
             'bytes': size}
 
 
