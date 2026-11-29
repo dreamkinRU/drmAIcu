@@ -2732,3 +2732,78 @@ export interface ProvidersProfileSnapshotWithAudit extends ProvidersProfileSnaps
   providers: ProviderProfileRowWithAudit[];
   quota_audit?: ProviderQuotaAudit[];
 }
+
+// lane30 CONTEXT (R-113 / CTX-01, issue #160, волна 6): кураторские профили контекста — в промпт только нужные файлы/доки
+export type ContextTier = 0 | 1 | 2; // 0 = продуктовые доки (ROADMAP/HANDOFF/...), 1 = код, 2 = остальное
+
+export interface ContextProfileInfo {
+  name: string;
+  description: string;
+  max_tokens: number;
+  patterns: string[];
+  is_current: boolean;
+}
+
+export interface ContextFileEntry {
+  path: string;
+  tier: ContextTier;
+  score: number;
+  chars: number;
+  tokens: number;
+  included: boolean;
+  truncated: boolean;
+  reason?: string;
+}
+
+export interface ContextPreview {
+  read_only: boolean;
+  profile: string;
+  current: string;
+  max_tokens: number;
+  total_tokens: number;
+  files: ContextFileEntry[];
+  dropped: number;
+}
+
+export interface ContextProfilesResponse {
+  success: boolean;
+  profiles: ContextProfileInfo[];
+  current?: string;
+  correlation_id?: string;
+  error?: string;
+}
+
+export interface ContextPreviewResponse {
+  success: boolean;
+  preview?: ContextPreview;
+  correlation_id?: string;
+  code?: string;
+  error?: string;
+}
+
+export interface ContextBuildResponse {
+  success: boolean;
+  read_only?: boolean;
+  profile?: string;
+  max_tokens?: number;
+  files?: ContextFileEntry[];
+  chars?: number;
+  tokens?: number;
+  context?: string;
+  correlation_id?: string;
+  code?: string;
+  error?: string;
+}
+
+export interface ContextSetProfileRequest {
+  profile: string;
+}
+
+export interface ContextSetProfileResponse {
+  success: boolean;
+  profile?: string;
+  preview?: ContextPreview;
+  correlation_id?: string;
+  code?: string;
+  error?: string;
+}
