@@ -19,6 +19,7 @@ from core import obs as _obs
 from core.screen import capture as _capture
 from core.screen import index as _index
 from core.screen import ocr as _ocr
+from core.screen import uia_audit as _uia_audit
 from core.screen import vision as _vision
 from core.screen import load_catalog, load_config, redacted_config, journal_read, installed_models
 from .shared import GuardRejected, check_local_browser_request
@@ -363,3 +364,28 @@ def s_screen_fix_backends(request: Request):
         'message': ('Установлено: ' + ', '.join(r['package'] for r in results if r['ok'])) if any(r['ok'] for r in results)
                    else 'Не удалось установить: ' + ', '.join(r['package'] for r in results),
     })
+
+
+# ---------------------------------------------------------------------------
+# READ-контекст экрана (lane23 SCREEN-GUARD, issue #148): R-089 / SCR-05 — наблюдаемый READ-режим.
+# Read-only: GET /api/screen/context — список окон + UIA-дерево активного окна (redaction паролей/SEC-02),
+# привязка к correlation_id. Enumeration only: никаких действий на экране, запись — только journal/OBS counts.
+# ---------------------------------------------------------------------------
+
+
+@router.get('/api/screen/context')
+def s_screen_context(request: Request, max_windows: int = 12, max_depth: int = 4, max_nodes: int = 200,
+                     tree: bool = True, window: str = ''):
+    """R-089: read-only контекст экрана для диалоговых запросов («что видит агент»): окна + UIA-дерево (redaction)."""
+    cid = _cid(request)
+    try:
+        ctx = _uia_audit.read_context(max_windows=max_windows, max_depth=max_depth, max_nodes=max_nodes,
+                                      include_tree=tree, window=(window or '').strip() or None,
+                                      correlation_id=cid)
+    except _uia_audit.UIAUnavailable as e:
+        _obs.emit('api.screen.context', 'uia unavailable', level='error', correlation_id=cid, error=str(e)[:120])
+        return JSONResponse({'success': False, 'code': 'uia_unavailable', 'correlation_id': cid,
+                             'error': str(e)[:300]}, status_code=503)
+    _obs.emit('api.screen.context', 'read screen context', correlation_id=cid, path='/api/screen/context',
+              windows=len(ctx.get('windows') or []), nodes=len(ctx.get('tree') or []))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'context': ctx})

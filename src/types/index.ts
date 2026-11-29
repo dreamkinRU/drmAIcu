@@ -1855,6 +1855,129 @@ export interface ScreenUiaAuditRunResponse {
   error?: string;
 }
 
+// lane23 SCREEN-GUARD (issue #148): R-088 guardrails (core/screen/guardrails.py) + R-089 READ-контекст экрана
+export interface ScreenGuardrailsLists {
+  whitelist: string[];
+  blacklist: string[];
+}
+
+export interface ScreenGuardrailsPatternBlock {
+  block: boolean;
+  patterns: string[];
+}
+
+export interface ScreenGuardrailsPolicy {
+  enabled: boolean;
+  unknown: 'block' | 'allow';
+  apps: ScreenGuardrailsLists;
+  windows: ScreenGuardrailsLists;
+  system_windows: ScreenGuardrailsPatternBlock;
+  sensitive: ScreenGuardrailsPatternBlock;
+  redact_values: boolean;
+}
+
+export interface ScreenGuardrailsViolations {
+  total: number;
+  by_reason: Record<string, number>;
+}
+
+export interface ScreenGuardrailsStatusResponse {
+  success: boolean;
+  correlation_id: string;
+  state: string;
+  error?: string;
+  policy_path: string;
+  policy: ScreenGuardrailsPolicy;
+  violations: ScreenGuardrailsViolations;
+  defaults: { system_window_patterns: string[]; sensitive_patterns: string[] };
+}
+
+export interface ScreenGuardrailsViolationsResponse {
+  success: boolean;
+  correlation_id: string;
+  counters: Record<string, number>;
+  violations: unknown[];
+}
+
+export interface ScreenGuardrailsCheckVerdict {
+  allowed: boolean;
+  action: string | null;
+  target: string | null;
+  reasons: string[];
+  checks: Record<string, string | null>;
+  policy_enabled: boolean;
+  correlation_id?: string;
+}
+
+export interface ScreenGuardrailsCheckResponse {
+  success: boolean;
+  correlation_id: string;
+  verdict: ScreenGuardrailsCheckVerdict;
+}
+
+export interface ScreenGuardrailsPolicyResponse {
+  success: boolean;
+  correlation_id: string;
+  policy?: ScreenGuardrailsPolicy;
+  policy_path?: string;
+  state?: string;
+  code?: string;
+  error?: string;
+  errors?: string[];
+}
+
+export interface ScreenContextRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface ScreenContextWindow {
+  title: string;
+  class_name: string;
+  process: string;
+  pid: number | null;
+  control_type: string;
+  rect: ScreenContextRect | null;
+  active?: boolean;
+}
+
+export interface ScreenContextNode {
+  depth: number;
+  name: string;
+  automation_id: string;
+  class_name: string;
+  control_type: number | null;
+  control_type_name?: string;
+  process_id?: number | null;
+  rect: ScreenContextRect | null;
+  sensitive: boolean;
+}
+
+export interface ScreenContext {
+  schema_version: number;
+  kind: string;
+  at: string;
+  platform: string;
+  backends: Record<string, unknown>;
+  limits: Record<string, number | boolean>;
+  windows: ScreenContextWindow[];
+  active_window: string;
+  tree: ScreenContextNode[];
+  tree_truncated: boolean;
+  read_only: boolean;
+  elapsed_ms: number;
+}
+
+export interface ScreenContextResponse {
+  success: boolean;
+  correlation_id: string;
+  context?: ScreenContext;
+  code?: string;
+  error?: string;
+}
+
 export interface RouterResultResponse {
   success: boolean;
   result: {

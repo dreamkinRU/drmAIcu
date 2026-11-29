@@ -90,6 +90,8 @@ data/screen/shots/
 # === Screen runtime (lane18 SCREEN-UIA, issue #138, R-085/R-086): UIA-audit отчёт + vision-индекс экрана (машинно-генерируемые) ===
 data/screen/uia_audit.json
 data/screen/index/
+# === Screen runtime (lane23 SCREEN-GUARD, issue #148, R-088): guardrails-политика экранных действий (envelope, fail-closed) ===
+data/screen/guardrails.json
 # === Router runtime (lane4 ROUTER Phase C, R-050/R-051): matrix cache + quota state (envelope STORAGE_CONTRACT §8.1; каталог — data/router/README.md) ===
 data/router/matrix.json
 data/router/quota.json

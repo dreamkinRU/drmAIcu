@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from core import obs as _obs
 from core.screen import automation as _automation
 from core.screen import gate as _gate_mod
+from core.screen import guardrails as _guardrails
 from core.screen import uia_audit as _uia_audit
 from .shared import GuardRejected, check_local_browser_request
 
@@ -285,3 +286,94 @@ def s_screen_auto_abort(payload: dict, request: Request = None):
     _obs.inc('screen.abort', amount=1)
     _obs.emit('api.screen-auto.abort', 'screen automation abort requested', level='warning', correlation_id=cid)
     return JSONResponse({'success': True, 'correlation_id': cid, 'aborted': True})
+
+
+# ---------------------------------------------------------------------------
+# Guardrails (lane23 SCREEN-GUARD, issue #148): R-088 / SCR-04 — whitelist/blacklist приложений и окон
+# (по process name / window title), запрет на💯/injection в системные окна (UAC, Credential UI, пароли —
+# эвристики AutomationId/Name/ClassName), политика в data/screen/guardrails.json (gitignored, envelope
+# STORAGE_CONTRACT, fail-closed). Fail-closed: неизвестное приложение/окно → действие блокируется.
+# Read-only: GET /api/screen-auto/guardrails, GET /api/screen-auto/guardrails/violations.
+# Mutating (origin-guard SEC-01): POST /api/screen-auto/guardrails/check (pre-check; нарушения → OBS-01
+# `screen.guardrails.violation` + journal), POST /api/screen-auto/guardrails/policy (обновление политики,
+# atomic write, refuse overwrite при unknown schema_version).
+# ---------------------------------------------------------------------------
+
+
+@router.get('/api/screen-auto/guardrails')
+def s_screen_auto_guardrails(request: Request):
+    """R-088: read-only статус guardrails: policy (merged) + state файла data/screen/guardrails.json + violations (OBS-01)."""
+    cid = _cid(request)
+    st = _guardrails.status()
+    _obs.emit('api.screen-auto.guardrails', 'read guardrails status', correlation_id=cid,
+              path='/api/screen-auto/guardrails', state=st['state'], violations=st['violations']['total'])
+    return JSONResponse({'success': True, 'correlation_id': cid, 'state': st['state'], 'error': st['error'],
+                         'policy_path': st['policy_path'], 'policy': st['policy'],
+                         'violations': st['violations'], 'defaults': st['defaults']})
+
+
+@router.get('/api/screen-auto/guardrails/violations')
+def s_screen_auto_guardrails_violations(request: Request, limit: int = 50):
+    """R-088: read-only журнал нарушений guardrails: counters screen.guardrails.* + события OBS-01 (search=guardrails)."""
+    cid = _cid(request)
+    try:
+        limit = max(1, min(int(limit), 200))
+    except (TypeError, ValueError):
+        limit = 50
+    snap = _obs.snapshot_metrics()
+    counters = {k: v for k, v in snap.get('counters', {}).items() if k.startswith('screen.guardrails.')}
+    events = _obs.query(limit=limit, search='guardrails')
+    _obs.emit('api.screen-auto.guardrails.violations', 'read guardrails violations', correlation_id=cid,
+              path='/api/screen-auto/guardrails/violations', total=sum(counters.values()))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'counters': counters, 'violations': events})
+
+
+@router.post('/api/screen-auto/guardrails/check')
+def s_screen_auto_guardrails_check(payload: dict, request: Request = None):
+    """R-088: pre-check действия против guardrails (fail-closed). Body: {action?, params?, context?{title?, process?, element?}} → verdict."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    payload = payload if isinstance(payload, dict) else {}
+    action = str(payload.get('action') or '').strip() or None
+    params = payload.get('params')
+    params = params if isinstance(params, dict) else {}
+    context = payload.get('context')
+    context = context if isinstance(context, dict) else {}
+    verdict = _guardrails.check_action(action, params, context=context, correlation_id=cid)
+    verdict['correlation_id'] = cid
+    _obs.emit('api.screen-auto.guardrails.check', 'guardrails check via api', correlation_id=cid,
+              action=action, allowed=verdict['allowed'], reasons=len(verdict['reasons']))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'verdict': verdict})
+
+
+@router.post('/api/screen-auto/guardrails/policy')
+def s_screen_auto_guardrails_policy(payload: dict, request: Request = None):
+    """R-088: mutating (origin-guard) обновление политики guardrails. Body: {policy: {...}} — merge с дефолтами, валидация, atomic save."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    payload = payload if isinstance(payload, dict) else {}
+    data = payload.get('policy')
+    if not isinstance(data, dict):
+        return JSONResponse({'success': False, 'code': 'invalid_params', 'correlation_id': cid,
+                             'error': 'policy required (object)'}, status_code=400)
+    errors = _guardrails.validate_policy(data)
+    if errors:
+        return JSONResponse({'success': False, 'code': 'invalid_policy', 'correlation_id': cid,
+                             'errors': errors}, status_code=400)
+    try:
+        merged = _guardrails.save_policy(data)
+    except _guardrails.GuardrailPolicyLocked as e:
+        return JSONResponse({'success': False, 'code': 'policy_locked', 'correlation_id': cid,
+                             'error': str(e)}, status_code=409)
+    except ValueError as e:
+        return JSONResponse({'success': False, 'code': 'invalid_policy', 'correlation_id': cid,
+                             'error': str(e)}, status_code=400)
+    st = _guardrails.status()
+    _obs.emit('api.screen-auto.guardrails.policy', 'guardrails policy updated via api', level='warning',
+              correlation_id=cid, enabled=merged['enabled'], unknown=merged['unknown'])
+    return JSONResponse({'success': True, 'correlation_id': cid, 'policy': merged,
+                         'policy_path': st['policy_path'], 'state': st['state']})
