@@ -186,7 +186,7 @@ def test_verify_rejects_symlinked_package_file(env):
 # --------------------------------------------------------------- install: fail closed + sandbox contract
 
 def test_install_fail_closed_when_sandbox_module_unavailable(env, monkeypatch):
-    monkeypatch.delitem(sys.modules, 'core.sandbox', raising=False)
+    monkeypatch.setitem(sys.modules, 'core.sandbox', None)
     src = _pkg(env.tmp, 'alpha')
     env.mp.sign_package(src, 'local-dev')
     r = env.mp.install_package(src)
