@@ -13,6 +13,15 @@ ADR-12/ADR-16, §5.2/§12.1 ROADMAP_CONSOLIDATED (issue #109, lane4 FAILOVER Pha
 Безопасность: все исходящие URL — через guards.validate_url (SSRF, SEC-01); ключи — ТОЛЬКО env /
 OS credential store, никогда не в data/router/ (keys/ — в .gitignore); redaction во всех журналах (SEC-02).
 Модуль stdlib-only на import (requests — лениво внутри live-вызова).
+
+R-091 (lane20 FALLBACK-CHAIN, issue #145, §8.6): авто-цепочка local (Ollama/LM Studio/BIONIC/STRATA)
+-> cloud-A -> cloud-B. Триггеры: quota 429 на любом hop (ADR-12 §12.1) + для local-hop
+`local_unavailable` (health) и `timeout` — opt-in политикой `local_switch_triggers`
+(дефолт — строгий 429-only). ADR-09: `allow_cloud=false` — cloud вне цепочки, цепочка не участвует
+в cloud (приоритет task.allow_cloud -> config.json -> settings.json). Pre-flight health локальных hop —
+`health_check: true`. Политика настраивается: `chain_order` (порядок провайдеров), `max_hops`, `cooldown_sec`;
+дефолт — из продукта (каталог providers.json + DEFAULT_CONFIG). Каждый hop — событие OBS-01
+(router.failover.*, correlation_id) + journal + счётчики router.*.
 """
 import json
 import os
@@ -27,6 +36,9 @@ from . import ROUTER_DIR, CONFIG_PATH, CONSENT_PATH, JOURNAL_PATH, CATALOG_PATH
 from . import triggers
 from .triggers import ProviderError
 
+#: settings.json продукта (ADR-09 allow_cloud; runtime, в .gitignore). Тесты монтируют в tmp_path.
+SETTINGS_PATH = os.path.join(os.path.dirname(os.path.dirname(ROUTER_DIR)), 'settings.json')
+
 MAX_JOURNAL_BYTES = 5 * 1024 * 1024
 MAX_JOURNAL_READ = 500
 
@@ -39,6 +51,11 @@ DEFAULT_CONFIG = {
     'max_hops': 3,
     'cloud_free_enabled': True,
     'paid_opt_in': False,
+    # R-091 (lane20, issue #145): политика авто-цепочки local -> cloud-A -> cloud-B.
+    'allow_cloud': True,          # ADR-09: task['allow_cloud'] / config.json / settings.json имеют приоритет; дефолт — legacy-цепочка с cloud free
+    'local_switch_triggers': [],  # opt-in: ['local_unavailable', 'timeout'] для local-hop; cloud — только 429 (ADR-12)
+    'chain_order': [],            # порядок провайдеров цепочки ('provider' или 'provider:model'); пусто — каталог + matrix primary
+    'health_check': False,        # pre-flight health локальных hop (при DOWN hop пропускается, skip_health)
 }
 
 DEFAULT_CONSENT = {'enabled': False, 'note': '', 'at': ''}
@@ -111,14 +128,27 @@ def load_config():
         out['max_hops'] = DEFAULT_CONFIG['max_hops']
     out['cloud_free_enabled'] = bool(out['cloud_free_enabled'])
     out['paid_opt_in'] = bool(out['paid_opt_in'])
+    out['allow_cloud'] = bool(out.get('allow_cloud', True))
+    out['local_switch_triggers'] = _clean_local_triggers(out.get('local_switch_triggers'))
+    co = out.get('chain_order')
+    out['chain_order'] = [str(x) for x in co if str(x)] if isinstance(co, (list, tuple)) else []
+    out['health_check'] = bool(out.get('health_check', False))
     return out
+
+
+def _clean_local_triggers(value):
+    """Whitelist local-триггеров R-091 (только известные triggers.LOCAL_SWITCH_TRIGGERS)."""
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    return [str(t) for t in value if str(t) in triggers.LOCAL_SWITCH_TRIGGERS]
 
 
 def save_config(updates):
     """Мутирующая запись config.json (atomic, fail-closed через guards.atomic_write_json). Только whitelist-ключи."""
     cfg = load_config()
     if isinstance(updates, dict):
-        for k in ('cooldown_sec', 'max_hops', 'cloud_free_enabled', 'paid_opt_in'):
+        for k in ('cooldown_sec', 'max_hops', 'cloud_free_enabled', 'paid_opt_in',
+                  'allow_cloud', 'local_switch_triggers', 'chain_order', 'health_check'):
             if k in updates:
                 cfg[k] = updates[k]
     with _lock:
@@ -346,11 +376,12 @@ class CircuitBreaker:
 class FailoverRouter:
     """R-052: цепочка local -> cloud free -> cloud paid, переключение ТОЛЬКО по 429, breaker + журнал + OBS."""
 
-    def __init__(self, config=None, catalog=None, now=None):
+    def __init__(self, config=None, catalog=None, now=None, probe=None):
         self._cfg = dict(DEFAULT_CONFIG)
         if isinstance(config, dict):
             self._cfg.update({k: v for k, v in config.items() if k in DEFAULT_CONFIG})
         self._catalog = catalog
+        self._probe = probe  # R-091: инъектируемый health-probe (тесты); None — ленивый дефолт (providers_profile.probe)
         self._now = now or time.time
         self._cfg = self._effective_config(self._cfg)
         self.breaker = CircuitBreaker(cooldown_sec=self._cfg['cooldown_sec'], now=self._now)
@@ -372,11 +403,69 @@ class FailoverRouter:
             cfg['max_hops'] = DEFAULT_CONFIG['max_hops']
         cfg['cloud_free_enabled'] = bool(cfg['cloud_free_enabled'])
         cfg['paid_opt_in'] = bool(cfg['paid_opt_in'])
+        cfg['allow_cloud'] = bool(cfg.get('allow_cloud', True))
+        cfg['local_switch_triggers'] = _clean_local_triggers(cfg.get('local_switch_triggers'))
+        co = cfg.get('chain_order')
+        cfg['chain_order'] = [str(x) for x in co if str(x)] if isinstance(co, (list, tuple)) else []
+        cfg['health_check'] = bool(cfg.get('health_check', False))
         return cfg
 
     # --- цепочка ---------------------------------------------------------
 
-    def _catalog_hops(self, paid_allowed):
+    def _allow_cloud(self, task=None):
+        """
+        R-091 / ADR-09: allow_cloud opt-in — без него цепочка не участвует в cloud (только local hops).
+        Приоритет: task['allow_cloud'] -> data/router/config.json['allow_cloud'] -> settings.json['allow_cloud']
+        -> дефолт (legacy lane4: cloud free в цепочке). В продукте settings.json пишет allow_cloud UI-тогглом ProvidersTab.
+        """
+        if isinstance(task, dict) and 'allow_cloud' in task:
+            return bool(task['allow_cloud'])
+        disk = _read_json(CONFIG_PATH, {})
+        if isinstance(disk, dict) and 'allow_cloud' in disk:
+            return bool(disk['allow_cloud'])
+        st = _read_json(SETTINGS_PATH, {})
+        if isinstance(st, dict) and 'allow_cloud' in st:
+            return bool(st['allow_cloud'])
+        return bool(self._cfg.get('allow_cloud', True))
+
+    def _health_probe(self, hop):
+        """
+        R-091: pre-flight health локального hop (включается политикой health_check=true).
+        probe инъектируется конструктором (тесты); дефолт — providers_profile.probe_provider
+        (SSRF-guard validate_url; loopback/private ок). Fail-open: нет base_url / probe недоступен — hop НЕ пропускается.
+        """
+        if callable(self._probe):
+            try:
+                res = self._probe(hop)
+                return res if isinstance(res, dict) else {'ok': True}
+            except Exception as e:
+                return {'ok': True, 'error': 'probe error: %s — fail-open' % type(e).__name__}
+        pid = str(hop.get('provider') or '')
+        cat = self._catalog if self._catalog is not None else load_catalog()
+        pinfo = (cat.get('providers') or {}).get(pid) if isinstance(cat, dict) else {}
+        pinfo = pinfo if isinstance(pinfo, dict) else {}
+        base = str(pinfo.get('base_url_default') or '')
+        settings = _read_json(SETTINGS_PATH, {})
+        url_key = {'ollama': 'ollama_url', 'lmstudio': 'lmstudio_url', 'bionic': 'bionic_url', 'strata': 'strata_url'}.get(pid)
+        if isinstance(settings, dict) and url_key and settings.get(url_key):
+            base = str(settings[url_key])
+        if not base:
+            return {'ok': True, 'skipped': 'no base_url — fail-open'}
+        ok, why = guarded_base_url(base)
+        if not ok:
+            return {'ok': False, 'error': 'URL отклонён SSRF-gate: ' + why}
+        cfg = settings if isinstance(settings, dict) else {}
+        try:
+            from core import providers_profile as _pp
+            return _pp.probe_provider(cfg, pid, timeout=2.0)
+        except Exception:
+            try:
+                from . import matrix
+                return matrix.probe_local_models(base, timeout=2.0)
+            except Exception:
+                return {'ok': True, 'skipped': 'probe unavailable — fail-open'}
+
+    def _catalog_hops(self, paid_allowed, allow_cloud=True):
         cat = self._catalog if self._catalog is not None else load_catalog()
         providers = cat.get('providers') if isinstance(cat, dict) else None
         hops, excluded = [], []
@@ -397,6 +486,9 @@ class FailoverRouter:
                         continue
                     tier = TIER_CLOUD_FREE if m.get('free', True) else TIER_CLOUD_PAID
                 hop = {'provider': pid, 'model': model, 'tier': tier}
+                if tier != TIER_LOCAL and not allow_cloud:
+                    excluded.append(dict(hop, reason='ADR-09: allow_cloud=false — cloud вне цепочки (opt-in); цепочка не участвует в cloud (R-091)'))
+                    continue
                 if tier == TIER_CLOUD_PAID and not paid_allowed:
                     excluded.append(dict(hop, reason='cloud paid: opt-in consent ВЫКЛ (по умолчанию; ADR-12/ADR-16 — нет silent fallback на paid)'))
                     continue
@@ -412,13 +504,26 @@ class FailoverRouter:
                 hops.append(hop)
         return hops, excluded
 
-    def build_chain(self, task=None, include_paid=None):
+    def build_chain(self, task=None, include_paid=None, allow_cloud=None):
         """Упорядоченная цепочка hops + excluded. include_paid=None -> по consent; иначе override для explain."""
+        self._cfg = self._effective_config(self._cfg)
         consent = get_consent()
         paid_allowed = consent['enabled'] if include_paid is None else bool(include_paid)
-        hops, excluded = self._catalog_hops(paid_allowed)
+        if allow_cloud is None:
+            allow_cloud = self._allow_cloud(task)  # R-091/ADR-09: false — cloud вне цепочки
+        hops, excluded = self._catalog_hops(paid_allowed, allow_cloud=allow_cloud)
         primary = _matrix_lookup(task)
-        if primary:
+        order = [str(x) for x in (self._cfg.get('chain_order') or []) if str(x)]
+        if order:
+            # R-091: настраиваемый порядок провайдеров ('provider' или 'provider:model'); stable-sort, не перечисленные — после
+            def _rank(h):
+                hkey = '%s:%s' % (h.get('provider', ''), h.get('model', ''))
+                for i, item in enumerate(order):
+                    if item == hkey or item == str(h.get('provider', '')):
+                        return (0, i)
+                return (1, 0)
+            hops = sorted(hops, key=_rank)
+        elif primary:
             ph = {'provider': str(primary.get('provider')), 'model': str(primary.get('model')),
                   'tier': next((h['tier'] for h in hops if h['provider'] == primary.get('provider') and h['model'] == primary.get('model')), TIER_LOCAL),
                   'reason': 'matrix.lookup (R-050, lane4 ROUTER): %s; latency_ms=%s' % (primary.get('reason', ''), primary.get('latency_ms', ''))}
@@ -460,6 +565,17 @@ class FailoverRouter:
                 journal_append({'kind': 'skip_breaker', 'correlation_id': cid, 'hop': key,
                                 'breaker_until': att['breaker_until'], 'tier': hop.get('tier')})
                 continue
+            if cfg.get('health_check') and hop.get('tier') == TIER_LOCAL:
+                # R-091: pre-flight health локального hop; DOWN — пропуск (не считается в max_hops), journal + OBS
+                hres = self._health_probe(hop) or {}
+                if not hres.get('ok'):
+                    herr = str(hres.get('error') or '')[:200]
+                    attempts.append({'hop': dict(hop), 'skipped': 'health_down', 'health_error': herr})
+                    _obs_inc('router.health.skipped', provider=hop.get('provider', ''), tier=TIER_LOCAL)
+                    _obs_emit('router.failover.skip_health', 'health DOWN: %s — hop пропущен (health_check, R-091)' % key,
+                              level='warning', correlation_id=cid, hop=key, error=herr)
+                    journal_append({'kind': 'skip_health', 'correlation_id': cid, 'hop': key, 'tier': hop.get('tier'), 'error': herr})
+                    continue
             used += 1
             t0 = time.perf_counter()
             ok = False
@@ -474,14 +590,19 @@ class FailoverRouter:
                 err = ProviderError(str(e), kind='abort')
             latency_ms = round((time.perf_counter() - t0) * 1000, 1)
             trigger = None
+            switch = False
             if err is not None:
-                trigger = triggers.classify_error(status_code=err.status_code, message=err.message,
-                                                  headers=err.headers, kind=err.kind)
+                # R-091: 429 — любой hop (ADR-12); local-hop + local_switch_triggers -> timeout/local_unavailable
+                trigger = triggers.classify_hop_error(hop.get('tier'), status_code=err.status_code, message=err.message,
+                                                      headers=err.headers, kind=err.kind)
+                active_local = set(cfg.get('local_switch_triggers') or []) & set(triggers.LOCAL_SWITCH_TRIGGERS)
+                switch = trigger is not None and (trigger in triggers.SWITCH_TRIGGERS or
+                                                  (hop.get('tier') == TIER_LOCAL and trigger in active_local))
             _matrix_record_result(task, hop, ok, latency_ms)
             att = {'hop': dict(hop), 'ok': ok, 'latency_ms': latency_ms,
                    'status_code': err.status_code if err else None,
                    'kind': err.kind if err else None,
-                   'trigger': trigger,
+                   'trigger': trigger if switch else None,
                    'rate_limit': triggers.parse_rate_limit_headers(err.headers) if err else None}
             attempts.append(att)
             _obs_inc('router.hops', provider=hop.get('provider', ''), tier=hop.get('tier', ''), ok='1' if ok else '0')
@@ -494,12 +615,14 @@ class FailoverRouter:
                 _quota_consume(hop.get('provider', ''), tokens=task.get('tokens', 0) or 0)
                 return {'success': True, 'hop': dict(hop), 'result': result, 'attempts': attempts,
                         'hops_used': used, 'correlation_id': cid, 'chain_len': len(chain)}
-            if trigger in triggers.SWITCH_TRIGGERS:
+            if switch:
                 self.breaker.trip(hop, trigger=trigger)
                 _obs_inc('router.switches', provider=hop.get('provider', ''), tier=hop.get('tier', ''))
                 _obs_inc('router.breaker.trips', provider=hop.get('provider', ''))
+                if trigger in triggers.LOCAL_SWITCH_TRIGGERS:
+                    _obs_inc('router.local_switches', trigger=trigger, provider=hop.get('provider', ''))
                 nxt = chain[idx + 1] if idx + 1 < len(chain) else None
-                _obs_emit('router.failover.switch', 'quota 429 на %s -> breaker open (cooldown %s с), следующий hop: %s' % (
+                _obs_emit('router.failover.switch', '%s на %s -> breaker open (cooldown %s с), следующий hop: %s' % (triggers.describe_trigger(trigger) or str(trigger),
                     key, self.breaker.cooldown_sec, CircuitBreaker.key(nxt) if nxt else 'нет (конец цепочки)'),
                     level='warning', correlation_id=cid, from_hop=key,
                     to_hop=CircuitBreaker.key(nxt) if nxt else None, trigger=trigger,
@@ -535,7 +658,9 @@ class FailoverRouter:
         cfg = self._effective_config(self._cfg)
         self._cfg = cfg
         consent = get_consent()
-        chain, excluded, primary = self.build_chain(task)
+        allow_cloud = self._allow_cloud(task)
+        chain, excluded, primary = self.build_chain(task, allow_cloud=allow_cloud)
+        active_local = sorted(set(cfg.get('local_switch_triggers') or []) & set(triggers.LOCAL_SWITCH_TRIGGERS))
         breakers = self.breaker.snapshot()
         hops_view = []
         for i, hop in enumerate(chain):
@@ -549,10 +674,16 @@ class FailoverRouter:
             })
         return {
             'correlation_id': cid,
+            'allow_cloud': allow_cloud,
             'task': redact_obj(task),
             'policy': {
                 'switch_trigger': 'quota_429_only',
                 'switch_triggers': sorted(triggers.SWITCH_TRIGGERS),
+                'local_switch_triggers': active_local,
+                'all_switch_triggers': sorted(triggers.ALL_SWITCH_TRIGGERS),
+                'allow_cloud': allow_cloud,
+                'chain_order': [str(x) for x in (cfg.get('chain_order') or [])],
+                'health_check': bool(cfg.get('health_check')),
                 'adr': 'ADR-12 §12.1 вариант A (решение валидации 28.11.2026): переключение ТОЛЬКО по cloud quota 429; эвристики (timeout/5xx/context_overflow/abort) — нет; YAML-fallback-списка — нет',
                 'cooldown_sec': cfg['cooldown_sec'],
                 'max_hops': cfg['max_hops'],
@@ -580,7 +711,13 @@ class FailoverRouter:
             'excluded_paid': [{'provider': h['provider'], 'model': h['model'], 'reason': h.get('reason', '')} for h in excluded],
             'breakers': self.breaker.snapshot(),
             'quota': {h['provider']: _quota_remaining(h['provider']) for h in chain},
-            'policy': {'switch_trigger': 'quota_429_only', 'cooldown_sec': cfg['cooldown_sec'], 'max_hops': cfg['max_hops']},
+            'policy': {'switch_trigger': 'quota_429_only', 'switch_triggers': sorted(triggers.SWITCH_TRIGGERS),
+                       'local_switch_triggers': sorted(set(cfg.get('local_switch_triggers') or []) & set(triggers.LOCAL_SWITCH_TRIGGERS)),
+                       'all_switch_triggers': sorted(triggers.ALL_SWITCH_TRIGGERS),
+                       'allow_cloud': self._allow_cloud({}),
+                       'chain_order': [str(x) for x in (cfg.get('chain_order') or [])],
+                       'health_check': bool(cfg.get('health_check')),
+                       'cooldown_sec': cfg['cooldown_sec'], 'max_hops': cfg['max_hops']},
         }
 
 
