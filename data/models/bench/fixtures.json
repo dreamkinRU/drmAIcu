@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "owner": "core/models/bench",
+  "note": "R-097 (lane28, issue #158): детерминированные бенч-fixture'ы (temperature=0, фиксированный prompt). Источник в git; история — data/models/bench/history.json (gitignored).",
+  "fixtures": [
+    {
+      "id": "smoke",
+      "label": "Smoke (deterministic)",
+      "prompt": "Repeat exactly: OK",
+      "max_tokens": 16,
+      "temperature": 0.0
+    },
+    {
+      "id": "code",
+      "label": "Code (deterministic)",
+      "prompt": "Write a Python function is_even(n) that returns True for even n. Reply with code only.",
+      "max_tokens": 128,
+      "temperature": 0.0
+    },
+    {
+      "id": "summarize",
+      "label": "Summarize (deterministic)",
+      "prompt": "Summarize in one sentence: The quick brown fox jumps over the lazy dog.",
+      "max_tokens": 64,
+      "temperature": 0.0
+    }
+  ]
+}

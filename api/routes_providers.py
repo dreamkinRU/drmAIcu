@@ -5,11 +5,11 @@ import json
 import os
 import time
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from guards import validate_url
-from .shared import CONFIG, log, load_cfg, rebuild_engine, get_engine
+from .shared import CONFIG, GuardRejected, check_local_browser_request, log, load_cfg, rebuild_engine, get_engine
 
 router = APIRouter()
 
@@ -472,3 +472,149 @@ def s_providers_quota_audit_record(payload: dict):
                                     body=body.get('body'), error=body.get('error'),
                                     source=str(body.get('source') or 'api'))
     return JSONResponse({'success': bool(res.get('ok')), **res})
+
+
+# ======================================================================
+# lane28 MODEL-MGMT (issue #158, §9.1): R-095 Local Model Manager + R-097 бенчмарки + R-098 VRAM-advisor.
+# Read-only GET: /api/models/manager, /api/models/manager/jobs, /api/models/bench, /api/models/advisor.
+# Mutating POST (явное действие пользователя: download/import-ollama/cancel/delete/bench run/recommend)
+# — локальная проверка check_local_browser_request(require_origin=True, SEC-01) + глобальный
+# local_origin_guard в main.py. HF-токен — только в Authorization-заголовке исходящего запроса,
+# НЕ в ответах/state/логах (SEC-02). Все URL исходящих запросов — guards.validate_url (SSRF).
+# ======================================================================
+
+def _guard(request):
+    """Локальная проверка mutating-запроса (как routes_screen._guard); глобальный middleware — в main.py."""
+    if request is not None:
+        try:
+            check_local_browser_request(request, require_origin=True)
+        except GuardRejected as e:
+            return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    return None
+
+
+@router.get('/api/models/manager')
+def s_models_manager():
+    """R-095: кэш GGUF + jobs + stats (read-only)."""
+    from core.models import manager as mm
+    m = mm.get_manager()
+    return JSONResponse({'success': True, 'cache': m.list_cache(), 'jobs': m.list_jobs(), 'stats': m.stats()})
+
+
+@router.get('/api/models/manager/jobs')
+def s_models_manager_jobs(limit: int = 100):
+    """R-095: jobs с прогрессом (read-only)."""
+    from core.models import manager as mm
+    try:
+        limit = max(1, min(int(limit), 500))
+    except (TypeError, ValueError):
+        limit = 100
+    return JSONResponse({'success': True, 'jobs': mm.get_manager().list_jobs(limit=limit)})
+
+
+@router.post('/api/models/manager/download')
+def s_models_manager_download(request: Request, payload: dict):
+    """R-095: скачать GGUF с HuggingFace (huggingface_hub, lazy-import). body: {repo_id, filename?, revision?, token?}.
+
+    Только по явному действию (origin-guard). token — ТОЛЬКО в Authorization-заголовке запроса,
+    не сохраняется в state и не логируется (SEC-02)."""
+    g = _guard(request)
+    if g:
+        return g
+    from core.models import manager as mm
+    body = payload or {}
+    res = mm.get_manager().start_download(repo_id=str(body.get('repo_id') or ''), filename=body.get('filename'),
+                                          revision=body.get('revision'), token=body.get('token'))
+    if not res.get('ok'):
+        return JSONResponse({'success': False, 'error': res.get('error', 'failed')}, status_code=400)
+    return JSONResponse({'success': True, 'job': res['job']})
+
+
+@router.post('/api/models/manager/import-ollama')
+def s_models_manager_import_ollama(request: Request, payload: dict):
+    """R-095: импорт GGUF из кэша в Ollama (POST /api/create, Modelfile FROM). body: {name, repo_id, filename, url?, revision?}."""
+    g = _guard(request)
+    if g:
+        return g
+    from core.models import manager as mm
+    body = payload or {}
+    base = str(body.get('url') or '').strip() or str(load_cfg().get('ollama_url', 'http://localhost:11434')).rstrip('/')
+    res = mm.get_manager().start_import_ollama(name=str(body.get('name') or ''), repo_id=str(body.get('repo_id') or ''),
+                                               filename=str(body.get('filename') or ''), base_url=base,
+                                               revision=body.get('revision'))
+    if not res.get('ok'):
+        return JSONResponse({'success': False, 'error': res.get('error', 'failed')}, status_code=400)
+    return JSONResponse({'success': True, 'job': res['job']})
+
+
+@router.post('/api/models/manager/cancel')
+def s_models_manager_cancel(request: Request, payload: dict):
+    """R-095: отмена job (download/import) — между chunk'ами, partial .tmp удаляется."""
+    g = _guard(request)
+    if g:
+        return g
+    from core.models import manager as mm
+    res = mm.get_manager().cancel((payload or {}).get('job_id'))
+    return JSONResponse({'success': bool(res.get('ok')), **res}, status_code=200 if res.get('ok') else 404)
+
+
+@router.post('/api/models/manager/delete')
+def s_models_manager_delete(request: Request, payload: dict):
+    """R-095: удалить GGUF из кэша + запись files + registry (только по явному действию). body: {repo_id, filename}."""
+    g = _guard(request)
+    if g:
+        return g
+    from core.models import manager as mm
+    body = payload or {}
+    res = mm.get_manager().delete(str(body.get('repo_id') or ''), str(body.get('filename') or ''))
+    return JSONResponse({'success': bool(res.get('ok')), **res}, status_code=200 if res.get('ok') else 400)
+
+
+@router.get('/api/models/bench')
+def s_models_bench():
+    """R-097: детерминированные fixtures + история бенчмарков (read-only)."""
+    from core.models import bench as mb
+    return JSONResponse({'success': True, **mb.bench_view()})
+
+
+@router.post('/api/models/bench/run')
+def s_models_bench_run(request: Request, payload: dict):
+    """R-097: прогон бенчмарка (tok/s, TTFT) на детерминированном fixture против локального сервера.
+    body: {provider?, model, base_url?, fixture_id?, max_tokens?, timeout?}. URL — SSRF-guard validate_url;
+    запуск — только по явному действию (origin-guard)."""
+    g = _guard(request)
+    if g:
+        return g
+    from core.models import bench as mb
+    body = payload or {}
+    model = str(body.get('model') or '').strip()
+    if not model:
+        return JSONResponse({'success': False, 'error': 'model required'}, status_code=400)
+    entry = mb.run_bench(provider=str(body.get('provider') or 'ollama'), model=model,
+                         base_url=body.get('base_url'), fixture_id=str(body.get('fixture_id') or 'smoke'),
+                         max_tokens=body.get('max_tokens'), timeout=body.get('timeout'), cfg=load_cfg())
+    return JSONResponse({'success': bool(entry.get('ok')), 'entry': entry})
+
+
+@router.get('/api/models/advisor')
+def s_models_advisor():
+    """R-098: read-only overview — замер VRAM + claims + reserve («unsupported ≠ 0», OBS-01)."""
+    from core.models import vram_advisor as va
+    return JSONResponse({'success': True, **va.overview()})
+
+
+@router.post('/api/models/advisor/recommend')
+def s_models_advisor_recommend(request: Request, payload: dict):
+    """R-098: рекомендация n_gpu_layers ПЕРЕД запуском. body: {provider?, model?, size_gb?, params_b?, quant?, context_tokens?, reserve_gb?}.
+
+    Mutating POST (кнопка в UI) — origin-guard; сам расчёт read-only, на диск не пишет."""
+    g = _guard(request)
+    if g:
+        return g
+    from core.models import vram_advisor as va
+    body = payload or {}
+    res = va.recommend(provider=body.get('provider'), model=body.get('model'), size_gb=body.get('size_gb'),
+                       params_b=body.get('params_b'), quant=body.get('quant'),
+                       context_tokens=body.get('context_tokens') or va.DEFAULT_CONTEXT_TOKENS,
+                       reserve_gb=body.get('reserve_gb'))
+    return JSONResponse({'success': True, 'recommendation': res})

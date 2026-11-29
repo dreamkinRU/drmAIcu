@@ -125,3 +125,8 @@ data/vibe/auto/*.tmp
 # === Model registry runtime (lane17 LOCAL-CORE, R-072, issue #137): реестр моделей — только README в git ===
 data/models/registry.json
 data/models/*.tmp
+# === Models runtime (lane28 MODEL-MGMT, R-095/097/098, issue #158): GGUF-кэш + state manager/bench НЕ коммитим (каталог — data/models/README.md; fixtures.json — детерминированный источник, В git) ===
+data/models/cache/
+data/models/manager.json
+data/models/bench/history.json
+data/models/bench/*.tmp

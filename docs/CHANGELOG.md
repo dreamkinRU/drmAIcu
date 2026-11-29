@@ -1,6 +1,13 @@
 # drmAIcu — История изменений
 
 
+## v3.19.27 (draft, lane28 MODEL-MGMT) — issue #158, ветка `vibe/lane28-model-mgmt-r095-r097-r098-df2011` — §9.1 R-095/R-097/R-098 DONE
+
+- **Lane28 MODEL-MGMT (issue #158, §9.1): R-095 DONE** — Local Model Manager: новый пакет `core/models/` (`manager.py`: скачивание GGUF через huggingface_hub (lazy-import) с прогрессом и отменой, кэш `data/models/cache/`, удаление, импорт в Ollama `POST /api/create`; state `data/models/manager.json` — envelope STORAGE_CONTRACT §8.1 owner `core/models/manager`, fail-closed на unknown schema); новые модели регистрируются в `core/model_registry.py` (provider `llamacpp`, kind `local`, source `manager`, поле `file` = {path, sha256, repo_id, revision, backend}); REST `api/routes_providers.py` append: `GET /api/models/manager[/jobs]` + mutating `POST /api/models/manager/{download,import-ollama,cancel,delete}` (origin-guard SEC-01; HF-токен — только в Authorization-заголовке запроса, НЕ в state/логах SEC-02); UI ModelsTab `ManagerPanel` (download/cancel/delete/import, прогресс jobs); `.gitignore` + `data/models/README.md`.
+- **R-097 DONE** — бенчмарки локальных моделей: `core/models/bench.py` (tok/s + TTFT на детерминированных fixtures `data/models/bench/fixtures.json`, в git; ollama NDJSON + openai SSE stream; история `data/models/bench/history.json` envelope cap 200; метрики OBS-01 `models.bench.run/runs/ttft_sec.last/tps.last/tokens.last`); REST `GET /api/models/bench` + mutating `POST /api/models/bench/run` (origin-guard); UI `BenchPanel`.
+- **R-098 DONE** — VRAM offload-advisor: `core/models/vram_advisor.py` (автоподбор `n_gpu_layers` под free VRAM − reserve − claims R-071 и размер модели/контекст: эвристика веса (params_b×bpp) + KV-cache + замер через `core.obs.sample_resources`; «unsupported ≠ 0» OBS-01 → fail-open `n_gpu_layers=-1`, не 0); REST `GET /api/models/advisor` + mutating `POST /api/models/advisor/recommend`; UI `AdvisorPanel`; метрики `models.advisor.*`.
+- **Тесты**: `tests/test_model_manager.py` + `tests/test_model_bench.py` + `tests/test_vram_advisor.py` (23: валидация путей, envelope fail-closed, download/progress/cancel/delete + token не в state/obs, bench NDJSON+SSE+история, advisor full/partial/cpu/unknown, e2e origin-guard 403/200). ROADMAP §9.1 R-095/097/098 → DONE + §13 LANE28-MODEL-MGMT; docs/ROUTER.md §12 + OBSERVABILITY.md; версия НЕ повышена (релиз после merge — владелец релиза).
+
 ## v3.19.27 Model (Текущая) — 29.11.2026 — roadmap triage: что делаем дальше (решения владельца)
 
 - **Волна 5 (решение «точно делаем»): R-082 intent-слой, R-084 диалог/barge-in/wake word, R-092 vibe-loop self-check.**

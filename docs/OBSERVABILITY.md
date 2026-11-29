@@ -45,3 +45,9 @@
 - стоимость: `tokens_total`, `cost_usd_total` (сумма по run'ам, если они пишут `tokens`/`cost_usd`).
 
 `obs.snapshot_metrics()` отдаёт ключ `vibe` + gauges `vibe.first_iteration_success_rate` / `vibe.success_rate` / `vibe.avg_run_duration_sec` / `vibe.tokens_total` / `vibe.cost_usd_total` и counters `vibe.*`. REST `GET /api/obs/metrics` (read-only, correlation ID из `X-Correlation-ID`) подхватывает автоматически: `metrics.vibe`. UI: VibeTab — панель «R-094 · vibe-метрики поверх OBS-01» (счётчики + 1st-iter + avg run + tokens/cost + correlation id). Тесты: `tests/test_obs_vibe_metrics.py`.
+
+## Lane28 MODEL-MGMT (issue #158) — метрики `models.*` поверх OBS-01
+
+- **R-095 manager**: события `models.manager.download` (done, size_gb, sha256-prefix), `models.manager.import`, `models.manager.cancel`, `models.manager.delete`, `models.manager.error` (warning); counters `models.manager.downloads` / `.imports` / `.cancels` / `.deletes`; gauge `models.manager.bytes_downloaded`. HF-токен НЕ в событиях (SEC-02: redaction полей + токен только в Authorization-заголовке).
+- **R-097 bench**: событие `models.bench.run` (provider/model/fixture/ttft_sec/tps/tokens/ok); counter `models.bench.runs` (labels provider/model/ok); gauges `models.bench.ttft_sec.last`, `models.bench.tps.last`, `models.bench.tokens.last`.
+- **R-098 advisor**: событие `models.advisor.recommend` (n_gpu_layers/mode); counter `models.advisor.recommendations`; gauge `models.advisor.n_gpu_layers.last`.

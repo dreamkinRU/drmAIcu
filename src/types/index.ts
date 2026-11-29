@@ -2732,3 +2732,106 @@ export interface ProvidersProfileSnapshotWithAudit extends ProvidersProfileSnaps
   providers: ProviderProfileRowWithAudit[];
   quota_audit?: ProviderQuotaAudit[];
 }
+
+// lane28 MODEL-MGMT (issue #158, §9.1): R-095 Local Model Manager + R-097 bench + R-098 VRAM-advisor
+export interface ManagerJob {
+  id: string;
+  kind: 'download' | 'import-ollama' | string;
+  repo_id: string | null;
+  filename: string | null;
+  name: string | null;
+  revision: string;
+  status: 'queued' | 'downloading' | 'done' | 'cancelled' | 'error' | 'interrupted' | string;
+  progress: number;
+  bytes_done: number;
+  bytes_total: number | null;
+  started_at: string;
+  finished_at: string | null;
+  error: string;
+  path: string | null;
+  size_gb: number | null;
+  sha256: string | null;
+}
+
+export interface ManagerCacheFile {
+  repo_id: string;
+  filename: string;
+  path: string;
+  size_gb: number;
+  sha256: string;
+  revision: string;
+  added_at: string;
+}
+
+export interface ManagerView {
+  cache: { files: ManagerCacheFile[]; partials: { path: string; size_gb: number }[]; total_gb: number };
+  jobs: ManagerJob[];
+  stats: { jobs: number; by_status: Record<string, number>; files: number; cache_gb: number; cache_dir: string; load_error: string };
+}
+
+export interface BenchFixture {
+  id: string;
+  label: string;
+  prompt: string;
+  max_tokens: number;
+  temperature: number;
+}
+
+export interface BenchHistoryEntry {
+  ts: string;
+  provider: string;
+  model: string;
+  fixture_id: string;
+  prompt_sha256: string;
+  base_url: string;
+  ok: boolean;
+  ttft_sec: number | null;
+  elapsed_sec: number | null;
+  tokens: number;
+  tps: number | null;
+  finish_reason: string;
+  error: string;
+}
+
+export interface BenchView {
+  fixtures: BenchFixture[];
+  history: BenchHistoryEntry[];
+  load_error: string;
+}
+
+export interface AdvisorModelInfo {
+  size_gb: number | null;
+  params_b: number | null;
+  quant: string | null;
+  weights_gb: number | null;
+  layers: number | null;
+  hidden: number | null;
+  context_tokens: number;
+  kv_gb: number | null;
+}
+
+export interface AdvisorRecommendation {
+  ok: boolean;
+  model: AdvisorModelInfo;
+  vram: { supported: boolean | null; free_gb: number | null; total_gb: number | null };
+  reserve_gb: number;
+  claims_gb: number;
+  n_gpu_layers: number | null;
+  max_layers: number | null;
+  mode: 'full' | 'partial' | 'cpu' | 'unknown' | string;
+  fits: boolean | null;
+  est_vram_gb: number | null;
+  layer_gb: number | null;
+  budget_gb: number | null;
+  launch: { n_gpu_layers: number; n_ctx: number } | null;
+  reason: string;
+  source?: { provider?: string; model?: string; from_registry: boolean };
+}
+
+export interface AdvisorOverview {
+  vram: { supported: boolean; used_gb: number | null; total_gb: number | null; free_gb: number | null; gpus: number };
+  claims_gb: number;
+  reserve_gb: number;
+  context_tokens_default: number;
+  policy: string;
+}
