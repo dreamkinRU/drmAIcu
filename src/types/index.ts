@@ -3194,3 +3194,58 @@ export interface ContextSetProfileResponse {
   code?: string;
   error?: string;
 }
+
+// lane31 RAG-DOCS (§9.1 R-115 / ECOS-02, issue #161): локальный RAG по docs/ (embeddings-индекс в data/rag/, gitignored)
+export interface RagIndexStatus {
+  exists: boolean;
+  docs: number;
+  chunks: number;
+  model?: string;
+  dim?: number;
+  updated_at?: string;
+  size_bytes?: number;
+  path?: string;
+  load_error?: string;
+}
+
+export interface RagSearchResult {
+  doc: string;
+  chunk: number;
+  score: number;
+  text: string;
+}
+
+export interface RagSearchResponse {
+  success: boolean;
+  query?: string;
+  k?: number;
+  results?: RagSearchResult[];
+  index_ready?: boolean;
+  index?: RagIndexStatus;
+  hint?: string;
+  error?: string;
+  code?: string;
+}
+
+export interface RagStatusResponse {
+  success: boolean;
+  index?: RagIndexStatus;
+  embed_model?: string;
+  embed_provider?: string;
+  error?: string;
+  code?: string;
+}
+
+export interface RagReindexResponse {
+  success: boolean;
+  docs?: number;
+  chunks?: number;
+  embedded?: number;
+  reused?: number;
+  removed_docs?: number;
+  model?: string;
+  dim?: number;
+  duration_ms?: number;
+  error?: string;
+  code?: string;
+}

@@ -135,3 +135,5 @@ data/models/bench/*.tmp
 data/privacy/state.json
 data/privacy/journal.jsonl
 data/privacy/*.tmp
+# === RAG runtime (lane31 RAG-DOCS, §9.1 R-115, issue #161): embeddings-индекс docs/ в data/rag/ — не коммитить ===
+data/rag/
