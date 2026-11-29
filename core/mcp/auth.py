@@ -102,9 +102,11 @@ def bridge_rows(tools):
     return rows
 
 
-def sanitize_env(env_cfg, os_env=None):
-    """Резолв env дочернего MCP-процесса: {'secret': 'NAME'} / '${NAME}' → OS env; значения не возвращаются в логи.
+def sanitize_env(env_cfg, os_env=None, resolver=None):
+    """
+    Резолв env дочернего MCP-процесса: {'secret': 'NAME'} / '${NAME}' → resolver(name) (secrets store, core/plugins/secrets.py), затем OS env; значения не возвращаются в логи.
 
+    resolver — опциональный callable(name) → value|None (Lane13 MCP2: секреты из SecretManager имеют приоритет над OS env).
     Возвращает (env_dict, resolved_names). Некорректные ключи пропускаются."""
     src = os_env if os_env is not None else os.environ
     out = base_child_env(src)
@@ -116,21 +118,27 @@ def sanitize_env(env_cfg, os_env=None):
             continue
         if isinstance(val, dict) and 'secret' in val:
             name = str(val['secret'])
-            if ENV_KEY_RE.match(name) and src.get(name):
-                out[str(key)] = src[name]
-                resolved.append(str(key))
+            if ENV_KEY_RE.match(name):
+                v = resolver(name) if callable(resolver) else None
+                if v is None:
+                    v = src.get(name)
+                if v:
+                    out[str(key)] = v
+                    resolved.append(str(key))
             continue
         if isinstance(val, str):
             m = re.fullmatch(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}', val.strip())
             if m:
                 name = m.group(1)
-                if src.get(name):
-                    out[str(key)] = src[name]
+                v = resolver(name) if callable(resolver) else None
+                if v is None:
+                    v = src.get(name)
+                if v:
+                    out[str(key)] = v
                     resolved.append(str(key))
                 continue
             out[str(key)] = val
     return out, resolved
-
 
 def redacted_server_cfg(cfg):
     """Копия конфига сервера для API/логов: env-значения маскируются, URL без userinfo."""
@@ -140,6 +148,9 @@ def redacted_server_cfg(cfg):
     env = safe.get('env')
     if isinstance(env, dict):
         safe['env'] = {k: '***' for k in env}
+    headers = safe.get('headers')
+    if isinstance(headers, dict):
+        safe['headers'] = {k: '***' for k in headers}
     url = safe.get('url')
     if isinstance(url, str):
         try:
@@ -148,6 +159,7 @@ def redacted_server_cfg(cfg):
         except ValueError:
             safe['url'] = '***'
     safe.pop('_resolved_env', None)
+    safe.pop('_resolved_headers', None)
     return safe
 
 

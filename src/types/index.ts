@@ -232,6 +232,32 @@ export interface McpServerInfo {
   last_error: string | null;
   tools_count: number;
   config: Record<string, unknown>;
+  secrets_keys?: string[];
+}
+
+export interface McpHealthRow {
+  success: boolean;
+  state?: string;
+  healthy?: boolean;
+  latency_ms?: number | null;
+  error?: string;
+  code?: string;
+}
+
+export interface McpServerUpsert {
+  id: string;
+  name?: string;
+  transport: McpTransportKind;
+  command?: string;
+  args?: string[];
+  url?: string;
+  env?: Record<string, unknown>;
+  headers?: Record<string, unknown>;
+  allowed_hosts?: string[];
+  enabled?: boolean;
+  timeout_sec?: number;
+  tool_permissions?: Record<string, string>;
+  autostart?: boolean;
 }
 
 export interface McpToolInfo {

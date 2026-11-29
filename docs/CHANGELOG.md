@@ -804,3 +804,14 @@
 - Управление агентами с магазином.
 - Улучшенные провайдеры с мониторингом RAM/VRAM.
 - Анализ кода с предложениями по исправлению.
+
+---
+
+## LANE13-MCP2 (draft, issue #128) — 28.11.2026 — R-077/R-078 → DONE (ветка `vibe/lane13-mcp2-external-df2011`)
+
+- **R-077/R-078 DONE** — внешние MCP-серверы (stdio + HTTP/SSE): новый `core/mcp/external.py` — `data/mcp/servers.json` в STORAGE_CONTRACT §8.1 envelope `{owner: "mcp", schema_version: 1, data: {servers}}` (atomic write, fail closed на unknown schema_version, legacy-чтение + миграция при записи); секреты ТОЛЬКО через `core/plugins/secrets.py` (`McpSecrets`, `data/plugins/secrets/mcp.<sid>.secrets.json`, 0600) — env/headers `{"secret": "NAME"}`/`${NAME}` резолвятся сначала из secrets store, затем из OS env, redaction SEC-02 в логах/API (`***`, ключи только); `ExternalServerOps`: upsert/remove/enabled/restart/health_all + secrets (write-only).
+- `core/mcp/client.py`: load/save поверх envelope, secrets-aware `_resolved_env` (resolver), `_resolved_headers` для HTTP, `health_all()`/`restart_server()`, `secrets_keys` в `list_servers`, redaction `last_error`; `core/mcp/transports.py`: `validate_mcp_url(url, allowed_hosts)` (SSRF-guard `guards.validate_url` + loopback-only + allowlist при наличии), `HttpTransport(headers)`; `core/mcp/auth.py`: `sanitize_env(..., resolver=...)`, redaction `headers` в `redacted_server_cfg`.
+- **REST** `api/routes_mcp.py` (роутер уже в ALL_ROUTERS): read-only `GET /api/mcp/health`, `GET /api/mcp/servers/{sid}/secrets` (keys only); mutating под origin-guard SEC-01: `POST /api/mcp/servers` (upsert, envelope), `DELETE /api/mcp/servers/{sid}`, `POST /api/mcp/servers/{sid}/restart`, `POST /api/mcp/servers/{sid}/secrets` (write-only), `DELETE /api/mcp/servers/{sid}/secrets/{key}`.
+- **UI**: `McpTab.tsx` — таблица внешних серверов (start/stop/restart/health, health-all из `/api/mcp/health`), секреты (keys + write-only форма), форма add/upsert сервера; `src/services/mcp.ts` (+7 функций), `src/types/index.ts` (`secrets_keys`, `McpHealthRow`, `McpServerUpsert`).
+- **Файлы**: новые `core/mcp/external.py`, `tests/test_mcp_external.py` (9), `data/mcp/README.md`; расширены `core/mcp/{client,transports,auth,__init__}.py`, `api/routes_mcp.py`, `src/components/tabs/McpTab.tsx`, `src/services/mcp.ts`, `src/types/index.ts`, `.gitignore` (runtime `data/mcp/servers.json`/`*.tmp`, README в git), `docs/MCP_INTEGRATION.md` (§3 новые роуты, §7 external servers), `docs/ROADMAP_CONSOLIDATED.md` (§8.3 R-077/R-078 → DONE + §13 LANE13-MCP2).
+- **Версия НЕ повышена** (релиз v3.19.20 — после merge lane10/lane11/lane12); проверка: `pytest tests/test_mcp_* tests/test_docs_hygiene.py` green, `npm run typecheck` + `npm run build` green.

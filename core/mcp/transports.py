@@ -34,8 +34,8 @@ class McpTransportError(Exception):
         self.message = message
 
 
-def validate_mcp_url(url):
-    """SSRF-gate для URL удалённого MCP-сервера (sse/streamable): guards.validate_url + только loopback. -> (ok, reason)."""
+def validate_mcp_url(url, allowed_hosts=None):
+    """SSRF-gate для URL удалённого MCP-сервера (sse/streamable): guards.validate_url + только loopback (local-first); при наличии allowed_hosts — хост обязан быть в allowlist. -> (ok, reason)."""
     ok, why = validate_url(url)
     if not ok:
         return False, why
@@ -60,6 +60,10 @@ def validate_mcp_url(url):
     for ip in addresses:
         if not ip.is_loopback:
             return False, '%s — не loopback (local-first: SSE/streamable только loopback)' % ip
+    if allowed_hosts:
+        allowed = {str(h).strip().lower() for h in allowed_hosts if str(h).strip()}
+        if allowed and host not in allowed:
+            return False, 'хост %s не в allowlist allowed_hosts' % host
     return True, ''
 
 
@@ -209,15 +213,16 @@ class StdioTransport:
 class HttpTransport:
     """SSE / streamable HTTP transport (loopback-only URL): POST JSON-RPC, ответ JSON или SSE (data: {...})."""
 
-    def __init__(self, url, kind='streamable', timeout=DEFAULT_TIMEOUT):
+    def __init__(self, url, kind='streamable', timeout=DEFAULT_TIMEOUT, headers=None, allowed_hosts=None):
         if kind not in ('sse', 'streamable'):
             raise McpTransportError('invalid_config', 'http transport: kind должен быть sse|streamable')
-        ok, why = validate_mcp_url(url)
+        ok, why = validate_mcp_url(url, allowed_hosts=allowed_hosts)
         if not ok:
             raise McpTransportError('url_rejected', 'URL MCP-сервера отклонён: %s' % why)
         self.url = str(url).strip()
         self.kind = kind
         self.timeout = timeout
+        self.headers = {str(k): str(v) for k, v in (headers or {}).items()}
         self._qid = 0
         self._lock = threading.Lock()
         self.malformed_count = 0
@@ -237,9 +242,11 @@ class HttpTransport:
         if params is not None:
             payload['params'] = params
         try:
+            req_headers = {'Accept': 'application/json, text/event-stream',
+                           'Content-Type': 'application/json'}
+            req_headers.update(self.headers)
             r = requests.post(self.url, json=payload, timeout=timeout or self.timeout,
-                              headers={'Accept': 'application/json, text/event-stream',
-                                       'Content-Type': 'application/json'})
+                              headers=req_headers)
         except requests.RequestException as e:
             raise McpTransportError('transport_closed', 'HTTP ошибка: %s' % str(e)[:200])
         if r.status_code >= 400:
@@ -296,7 +303,8 @@ def make_transport(cfg):
     timeout = float(cfg.get('timeout_sec') or DEFAULT_TIMEOUT)
     if kind == 'stdio':
         return StdioTransport(cfg.get('command'), args=cfg.get('args'), env=cfg.get('_resolved_env'), cwd=cfg.get('cwd'), timeout=timeout)
-    return HttpTransport(cfg.get('url'), kind=kind, timeout=timeout)
+    return HttpTransport(cfg.get('url'), kind=kind, timeout=timeout,
+                         headers=cfg.get('_resolved_headers'), allowed_hosts=cfg.get('allowed_hosts'))
 
 
 def health(transport, timeout=5.0):

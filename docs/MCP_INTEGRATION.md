@@ -58,6 +58,13 @@ Phase B, §4.3 ROADMAP_CONSOLIDATED: R-042..R-045 (MCP-01..04), ADR-10 (MCP bidi
 | POST | `/api/mcp/rpc` | streamable HTTP JSON-RPC (initialize/tools/list/tools/call; read-only tools; SSE-ответ при `Accept: text/event-stream`) |
 | GET | `/api/mcp/sse` | SSE endpoint (`event: endpoint` → `/api/mcp/rpc`) |
 | GET | `/api/mcp/config-path` | путь к servers.json |
+| GET | `/api/mcp/health` | lane13: health всех внешних серверов `{sid: {healthy, latency_ms, ...}}` |
+| POST | `/api/mcp/servers` | lane13: upsert внешнего сервера (validate + запись envelope servers.json; `autostart: true` — сразу start) |
+| DELETE | `/api/mcp/servers/{sid}` | lane13: stop + удалить из servers.json (секреты остаются) |
+| POST | `/api/mcp/servers/{sid}/restart` | lane13: restart (перечитывает конфиг и секреты) |
+| GET | `/api/mcp/servers/{sid}/secrets` | lane13: keys секретов `mcp.<sid>` (read-only, значения не отдаём) |
+| POST | `/api/mcp/servers/{sid}/secrets` | lane13: write-only запись в `core/plugins/secrets.py` (в ответе только keys) |
+| DELETE | `/api/mcp/servers/{sid}/secrets/{key}` | lane13: удалить секрет |
 
 Все mutating `/api/mcp/*` проходят глобальный origin-guard SEC-01 (main.py, require_origin=True) — см. `/api/security/audit`. Формат ответов как у остального API: `{'success': True, ...}` / `{'success': False, 'error': ..., 'code': ...}`.
 
@@ -87,4 +94,14 @@ Cursor / Claude Desktop / Cline — конфиг (stdio, read-only tools на п
 
 ## 6. Тесты
 
-`tests/test_mcp_transports.py` (SSRF loopback-only, stdio handshake, malformed-ответ, HTTP SSE/streamable), `tests/test_mcp_auth.py` (classify_tool, bridge, sanitize_env/redaction), `tests/test_mcp_client.py` (fake stdio MCP-server, регистрация capabilities, call через Gateway incl. confirmation, metrics, permissions persist), `tests/test_mcp_server.py` (READ-only export, JSON-RPC ошибки), `tests/test_mcp_api.py` (e2e: origin-guard 403 без Origin, start/call/permissions/export/metrics/rpc через TestClient).
+`tests/test_mcp_transports.py` (SSRF loopback-only, stdio handshake, malformed-ответ, HTTP SSE/streamable), `tests/test_mcp_auth.py` (classify_tool, bridge, sanitize_env/redaction), `tests/test_mcp_client.py` (fake stdio MCP-server, регистрация capabilities, call через Gateway incl. confirmation, metrics, permissions persist), `tests/test_mcp_server.py` (READ-only export, JSON-RPC ошибки), `tests/test_mcp_api.py` (e2e: origin-guard 403 без Origin, start/call/permissions/export/metrics/rpc через TestClient), `tests/test_mcp_external.py` (lane13: envelope servers.json fail closed, секреты через secrets-модуль, stdio env + HTTP headers из секретов, SSRF allowlist, CRUD/restart/health_all, e2e REST).
+
+## 7. External MCP servers — lane13 MCP2 (§8.3: R-077/R-078, issue #128)
+
+- R-077 (MCP-клиент stdio): внешний MCP-сервер как «стычка» tools — `core/mcp/external.py` + `core/mcp/client.py`: launch stdio → initialize → tools/list → регистрация capabilities `mcp.<server>.<tool>` в Capability Gateway с классификацией read/write/critical (default critical, ADR-10); env дочернего процесса — минимальный allowlist + резолв secret-ref `{"secret": "NAME"}` / `${NAME}` **сначала из secrets store, затем из OS env**.
+- R-078 (MCP over HTTP/SSE): управление соединениями sse/streamable — launch/stop/restart/health (`GET /api/mcp/health` — health_all), `headers` (например `Authorization: {"secret": "TOK"}`) резолвятся из secrets store и идут в HTTP-запросы; таймауты из `timeout_sec`.
+- Секреты — ТОЛЬКО через `core/plugins/secrets.py` (`McpSecrets`, `data/plugins/secrets/mcp.<sid>.secrets.json`, права 0600): значения никогда не попадают в API/логи/journal — redaction SEC-02 (`SecretManager.redact` + `api.shared.redact_text` в `last_error`, env/headers в `GET /api/mcp/servers` маскируются `***`, URL без userinfo); запись write-only (`POST .../secrets` → в ответе только keys).
+- Конфиг `data/mcp/servers.json` — STORAGE_CONTRACT §8.1 envelope `{owner: "mcp", schema_version: 1, data: {servers: [...]}}`; legacy top-level читается, миграция при записи; atomic write (tmp O_EXCL|O_NOFOLLOW → fsync → os.replace → fsync dir), fail closed на unknown schema_version (no downgrade) — `core/mcp/external.py::read_servers_file/write_servers_file`; runtime в .gitignore (в git только `data/mcp/README.md`).
+- SSRF-guard: любой URL sse/streamable — только через `guards.validate_url` (схема http/https, без userinfo, без link-local/metadata/multicast/reserved) + loopback-only (`transports.validate_mcp_url`); при наличии `allowed_hosts` в конфиге сервера хост обязан быть в allowlist. Внешние (не-loopback) MCP-серверы запрещены политикой local-first.
+- REST (все mutating — глобальный origin-guard SEC-01): см. таблицу §3 — `POST/DELETE /api/mcp/servers*`, `POST .../restart`, `GET /api/mcp/health`, `GET/POST/DELETE .../secrets*`. UI: вкладка MCP (`McpTab.tsx`) — add/delete сервера, restart, health, секреты (keys + write-only).
+- Тесты: `tests/test_mcp_external.py` — envelope roundtrip/legacy/fail-closed, resolve_ref (secrets→os_env), stdio env из секретов (fake server echo), HTTP headers из секретов (fake HTTP echo), SSRF allowlist, CRUD/secrets, e2e REST incl. origin-guard 403.

@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""api.routes_mcp — REST MCP-интеграции (§4.3: R-042..R-045 / MCP-01..04).
+"""api.routes_mcp — REST MCP-интеграции (§4.3: R-042..R-045 / MCP-01..04; Lane13 MCP2 §8.3: R-077/R-078, issue #128).
 
-Read-only: GET /api/mcp/{overview,servers,servers/{sid}/health,tools,permissions,export,metrics}, GET /api/mcp/sse.
-Mutating (глобальный origin-guard SEC-01 в main.py, require_origin=True): POST /api/mcp/servers/{sid}/{start,stop},
-POST /api/mcp/tools/call (WRITE/CRITICAL MCP-операции — через confirmation Gateway), PUT /api/mcp/permissions,
-POST /api/mcp/rpc (streamable HTTP JSON-RPC, read-only tools). Все ответы {'success': ...}; секреты маскируются (SEC-02).
+Read-only: GET /api/mcp/{overview,servers,health,servers/{sid}/health,tools,permissions,export,metrics}, GET /api/mcp/servers/{sid}/secrets (только keys), GET /api/mcp/sse.
+Mutating (глобальный origin-guard SEC-01 в main.py, require_origin=True): POST /api/mcp/servers (upsert конфига, envelope servers.json),
+DELETE /api/mcp/servers/{sid}, POST /api/mcp/servers/{sid}/{start,stop,restart}, POST /api/mcp/servers/{sid}/secrets (write-only, в ответе только keys),
+DELETE /api/mcp/servers/{sid}/secrets/{key}, POST /api/mcp/tools/call (WRITE/CRITICAL MCP-операции — через confirmation Gateway),
+PUT /api/mcp/permissions, POST /api/mcp/rpc (streamable HTTP JSON-RPC, read-only tools). Все ответы {'success': ...}; секреты маскируются (SEC-02).
 """
 import json
 
@@ -13,12 +14,14 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from core.mcp import auth
 from core.mcp.client import McpClientManager, McpTransportError, servers_file
+from core.mcp.external import ExternalServerOps
 from core.mcp.server import McpServerCore
 from .shared import BASE, log
 
 router = APIRouter()
 
 _manager = None
+_ops = None
 
 
 def get_mcp_manager():
@@ -29,8 +32,18 @@ def get_mcp_manager():
 
 
 def set_mcp_manager(m):
-    global _manager
+    global _manager, _ops
     _manager = m
+    _ops = None
+
+
+def get_external_ops():
+    """Lane13 MCP2: ExternalServerOps поверх текущего manager (CRUD servers.json + secrets + health_all)."""
+    global _ops
+    m = get_mcp_manager()
+    if _ops is None or _ops.manager is not m:
+        _ops = ExternalServerOps(m)
+    return _ops
 
 
 def _err(e, status=400):
@@ -79,6 +92,69 @@ def s_mcp_server_health(sid: str):
     except McpTransportError as e:
         return _err(e)
     return JSONResponse({'success': True, **r})
+
+
+@router.get('/api/mcp/health')
+def s_mcp_health_all():
+    """Lane13 MCP2 (R-078): health всех сконфигурированных внешних MCP-серверов (read-only)."""
+    return JSONResponse(get_external_ops().health_all())
+
+
+@router.post('/api/mcp/servers')
+def s_mcp_server_upsert(payload: dict):
+    """Lane13 MCP2 (R-077/R-078): upsert внешнего MCP-сервера (validate + persist в servers.json envelope; autostart — опционально)."""
+    autostart = bool(payload.get('autostart'))
+    cfg = {k: v for k, v in payload.items() if k != 'autostart'}
+    r = get_external_ops().upsert_server(cfg, autostart=autostart)
+    if r.get('success'):
+        log('MCP upsert server %s (replaced=%s)' % (cfg.get('id'), r.get('replaced')), 'AUDIT')
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
+
+@router.delete('/api/mcp/servers/{sid}')
+def s_mcp_server_delete(sid: str):
+    """Lane13 MCP2: stop + удалить сервер из servers.json (секреты в secrets store остаются)."""
+    r = get_external_ops().remove_server(sid)
+    if r.get('success'):
+        log('MCP delete server %s' % sid, 'AUDIT')
+    return JSONResponse(r, status_code=200 if r.get('success') else 404 if r.get('code') == 'unknown_server' else 422)
+
+
+@router.post('/api/mcp/servers/{sid}/restart')
+def s_mcp_server_restart(sid: str):
+    """Lane13 MCP2 (R-078): restart соединения (перечитывает конфиг и секреты)."""
+    try:
+        r = get_mcp_manager().restart_server(sid)
+    except McpTransportError as e:
+        return _err(e)
+    log('MCP restart %s → %s' % (sid, r.get('state')), 'AUDIT')
+    return JSONResponse(r)
+
+
+@router.get('/api/mcp/servers/{sid}/secrets')
+def s_mcp_server_secret_keys(sid: str):
+    """Lane13 MCP2 (R-077): keys секретов сервера (mcp.<sid> в data/plugins/secrets) — read-only, значения не отдаём."""
+    keys = get_external_ops().secret_keys(sid)
+    if keys is None:
+        return JSONResponse({'success': False, 'code': 'unknown_server', 'error': 'unknown MCP server: %s' % sid}, status_code=404)
+    return JSONResponse({'success': True, 'server': sid, 'keys': keys})
+
+
+@router.post('/api/mcp/servers/{sid}/secrets')
+def s_mcp_server_secrets_put(sid: str, payload: dict):
+    """Lane13 MCP2 (R-077): write-only запись секретов в core/plugins/secrets.py (mcp.<sid>); в ответе только keys."""
+    r = get_external_ops().set_secrets(sid, payload.get('secrets'))
+    if r.get('success'):
+        log('MCP secrets set %s keys=%s' % (sid, ','.join(r.get('keys') or [])), 'AUDIT')
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
+
+@router.delete('/api/mcp/servers/{sid}/secrets/{key}')
+def s_mcp_server_secret_delete(sid: str, key: str):
+    r = get_external_ops().delete_secret(sid, key)
+    if r.get('success'):
+        log('MCP secret delete %s/%s' % (sid, key), 'AUDIT')
+    return JSONResponse(r, status_code=200 if r.get('success') else 404 if r.get('code') == 'unknown_server' else 422)
 
 
 @router.get('/api/mcp/tools')
