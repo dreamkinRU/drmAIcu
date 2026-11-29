@@ -353,9 +353,13 @@ def main(argv=None):
     parser.add_argument('--base', default=None, help='корень проекта (по умолчанию корень репозитория)')
     parser.add_argument('--json', action='store_true', help='вывести только JSON-отчёт')
     args = parser.parse_args(argv)
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
     report = run_doctor(base=args.base)
     if args.json:
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+        print(json.dumps(report, ensure_ascii=True, indent=2))
     else:
         _print_human(report, sys.stdout)
     return 0 if report['overall'] in (STATUS_OK, STATUS_WARN) else 1
