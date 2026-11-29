@@ -1,4 +1,9 @@
 import {
+  MarketplaceActionResult,
+  MarketplaceAuditEntry,
+  MarketplaceIndex,
+  MarketplaceSignResult,
+  MarketplaceVerifyResult,
   SkillCapabilityInfo,
   SkillExecResult,
   SkillImportResult,
@@ -188,4 +193,54 @@ export async function importSkillPackage(source: string): Promise<SkillImportRes
   } catch {
     return { success: false, error: 'backend недоступен' };
   }
+}
+
+
+export async function fetchMarketplace(): Promise<{ marketplace: MarketplaceIndex } | null> {
+  try {
+    const res = await fetch('/api/skills/marketplace');
+    const data = await j<{ success: boolean; marketplace: MarketplaceIndex }>(res);
+    return data?.success ? { marketplace: data.marketplace } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMarketplaceAudit(): Promise<MarketplaceAuditEntry[] | null> {
+  try {
+    const res = await fetch('/api/skills/marketplace/audit');
+    const data = await j<{ success: boolean; audit: MarketplaceAuditEntry[] }>(res);
+    return data?.success && Array.isArray(data.audit) ? data.audit : null;
+  } catch {
+    return null;
+  }
+}
+
+async function postMkt<T>(ep: string, body: Record<string, unknown>): Promise<T> {
+  try {
+    const res = await fetch(`/api/skills/marketplace/${ep}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return (await j<T>(res)) ?? ({ success: false, error: `HTTP ${res.status}` } as unknown as T);
+  } catch {
+    return { success: false, error: 'backend недоступен' } as unknown as T;
+  }
+}
+
+export async function signMarketplacePackage(path: string, keyId: string): Promise<MarketplaceSignResult> {
+  return postMkt<MarketplaceSignResult>('sign', { path, key_id: keyId });
+}
+
+export async function verifyMarketplacePackage(path: string): Promise<MarketplaceVerifyResult> {
+  return postMkt<MarketplaceVerifyResult>('verify', { path });
+}
+
+export async function installMarketplacePackage(path: string): Promise<MarketplaceActionResult> {
+  return postMkt<MarketplaceActionResult>('install', { path });
+}
+
+export async function revokeMarketplacePackage(packageId: string, reason: string): Promise<MarketplaceActionResult> {
+  return postMkt<MarketplaceActionResult>('revoke', { package_id: packageId, reason });
 }

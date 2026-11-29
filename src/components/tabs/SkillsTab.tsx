@@ -45,6 +45,9 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
   const [execResult, setExecResult] = useState<SkillExecResult | null>(null);
   const [importSource, setImportSource] = useState('');
   const [importResult, setImportResult] = useState<SkillPreviewResult | null>(null);
+  const [mktPath, setMktPath] = useState('');
+  const [mktKeyId, setMktKeyId] = useState('local-dev');
+  const [mktResult, setMktResult] = useState<Record<string, unknown> | null>(null);
 
   const skill: SkillInfo | null = useMemo(
     () => skills.find(s => s.name === selected) ?? null,
@@ -153,6 +156,37 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
       setImportResult(r as SkillPreviewResult);
     });
   }, [ctl, importSource, run]);
+
+  const onMktSign = useCallback(() => {
+    if (!mktPath.trim()) return;
+    void run(async () => {
+      const r = await ctl.mktSign(mktPath.trim(), mktKeyId.trim() || 'local-dev');
+      setMktResult(r as unknown as Record<string, unknown>);
+    });
+  }, [ctl, mktPath, mktKeyId, run]);
+
+  const onMktVerify = useCallback(() => {
+    if (!mktPath.trim()) return;
+    void run(async () => {
+      const r = await ctl.mktVerify(mktPath.trim());
+      setMktResult(r as unknown as Record<string, unknown>);
+    });
+  }, [ctl, mktPath, run]);
+
+  const onMktInstall = useCallback(() => {
+    if (!mktPath.trim()) return;
+    void run(async () => {
+      const r = await ctl.mktInstall(mktPath.trim());
+      setMktResult(r as unknown as Record<string, unknown>);
+    });
+  }, [ctl, mktPath, run]);
+
+  const onMktRevoke = useCallback((packageId: string) => {
+    void run(async () => {
+      const r = await ctl.mktRevoke(packageId, 'revoked via UI');
+      setMktResult(r as unknown as Record<string, unknown>);
+    });
+  }, [ctl, run]);
 
   return (
     <div className="space-y-4">
@@ -404,6 +438,61 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
                 </div>
               ))}
             </div>
+          </div>
+
+          <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4 space-y-2">
+            <div className="text-sm font-bold text-white">🛒 Маркетплейс пакетов (MKT-01/02, R-062/R-063)</div>
+            <p className="text-[11px] text-gray-500">
+              Локально, без публикации v1.0 (ADR-07): импорт из папки/.zip. Подпись HMAC-SHA256 + hash в manifest.json обязательна —
+              неподписанный пакет не ставится (fail closed). Revocation: пакет в revoked-листе не ставится и удаляется из индекса.
+            </p>
+            <div className="flex gap-2 flex-wrap">
+              <input className={`${inputCls} flex-1 min-w-52`} placeholder="путь к пакету (папка или .zip)" value={mktPath} onChange={e => setMktPath(e.target.value)} aria-label="marketplace path" />
+              <input className={`${inputCls} w-36`} placeholder="key_id" value={mktKeyId} onChange={e => setMktKeyId(e.target.value)} aria-label="marketplace key_id" />
+            </div>
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" className={btnGhost} onClick={onMktSign} disabled={busy || !mktPath.trim()}>✒ Подписать</button>
+              <button type="button" className={btnGhost} onClick={onMktVerify} disabled={busy || !mktPath.trim()}>✓ Verify</button>
+              <button type="button" className={btnPrimary} onClick={onMktInstall} disabled={busy || !mktPath.trim()}>⇩ Установить</button>
+            </div>
+            {mktResult && (
+              <pre role="status" className={`max-h-40 overflow-auto rounded-lg border p-3 text-[11px] font-mono whitespace-pre-wrap ${
+                (mktResult as { success?: boolean }).success ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200' : 'border-red-500/40 bg-red-500/5 text-red-200'
+              }`}>
+                {JSON.stringify(mktResult, null, 2)}
+              </pre>
+            )}
+            <div className="space-y-1">
+              {ctl.mkt && Object.keys(ctl.mkt.packages).length === 0 && Object.keys(ctl.mkt.revoked).length === 0 && (
+                <div className="text-xs text-gray-500">Маркетплейс пуст — подпишите пакет и установите его.</div>
+              )}
+              {ctl.mkt && Object.entries(ctl.mkt.packages).map(([pid, e]) => (
+                <div key={pid} className="text-xs font-mono rounded-lg border border-gray-800 bg-gray-950/60 px-2 py-1.5 flex gap-2 flex-wrap items-center">
+                  <span className="text-gray-200">{pid}</span>
+                  <span className="px-1.5 py-0.5 rounded border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">signer: {e.signer}</span>
+                  <span className="text-gray-500">hash:{e.hash.slice(0, 12)}…</span>
+                  <span className="text-gray-600">{e.source}</span>
+                  <button type="button" className={btnDanger} onClick={() => onMktRevoke(pid)} disabled={busy}>Отозвать</button>
+                </div>
+              ))}
+              {ctl.mkt && Object.entries(ctl.mkt.revoked).map(([pid, e]) => (
+                <div key={pid} className="text-xs font-mono rounded-lg border border-red-900/60 bg-red-950/30 px-2 py-1.5 flex gap-2 flex-wrap">
+                  <span className="text-red-300">{pid}</span>
+                  <span className="px-1.5 py-0.5 rounded border bg-red-500/15 text-red-300 border-red-500/40">REVOKED</span>
+                  <span className="text-gray-500">{e.reason || e.revoked_at}</span>
+                </div>
+              ))}
+            </div>
+            {ctl.mktAudit.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Аудит (provenance)</div>
+                {ctl.mktAudit.slice(-8).map((a, i) => (
+                  <div key={i} className="text-[11px] font-mono text-gray-400 rounded border border-gray-800/70 bg-gray-950/50 px-2 py-1">
+                    {a.ts} · {a.event} · {a.package_id ?? a.name ?? ''} {a.reason ? `· ${a.reason}` : ''} {a.signer ? `· ${a.signer}` : ''}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  MarketplaceActionResult,
+  MarketplaceAuditEntry,
+  MarketplaceIndex,
+  MarketplaceSignResult,
+  MarketplaceVerifyResult,
   SkillCapabilityInfo,
   SkillImportResult,
   SkillIndex,
@@ -11,14 +16,20 @@ import {
   createSkill,
   deleteSkill,
   execSkillCapability,
+  fetchMarketplace,
+  fetchMarketplaceAudit,
   fetchSkillCapabilities,
   fetchSkillIndex,
   fetchSkills,
   importSkillPackage,
+  installMarketplacePackage,
   previewSkillDiff,
+  revokeMarketplacePackage,
   rollbackSkill,
+  signMarketplacePackage,
   updateSkill,
   validateSkillDraft,
+  verifyMarketplacePackage,
 } from '../services/skills';
 import { POLL_INTERVALS } from '../utils/constants';
 
@@ -31,17 +42,27 @@ export function useSkills() {
   const [capabilities, setCapabilities] = useState<SkillCapabilityInfo[]>([]);
   const [metrics, setMetrics] = useState<SkillMetrics | null>(null);
   const [index, setIndex] = useState<SkillIndex | null>(null);
+  const [mkt, setMkt] = useState<MarketplaceIndex | null>(null);
+  const [mktAudit, setMktAudit] = useState<MarketplaceAuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const refresh = useCallback(async () => {
-    const [s, caps, idx] = await Promise.all([fetchSkills(), fetchSkillCapabilities(), fetchSkillIndex()]);
+    const [s, caps, idx, m, ma] = await Promise.all([
+      fetchSkills(),
+      fetchSkillCapabilities(),
+      fetchSkillIndex(),
+      fetchMarketplace(),
+      fetchMarketplaceAudit(),
+    ]);
     if (s) {
       setSkills(prev => (sameJson(s.skills, prev) ? prev : s.skills));
       setMetrics(prev => (sameJson(s.metrics, prev) ? prev : s.metrics));
     }
     setCapabilities(prev => (caps && !sameJson(caps, prev) ? caps : prev));
     setIndex(prev => (idx && !sameJson(idx, prev) ? idx : prev));
+    setMkt(prev => (m && !sameJson(m.marketplace, prev) ? m.marketplace : prev));
+    setMktAudit(prev => (ma && !sameJson(ma, prev) ? ma : prev));
     setLoading(false);
   }, []);
 
@@ -104,9 +125,36 @@ export function useSkills() {
     return r;
   }, [notify, refresh]);
 
+  const mktSign = useCallback(async (path: string, keyId: string): Promise<MarketplaceSignResult> => {
+    const r = await signMarketplacePackage(path, keyId);
+    notify(r.success, `Пакет подписан: ${r.package_id ?? path}`, r.error || 'подпись не удалась');
+    await refresh();
+    return r;
+  }, [notify, refresh]);
+
+  const mktVerify = useCallback(async (path: string): Promise<MarketplaceVerifyResult> => {
+    return verifyMarketplacePackage(path);
+  }, []);
+
+  const mktInstall = useCallback(async (path: string): Promise<MarketplaceActionResult> => {
+    const r = await installMarketplacePackage(path);
+    notify(r.success, `Пакет установлен: ${r.package_id ?? path} (подпись ${r.signer ?? '—'})`,
+      r.error || `установка отклонена: ${r.code ?? 'error'}`);
+    await refresh();
+    return r;
+  }, [notify, refresh]);
+
+  const mktRevoke = useCallback(async (packageId: string, reason: string): Promise<MarketplaceActionResult> => {
+    const r = await revokeMarketplacePackage(packageId, reason);
+    notify(r.success, `Пакет отозван: ${packageId}`, r.error || 'revocation не удался');
+    await refresh();
+    return r;
+  }, [notify, refresh]);
+
   return {
-    skills, capabilities, metrics, index, loading, notice, setNotice,
+    skills, capabilities, metrics, index, mkt, mktAudit, loading, notice, setNotice,
     refresh, create, update, validate, preview, rollback, remove, exec, importPkg,
+    mktSign, mktVerify, mktInstall, mktRevoke,
   };
 }
 

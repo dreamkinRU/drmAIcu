@@ -862,6 +862,98 @@ export interface SkillImportResult {
   skill?: SkillInfo;
 }
 
+export interface MarketplaceProvenance {
+  package_id: string;
+  who: { signer: string; key_id: string; author?: string };
+  from: string;
+  how: { alg: string; hash: string; files: Record<string, string>; sandbox?: string };
+  name?: string;
+  version?: string;
+}
+
+export interface MarketplacePackageEntry {
+  package_id: string;
+  name: string;
+  version: string;
+  hash: string;
+  signer: string;
+  key_id: string;
+  alg: string;
+  source: string;
+  installed_at: string;
+  files: Record<string, string>;
+  provenance?: MarketplaceProvenance;
+}
+
+export interface MarketplaceRevokedEntry {
+  name: string;
+  version?: string;
+  revoked_at: string;
+  reason: string;
+  by: string;
+}
+
+export interface MarketplaceIndex {
+  schema_version: number;
+  owner?: string;
+  packages: Record<string, MarketplacePackageEntry>;
+  revoked: Record<string, MarketplaceRevokedEntry>;
+  keys: string[];
+}
+
+export interface MarketplaceAuditEntry {
+  ts: string;
+  event: string;
+  package_id?: string;
+  name?: string;
+  version?: string;
+  hash?: string;
+  signer?: string;
+  source?: string;
+  reason?: string;
+  [key: string]: unknown;
+}
+
+export interface MarketplaceVerifyResult {
+  success: boolean;
+  ok: boolean;
+  reason?: string;
+  signer?: string | null;
+  hash?: string | null;
+  alg?: string;
+  package?: { name: string; version: string };
+  files?: Record<string, string>;
+  code?: string;
+  error?: string;
+}
+
+export interface MarketplaceSignResult {
+  success: boolean;
+  code?: string;
+  error?: string;
+  package_id?: string;
+  name?: string;
+  version?: string;
+  hash?: string;
+  signer?: string;
+  key_created?: boolean;
+  signed_path?: string;
+}
+
+export interface MarketplaceActionResult {
+  success: boolean;
+  code?: string;
+  error?: string;
+  package_id?: string;
+  name?: string;
+  version?: string;
+  hash?: string;
+  signer?: string;
+  revoked?: string[];
+  removed_skills?: string[];
+  skill?: SkillInfo;
+}
+
 export interface ScreenCaptureResponse {
   success: boolean;
   code?: string;
