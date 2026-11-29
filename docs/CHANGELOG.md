@@ -850,3 +850,16 @@
 - Управление агентами с магазином.
 - Улучшенные провайдеры с мониторингом RAM/VRAM.
 - Анализ кода с предложениями по исправлению.
+
+---
+
+## LANE15-MCP-SERVER (draft, issue #135) — 29.11.2026 — R-079 → DONE (ветка `vibe/lane15-mcp-server-r079-df2011`)
+
+- **R-079 · drmAIcu как MCP-сервер — экспорт ТОЛЬКО READ (fail closed)**: новый `core/mcp/capability_export.py` — mapping capability → MCP tool schema с обязательной классификацией (`export_class`: только класс read; write/critical/unknown → blocked, не экспортируются); свои READ tools `drmai_*`: `drmai_diagnostics` (версия/платформа, Gateway capabilities по уровням, внешние MCP-servers, identity), `drmai_updates_status` (read-only состояние обновлений из `core/updater`: versions/progress/journal-статус/`update_available`, без process lock), `drmai_repos_*` (repos READ — делегирование в Gateway capabilities `repos.*`); поверх — Gateway READ capabilities в `core/mcp/server.py` (`tools/list` = Gateway READ + `drmai_*`; `tools/call` повторно классифицирует → fail closed -32602; ответ проходит redaction).
+- **`core/mcp/server.py` / `auth.py`**: stdio-аудит `tools/call` — в stderr (stdout только JSON-RPC), obs-событие `mcp.server.tool_call`; `auth.export_read_only`; `core/mcp/__init__.py` — описание модуля.
+- **Секреты/redaction (SEC-02/OBS-01)**: только через `core/plugins/secrets.py`; `capability_export.redact` = `api.shared.redact_text` + SecretManager.redact по `mcp.*` secrets — значения не попадают в ответы `tools/call` и логи.
+- **Transports**: stdio (`python -m core.mcp.server`) + SSE/streamable HTTP (`POST /api/mcp/rpc`, `GET /api/mcp/sse`).
+- **REST (read-only)**: `GET /api/mcp/server/tools` (экспортируемые READ tools: name/capability/permission/cls/source/inputSchema), `GET /api/mcp/server/export` (манифест: protocol_version, transports stdio + http rpc/sse, read_only stage, ide_config, tools_count, identity) — `api/routes_mcp.py`.
+- **UI**: `McpTab.tsx` — секция «Экспортируемые READ tools — R-079» (таблица tool→capability→class + вызов через `POST /api/mcp/rpc`); `src/services/mcp.ts` (+`fetchMcpServerTools`/`fetchMcpServerExport`/`callExportedMcpTool`), `src/types/index.ts` (`McpExportedTool`, `McpServerToolsInfo`, `McpServerExportInfo`).
+- **Файлы**: новые `core/mcp/capability_export.py`, `tests/test_mcp_server_export.py` (12 тестов: fake MCP client — stdio subprocess + e2e REST через TestClient, внешний fake MCP-server из `tests/mcp_fake_server.py`); расширены `core/mcp/{server,auth,__init__}.py`, `api/routes_mcp.py`, `src/components/tabs/McpTab.tsx`, `src/services/mcp.ts`, `src/types/index.ts`, `docs/MCP_INTEGRATION.md` (§3 rows + §8), `docs/ROADMAP_CONSOLIDATED.md` (§8.3 R-079 → DONE + §13 LANE15-MCP-SERVER).
+- **Версия НЕ повышена** (релиз v3.19.22 — после merge lane15); проверка: `pytest tests/test_mcp_* tests/test_docs_hygiene.py` green, `npm run typecheck` + `npm run build` green.

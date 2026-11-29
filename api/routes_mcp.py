@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """api.routes_mcp — REST MCP-интеграции (§4.3: R-042..R-045 / MCP-01..04; Lane13 MCP2 §8.3: R-077/R-078, issue #128).
 
-Read-only: GET /api/mcp/{overview,servers,health,servers/{sid}/health,tools,permissions,export,metrics}, GET /api/mcp/servers/{sid}/secrets (только keys), GET /api/mcp/sse.
+Read-only: GET /api/mcp/{overview,servers,health,servers/{sid}/health,tools,permissions,export,metrics}, GET /api/mcp/servers/{sid}/secrets (только keys), GET /api/mcp/sse; Lane15 R-079: GET /api/mcp/server/{tools,export} (экспортируемые READ tools drmAIcu как MCP-server).
 Mutating (глобальный origin-guard SEC-01 в main.py, require_origin=True): POST /api/mcp/servers (upsert конфига, envelope servers.json),
 DELETE /api/mcp/servers/{sid}, POST /api/mcp/servers/{sid}/{start,stop,restart}, POST /api/mcp/servers/{sid}/secrets (write-only, в ответе только keys),
 DELETE /api/mcp/servers/{sid}/secrets/{key}, POST /api/mcp/tools/call (WRITE/CRITICAL MCP-операции — через confirmation Gateway),
@@ -13,9 +13,11 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from core.mcp import auth
+from core.mcp import capability_export
 from core.mcp.client import McpClientManager, McpTransportError, servers_file
 from core.mcp.external import ExternalServerOps
 from core.mcp.server import McpServerCore
+from core.mcp.transports import MCP_PROTOCOL_VERSION
 from .shared import BASE, log
 
 router = APIRouter()
@@ -202,11 +204,41 @@ def s_mcp_metrics():
     return JSONResponse({'success': True, **get_mcp_manager().metrics()})
 
 
+@router.get('/api/mcp/server/tools')
+def s_mcp_server_tools():
+    """Lane15 MCP-SERVER (R-079, issue #135): экспортируемые наружу READ tools drmAIcu как MCP-server (read-only список; каждый tool → capability с классом read, fail closed)."""
+    core = McpServerCore(export_own=True)  # R-079: + свои READ tools drmai_*
+    tools = []
+    for t in core._read_tools():
+        pub = {k: v for k, v in t.items() if not k.startswith('_')}
+        pub['capability'] = t.get('_capability')
+        pub['permission'] = t.get('_permission')
+        pub['cls'] = t.get('_cls')
+        pub['source'] = t.get('_source')
+        tools.append(pub)
+    return JSONResponse({'success': True, 'read_only': True, 'stage': capability_export.EXPORT_STAGE,
+                         'identity': auth.identity(), 'tools_count': len(tools), 'tools': tools})
+
+
+@router.get('/api/mcp/server/export')
+def s_mcp_server_export():
+    """Lane15 MCP-SERVER (R-079): манифест server-export drmAIcu для внешних MCP-клиентов — transports (stdio + SSE/streamable HTTP), read-only stage, IDE-config, tools_count."""
+    core = McpServerCore(export_own=True)  # R-079: + свои READ tools drmai_*
+    tools = core._read_tools()
+    entry = {'command': 'python', 'args': ['-m', 'core.mcp.server'], 'cwd': BASE}
+    return JSONResponse({'success': True, 'server_name': 'drmAIcu', 'protocol_version': MCP_PROTOCOL_VERSION,
+                         'read_only': True, 'stage': capability_export.EXPORT_STAGE,
+                         'transports': {'stdio': entry, 'http': {'rpc': '/api/mcp/rpc', 'sse': '/api/mcp/sse'}},
+                         'ide_config': {'mcpServers': {'drmAIcu': entry}},
+                         'tools_count': len(tools), 'tool_names': sorted(t['name'] for t in tools),
+                         'identity': auth.identity()})
+
+
 @router.post('/api/mcp/rpc')
 async def s_mcp_rpc(request: Request):
     """MCP-02/03: streamable HTTP JSON-RPC endpoint (loopback-guard на mutating; read-only tools)."""
     raw = await request.body()
-    core = McpServerCore()
+    core = McpServerCore(export_own=True)  # R-079: + свои READ tools drmai_*
     resp = core.handle_payload(raw)
     accept = (request.headers.get('accept') or '').lower()
     wants_sse = 'text/event-stream' in accept and 'application/json' not in accept

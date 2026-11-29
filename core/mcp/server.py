@@ -5,6 +5,9 @@
 GET /api/mcp/sse (SSE endpoint-event). Только READ capabilities Gateway экспортируются как tools на первом этапе;
 мутирующие операции — отдельное ручное подтверждение (confirmation) в Gateway, наружу не отдаются.
 Malformed-сообщения → JSON-RPC ошибки, ядро не падает.
+Lane15 MCP-SERVER (§8.3: R-079, issue #135): поверх Gateway READ capabilities экспортируются свои READ tools
+`drmai_*` (диагностика, состояние обновлений, repos READ) — см. core/mcp/capability_export.py; каждый tool обязан
+иметь класс read (fail closed), ответы и аудит логируются с redaction (SEC-02/OBS-01).
 """
 import json
 import re
@@ -12,6 +15,7 @@ import sys
 
 from core.plugins.permissions import permission_level
 from . import auth
+from . import capability_export
 from .transports import MCP_PROTOCOL_VERSION
 
 TOOL_NAME_RE = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
@@ -43,10 +47,38 @@ def _gw(gateway):
 
 
 class McpServerCore:
-    """JSON-RPC 2.0 dispatch MCP server export. READ-only tools из Capability Gateway."""
+    """JSON-RPC 2.0 dispatch MCP server export. READ-only tools: Gateway READ capabilities + свои drmai_* tools (R-079)."""
 
-    def __init__(self, gateway=None):
+    def __init__(self, gateway=None, manager=None, stdio_mode=False, export_own=False):
         self._gateway = gateway
+        self._manager = manager
+        self._stdio_mode = stdio_mode
+        # R-079: свои READ tools drmai_* (capability_export) поверх Gateway READ — включается всеми
+        # реальными entry points (run_stdio, /api/mcp/rpc, /api/mcp/server/*); дефолт False сохраняет контракт MCP-02.
+        self._export_own = export_own
+
+    def _audit_tool_call(self, name, capability, ok):
+        """SEC-02/OBS-01: аудит экспортированного tools/call — log + obs emit, redaction, без значений параметров.
+
+        В stdio-режиме stdout — JSON-RPC канал, поэтому аудит уходит в stderr (никогда не в stdout)."""
+        line = capability_export.redact('MCP server tools/call %s (capability %s, class read) success=%s' % (name, capability, ok))
+        if self._stdio_mode:
+            try:
+                sys.stderr.write('[AUDIT] ' + line + '\n')
+            except Exception:
+                pass
+        else:
+            try:
+                from api.shared import log
+                log(line, 'AUDIT')
+            except Exception:
+                pass
+        try:
+            from core import obs
+            obs.emit('mcp.server.tool_call', line, level='info',
+                     tool=str(name), capability=str(capability), cls='read', success=bool(ok))
+        except Exception:
+            pass
 
     def _read_tools(self):
         gw = _gw(self._gateway)
@@ -56,7 +88,7 @@ class McpServerCore:
         try:
             caps = gw.list_capabilities()
         except Exception:
-            return []
+            caps = []
         seen = set()
         for c in caps:
             try:
@@ -74,7 +106,25 @@ class McpServerCore:
                 'description': '%s [%s] — %s' % (c.get('id'), c.get('permission'), str(c.get('description') or '')[:200]),
                 'inputSchema': c.get('schema') or {'type': 'object'},
                 '_capability': c.get('id'),
+                '_permission': c.get('permission'),
+                '_cls': 'read',
+                '_source': str(c.get('source') or 'gateway'),
             })
+        # Lane15 R-079: свои READ tools (drmai_*: диагностика/обновления/repos READ) — только класс read, fail closed
+        if self._export_own:
+            for rec in capability_export.exported_tools(gateway=gw, manager=self._manager):
+                if rec['name'] in seen:
+                    continue
+                seen.add(rec['name'])
+                tools.append({
+                    'name': rec['name'],
+                    'description': rec['description'],
+                    'inputSchema': rec.get('inputSchema') or {'type': 'object'},
+                    '_capability': rec['capability'],
+                    '_permission': rec['permission'],
+                    '_cls': rec['cls'],
+                    '_source': str(rec.get('source') or 'drmai'),
+                })
         return tools
 
     def handle_message(self, msg):
@@ -105,17 +155,28 @@ class McpServerCore:
                 tool = next((t for t in self._read_tools() if t['name'] == name), None)
                 if tool is None:
                     return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32602, 'message': 'unknown tool (read-only stage): %r' % (name,)}}
+                # fail closed: повторная обязательная классификация при вызове — наружу только READ (R-079)
+                try:
+                    cls = permission_level(tool.get('_permission') or '')
+                except ValueError:
+                    cls = 'blocked'
+                if cls != 'read':
+                    return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32602, 'message': 'tool not exported (read-only stage, class=%s): %r' % (cls, name)}}
                 gw = _gw(self._gateway)
-                if gw is None:
-                    return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32603, 'message': 'gateway unavailable'}}
                 arguments = params.get('arguments')
-                r = gw.execute(tool['_capability'], params=arguments if isinstance(arguments, dict) else {},
-                               confirmation_token=None)
-                if r.get('success') and r.get('status') == 'confirmation_required':
-                    return {'jsonrpc': '2.0', 'id': mid, 'result': {
-                        'content': [{'type': 'text', 'text': 'confirmation required (write/critical) — approve in drmAIcu UI'}],
-                        'isError': True}}
-                text = json.dumps(r, ensure_ascii=False, default=str)
+                args = arguments if isinstance(arguments, dict) else {}
+                if str(tool.get('_source') or '').startswith('drmai'):
+                    r = capability_export.call_export_tool(name, args, gateway=gw, manager=self._manager)
+                else:
+                    if gw is None:
+                        return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32603, 'message': 'gateway unavailable'}}
+                    r = gw.execute(tool['_capability'], params=args, confirmation_token=None)
+                    if r.get('success') and r.get('status') == 'confirmation_required':
+                        return {'jsonrpc': '2.0', 'id': mid, 'result': {
+                            'content': [{'type': 'text', 'text': 'confirmation required (write/critical) — approve in drmAIcu UI'}],
+                            'isError': True}}
+                text = capability_export.redact(json.dumps(r, ensure_ascii=False, default=str))
+                self._audit_tool_call(name, tool.get('_capability'), bool(r.get('success')))
                 return {'jsonrpc': '2.0', 'id': mid, 'result': {
                     'content': [{'type': 'text', 'text': text}],
                     'isError': not bool(r.get('success')),
@@ -149,9 +210,9 @@ class McpServerCore:
         return self.handle_message(msg)
 
 
-def run_stdio(gateway=None):
-    """stdio loop: строки JSON-RPC из stdin → ответы в stdout (flush). До EOF."""
-    core = McpServerCore(gateway=gateway)
+def run_stdio(gateway=None, manager=None):
+    """stdio loop: строки JSON-RPC из stdin → ответы в stdout (flush). До EOF. Аудит — в stderr (stdout только JSON-RPC)."""
+    core = McpServerCore(gateway=gateway, manager=manager, stdio_mode=True, export_own=True)
     for line in sys.stdin:
         line = line.strip()
         if not line:
