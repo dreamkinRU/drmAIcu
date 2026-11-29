@@ -1,4 +1,4 @@
-import { Agent, AgentPipeline, LogEntry, OllamaModel, PatchInfo, ProjectFile, ProjectStats } from '../types';
+import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult } from '../types';
 
 // ============================================================================
 // Агенты
@@ -833,5 +833,44 @@ export async function loadArchiveList(): Promise<ArchiveFile[]> {
     return data.files || [];
   } catch {
     return [];
+  }
+}
+
+// ============================================================================
+// Cleanup v2 (R-165) + Screen fix-backends (R-164)
+// ============================================================================
+
+export async function cleanupV2Scan(): Promise<CleanupV2ScanResult> {
+  try {
+    const res = await fetch('/api/project/cleanup-v2/scan', { method: 'POST' });
+    return await res.json();
+  } catch {
+    return { success: false, files: [], error: 'Ошибка сети' };
+  }
+}
+
+export async function cleanupV2Apply(paths: string[]): Promise<CleanupV2ApplyResult> {
+  try {
+    const res = await fetch('/api/project/cleanup-v2/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths }),
+    });
+    return await res.json();
+  } catch {
+    return { success: false, processed: 0, skipped: paths, error: 'Ошибка сети' };
+  }
+}
+
+export async function fixScreenBackends(): Promise<ScreenFixBackendsResult> {
+  try {
+    const res = await fetch('/api/screen/fix-backends', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    return await res.json();
+  } catch {
+    return { success: false, installed: [], failed: [], backends: {}, still_missing: [], error: 'Ошибка сети' };
   }
 }

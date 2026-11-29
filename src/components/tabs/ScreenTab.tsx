@@ -63,6 +63,7 @@ export default function ScreenTab() {
   const [model, setModel] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [fixing, setFixing] = useState(false);
 
   const refresh = useCallback(async () => {
     const [s, m, mt, j, sh] = await Promise.all([
@@ -116,6 +117,29 @@ export default function ScreenTab() {
     ? `data:image/png;base64,${capture.png_b64}`
     : '/api/screen/shot';
 
+  // R-164: авто-установка недостающих backend'ов захвата (mss/pillow/pyautogui) через pip
+  const missingCaptureBackends = (status?.backends
+    ? Object.entries(status.backends).filter(([k, v]) => (k === 'mss' || k === 'pillow' || k === 'pyautogui') && v === false).map(([k]) => k)
+    : []) as string[];
+
+  const fixBackends = async () => {
+    setFixing(true);
+    setNotice(null);
+    try {
+      const r = await postJson<import('../../types').ScreenFixBackendsResult>('/api/screen/fix-backends', {});
+      if (r) {
+        setNotice(r.already_ok
+          ? 'Все backend\'ы захвата уже на месте ✅'
+          : (r.message || '') + (r.still_missing.length ? ` — остались: ${r.still_missing.join(', ')} (нужен ручной pip install)` : ' ✅'));
+      } else {
+        setNotice('Не удалось выполнить fix-backends (ошибка сети)');
+      }
+      await refresh();
+    } finally {
+      setFixing(false);
+    }
+  };
+
   const vram = status?.resources?.vram;
   const ram = status?.resources?.ram;
   const vramUtil = vram?.supported && vram.total_gb ? ((vram.used_gb || 0) / vram.total_gb) : null;
@@ -166,6 +190,16 @@ export default function ScreenTab() {
         {vram && <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">VRAM {gb(vram.used_gb)}/{gb(vram.total_gb)}{vramUtil !== null ? ` (${(vramUtil * 100).toFixed(0)}%)` : ''}</span>}
         {ram && <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">RAM {gb(ram.used_gb)}/{gb(ram.total_gb)}</span>}
         {metrics && <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">vram_budget_utilization ≤ {(metrics.targets.vram_budget_utilization_max * 100).toFixed(0)}%</span>}
+        {missingCaptureBackends.length > 0 && (
+          <button
+            onClick={() => void fixBackends()}
+            disabled={fixing}
+            title={`Нет backend'а захвата: ${missingCaptureBackends.join(', ')} (No module named ...). Установить через pip в текущее окружение?`}
+            className="px-2 py-0.5 rounded-md text-[11px] font-bold border bg-amber-500/10 border-amber-500/40 text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+          >
+            {fixing ? '⏳ pip install…' : `🔧 Решить проблему: нет ${missingCaptureBackends.join('/')}`}
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

@@ -174,16 +174,17 @@ def test_path_bar_right_side_counters_removed():
 
 # ==== 5. MDTab: компактные кнопки + селектор размера шрифта ====
 
-def test_md_tab_font_selector_before_view_buttons():
+def test_md_tab_font_controls_and_layout_v3_19_21():
+    # v3.19.21 (R-163): MD-таб = список слева + просмотр справа, дефолт README.md,
+    # размер шрифта — A-/A+ + select в шапке и применяется inline к .prose (фикс: класс .prose перебивал размер)
     src = _read(MD_TAB)
     assert 'drmAIcu.md.fontPx' in src, 'нет сохранения размера шрифта; путь исправления: localStorage drmAIcu.md.fontPx'
     assert 'MD_FONT_OPTIONS' in src, 'нет набора вариантов размера шрифта'
-    assert 'DEFAULT_FONT_PX = 15' in src, 'шрифт содержимого должен быть на пункт меньше (15 вместо 16)'
-    i_sel = src.index('<select')
-    i_view = src.index("👁 Просмотр")
-    assert i_sel < i_view, 'селектор размера шрифта должен стоять ПЕРЕД кнопками Просмотр/Редактор'
-    assert 'style={{ fontSize: fontPx }}' in src, 'размер шрифта должен применяться к окну содержимого'
-
+    assert 'DEFAULT_FONT_PX = 15' in src, 'шрифт содержимого должен начинаться с 15'
+    assert 'A−' in src and 'A+' in src, 'нет кнопок A-/A+'
+    assert 'style={fontStyle}' in src, 'fontSize должен применяться inline (к .prose и редактору)'
+    assert "name === 'README.md'" in src, 'по умолчанию должен открываться README.md'
+    assert 'md:grid-cols-[260px_1fr]' in src, 'нет двухколоночной раскладки (список слева, просмотр справа)'
 
 def test_md_tab_buttons_compact():
     src = _read(MD_TAB)

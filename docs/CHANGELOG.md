@@ -1,7 +1,17 @@
 # drmAIcu — История изменений
 
 
-## v3.19.20 Model (Текущая) — 29.11.2026 — wave 2 (lane9–lane13), PR #129–#133
+## v3.19.21 Model (Текущая) — 29.11.2026 — UX wave 2 (R-163..R-167, сводка владельцем)
+
+**R-163 · MD-таб**: список документов слева + просмотр справа, дефолт README.md, фикс размера шрифта (inline на .prose) + A−/A+ + select, подсказки — `src/components/tabs/MDTab.tsx`.
+- **R-164 · fix-backends**: `POST /api/screen/fix-backends` (pip install mss/pillow/pyautogui + re-probe) + кнопка «🔧 Решить проблему» в ScreenTab — `api/routes_screen.py`.
+- **R-165 · cleanup v2**: `POST /api/project/cleanup-v2/{scan,apply}` — скан runtime-зон (__pycache__, *.tmp, data/**/.backups, parked), safe-delete → project_archive/cleanup-<stamp>/ (восстановимо), review для спорного; панель в «Файлы» — `api/routes_project.py`, `ProjectTab.tsx`, `useProject.ts`.
+- **R-166 · docs review**: выполненное вынесено в `docs/ROADMAP_ARCHIVE.md`, ROADMAP_CONSOLIDATED оставлен актуальный план; HANDOFF/ARCHITECTURE/USER_GUIDE обновлены.
+- **R-167 · UI proposals**: 3 варианта редизайна изображениями — `docs/UI_PROPOSALS.md` + `docs/ui-proposals/*.svg`.
+- **Тесты**: `tests/test_cleanup_v2.py` (5), `tests/test_screen_fix_backends.py` (3); roadmap-ассерты переведены на ROADMAP_ARCHIVE.md.
+- **Проверка**: pytest (локально все кроме ollama/nicegui-модулей), `npm run typecheck`, `npm run build` — чисто.
+
+## v.3.19.20 Model — 29.11.2026 — wave 2 (lane9–lane13), PR #129–#133
 
 ### Lane10 AUDIT — PR #129, issue #125, ветка `vibe/lane10-audit-phase0-df2011`
 Аудит Phase 0 (§8.1, R-066/R-067/R-068): отчёты `docs/AUDIT_PROVIDERS.md`, `docs/AUDIT_GATEWAY.md`, `docs/AUDIT_MCP.md` + инвариант-тесты `core/audit/` (`tests/test_audit_lane10.py`). Код не менялся.

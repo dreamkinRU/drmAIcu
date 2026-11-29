@@ -108,6 +108,54 @@ export interface CleanupRecommendation {
   reason: string;
 }
 
+export interface CleanupV2Item {
+  path: string;
+  size: number;
+  size_human: string;
+  category: string;
+  action: 'keep' | 'delete' | 'review';
+  safe: boolean;
+  reason: string;
+}
+
+export interface CleanupV2Summary {
+  total: number;
+  by_category: Record<string, { count: number; bytes: number }>;
+  delete_safe_count: number;
+  delete_safe_bytes: number;
+  delete_safe_human: string;
+  review_count: number;
+  review_bytes: number;
+}
+
+export interface CleanupV2ScanResult {
+  success: boolean;
+  files: CleanupV2Item[];
+  summary?: CleanupV2Summary;
+  error?: string;
+}
+
+export interface CleanupV2ApplyResult {
+  success: boolean;
+  processed: number;
+  skipped: string[];
+  archive_dir?: string;
+  message?: string;
+  error?: string;
+}
+
+export interface ScreenFixBackendsResult {
+  success: boolean;
+  already_ok?: boolean;
+  installed: string[];
+  failed: { module: string; package: string; ok: boolean; output: string }[];
+  backends: Record<string, boolean>;
+  still_missing: string[];
+  message?: string;
+  notes?: Record<string, string>;
+  error?: string;
+}
+
 export interface ProjectFile {
   path: string;
   filename: string;

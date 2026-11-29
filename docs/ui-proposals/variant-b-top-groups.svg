@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="1200" height="750" fill="#0d1117"/>
+  <text x="30" y="40" fill="#e6edf3" font-size="22" font-weight="bold">Вариант B — Группы в шапке (выпадающие меню), контент на всю ширину</text>
+  <!-- header with groups -->
+  <rect x="0" y="60" width="1200" height="56" fill="#161b22"/>
+  <text x="24" y="94" fill="#58a6ff" font-size="16" font-weight="bold">drmAIcu</text>
+  <g font-size="14" fill="#e6edf3">
+    <rect x="120" y="72" width="150" height="32" rx="8" fill="#1f6feb"/><text x="136" y="93">💬 Общение ▾</text>
+    <text x="290" y="93">🤖 Система ▾</text><text x="410" y="93">🛠 Инструменты ▾</text>
+    <text x="560" y="93">📊 Наблюдение ▾</text><text x="720" y="93">⚙️ Прочее ▾</text>
+  </g>
+  <rect x="1050" y="72" width="126" height="32" rx="8" fill="#21262d"/><text x="1066" y="93" fill="#8b949e" font-size="13">3.19.21</text>
+  <!-- dropdown open -->
+  <rect x="560" y="116" width="220" height="150" rx="10" fill="#21262d" stroke="#30363d"/>
+  <g font-size="13" fill="#e6edf3"><text x="576" y="142">📈 Логи</text><text x="576" y="168">📊 Метрики</text><text x="576" y="194">🖥 Экран</text><text x="576" y="220">🔄 Обновления</text><text x="576" y="246">🧹 Очистка</text></g>
+  <!-- full-width content -->
+  <rect x="24" y="140" width="1152" height="560" rx="12" fill="#161b22"/>
+  <text x="48" y="176" fill="#e6edf3" font-size="16" font-weight="bold">Контент на всю ширину (таблицы, графики, терминал)</text>
+  <g fill="#21262d"><rect x="48" y="196" width="1104" height="26" rx="6"/><rect x="48" y="232" width="1104" height="26" rx="6"/><rect x="48" y="268" width="1104" height="26" rx="6"/><rect x="48" y="304" width="1104" height="26" rx="6"/></g>
+  <text x="30" y="735" fill="#8b949e" font-size="12">Плюс: максимум места контенту, масштабируется наWide-экраны. Минус: разделы спрятаны на 2 клика, больше когнитивной нагрузки.</text>
+</svg>

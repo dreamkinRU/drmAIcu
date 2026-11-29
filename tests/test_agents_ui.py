@@ -70,15 +70,14 @@ def test_agents_council_doc():
 
 
 def test_roadmap_r057_r059_done_and_journal_row():
+    # выполненное (Phase D) — в ROADMAP_ARCHIVE.md; §13 журнал — в ROADMAP_CONSOLIDATED
+    text = _read('docs/ROADMAP_ARCHIVE.md')
+    for rid in ('R-057', 'R-059', 'R-058', 'R-060', 'R-061'):
+        header = next((ln for ln in text.split('\n') if ln.startswith(f'#### {rid} ')), '')
+        assert header, f'нет заголовка {rid} в архиве'
+        assert 'DONE' in header, f'{rid}: {header[:120]}'
     text = _read('docs/ROADMAP_CONSOLIDATED.md')
-    for rid in ('R-057', 'R-059'):
-        header = next((ln for ln in text.split('\n') if ln.startswith(f'#### {rid} ')), '')
-        assert header, f'нет заголовка {rid}'
-        assert 'DONE' in header and 'lane6' in header, f'{rid}: {header[:120]}'
     assert '| LANE6-COUNCIL |' in text, '§13: нет строки LANE6-COUNCIL'
-    for rid in ('R-058', 'R-060', 'R-061'):
-        header = next((ln for ln in text.split('\n') if ln.startswith(f'#### {rid} ')), '')
-        assert header, f'нет заголовка {rid}'
 
 
 def test_changelog_append_crlf():

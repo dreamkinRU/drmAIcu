@@ -578,3 +578,123 @@ def s_project_archive_list():
                 'modified': datetime.fromtimestamp(os.path.getmtime(full)).isoformat()
             })
     return JSONResponse({'files': files})
+
+
+# ============================================================================
+# Cleanup v2 (R-165): интеллектуальная очистка мусора/бэкапов/кэша.
+# В отличие от smart-cleanup, сканирует и runtime-зоны (__pycache__, data/**,
+# .vite, *.tmp), которые раньше выпадали из обзора. Критическое ядро,
+# important-файлы и symlink'и никогда не трогаются. Apply перемещает файлы
+# в project_archive/cleanup-<stamp>/ (восстановимо), а не удаляет навсегда.
+# ============================================================================
+from fastapi import Request  # noqa: E402
+from .shared import GuardRejected, check_local_browser_request  # noqa: E402
+
+CLEANUP_V2_SKIP_DIRS = {'node_modules', '.git', '.venv', 'venv', 'project_archive', 'dist'}
+
+
+def _cleanup_v2_classify(name, rel, size, is_link):
+    r = rel.replace('\\', '/').lower()
+    n = name.lower()
+    parts = r.split('/')
+    # мусорные/runtime-пути определяем ДО critical: is_critical_rel захватывает core/** и data/** целиком
+    if '__pycache__' in parts or r.endswith(('.pyc', '.pyo')):
+        return {'category': 'cache', 'action': 'delete', 'safe': True, 'reason': 'Кэш Python (__pycache__/*.pyc) — пересоздаётся автоматически'}
+    if '.vite' in parts or '.pytest_cache' in parts or '/.cache/' in ('/' + r):
+        return {'category': 'cache', 'action': 'delete', 'safe': True, 'reason': 'Кэш сборки (Vite/pytest)'}
+    if r.endswith('.tmp'):
+        return {'category': 'tmp', 'action': 'delete', 'safe': True, 'reason': 'Временный файл .tmp (напр. осиротевший journal.json.tmp апдейтера)'}
+    if is_critical_rel(rel):
+        return {'category': 'critical', 'action': 'keep', 'safe': False, 'reason': 'Критическое ядро системы — не трогаем'}
+    if is_link:
+        return {'category': 'link', 'action': 'keep', 'safe': False, 'reason': 'Ссылка/reparse point — только вручную'}
+    if any(p in ('.backups', '.staging') for p in parts):
+        return {'category': 'backup', 'action': 'review', 'safe': False, 'reason': 'Авто-бэкап (.backups/.staging) — удалять решает человек'}
+    if r.startswith('data/updater/parked/'):
+        return {'category': 'backup', 'action': 'review', 'safe': False, 'reason': 'Большой файл, припаркованный апдейтером — решает человек'}
+    if n.endswith('.log'):
+        return {'category': 'logs', 'action': 'review', 'safe': False, 'reason': 'Лог-файл — архивировать или удалять вручную'}
+    base = classify_file(name, rel, size, is_link=False)
+    if base['action'] == 'delete':
+        return {'category': base['category'], 'action': 'delete', 'safe': True, 'reason': base['reason']}
+    if base['action'] == 'archive':
+        return {'category': base['category'], 'action': 'review', 'safe': False, 'reason': base['reason']}
+    return {'category': base['category'], 'action': 'keep', 'safe': False, 'reason': base['reason']}
+
+
+def cleanup_v2_scan():
+    important = important_set()
+    files = []
+    for root, dirs, names in os.walk(BASE):
+        dirs[:] = [d for d in dirs if d not in CLEANUP_V2_SKIP_DIRS]
+        for n in names:
+            p = os.path.join(root, n)
+            rel = os.path.relpath(p, BASE).replace('\\', '/')
+            if rel in important:
+                continue
+            is_link = is_link_or_reparse(p)
+            try:
+                size = 0 if is_link else os.path.getsize(p)
+            except Exception:
+                size = 0
+            c = _cleanup_v2_classify(n, rel, size, is_link)
+            files.append({'path': rel, 'size': size, 'size_human': human(size), **c})
+    summary = {'total': len(files), 'by_category': {}, 'delete_safe_count': 0, 'delete_safe_bytes': 0,
+               'review_count': 0, 'review_bytes': 0}
+    for f in files:
+        cat = f['category']
+        b = summary['by_category'].setdefault(cat, {'count': 0, 'bytes': 0})
+        b['count'] += 1
+        b['bytes'] += f['size']
+        if f['action'] == 'delete' and f['safe']:
+            summary['delete_safe_count'] += 1
+            summary['delete_safe_bytes'] += f['size']
+        elif f['action'] == 'review':
+            summary['review_count'] += 1
+            summary['review_bytes'] += f['size']
+    summary['delete_safe_human'] = human(summary['delete_safe_bytes'])
+    return files, summary
+
+
+@router.post('/api/project/cleanup-v2/scan')
+def s_cleanup_v2_scan():
+    """Скан мусора по всему проекту (включая runtime-зоны). Read-only."""
+    try:
+        files, summary = cleanup_v2_scan()
+        return {'success': True, 'files': files, 'summary': summary}
+    except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+
+@router.post('/api/project/cleanup-v2/apply')
+def s_cleanup_v2_apply(payload: dict, request: Request):
+    """Mutating (origin-guard): переместить выбранные safe-delete файлы в project_archive/cleanup-<stamp>/ (восстановимо)."""
+    try:
+        check_local_browser_request(request, require_origin=True)
+    except GuardRejected as e:
+        return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    paths = payload.get('paths', []) if isinstance(payload, dict) else []
+    if not isinstance(paths, list) or not paths:
+        return JSONResponse({'success': False, 'error': 'Нет выбранных файлов'})
+    files, _ = cleanup_v2_scan()
+    valid = {f['path'] for f in files if f['action'] == 'delete' and f['safe']}
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    archive_dir = os.path.join(PROJ_ARCHIVE, 'cleanup-' + stamp)
+    processed, skipped = [], []
+    for rel in paths:
+        if not isinstance(rel, str) or rel not in valid:
+            skipped.append(rel)
+            continue
+        full = safe_path(rel)
+        if not full or not os.path.exists(full) or _link_error(full):
+            skipped.append(rel)
+            continue
+        dst = _archive_paths(archive_dir, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.move(full, dst)
+        processed.append(rel)
+    if processed:
+        log_action('cleanup_v2', processed, [])
+    return JSONResponse({'success': True, 'processed': len(processed), 'skipped': skipped,
+                         'archive_dir': 'project_archive/cleanup-' + stamp,
+                         'message': 'Перемещено в архив: %d файлов (восстановление — через project_archive)' % len(processed)})

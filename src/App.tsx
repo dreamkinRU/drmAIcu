@@ -109,6 +109,9 @@ export default function App() {
     showPreviewModal, setShowPreviewModal,
     filteredProjectFiles,
     scanProject, openProjectFilePreview, bulkAction,
+    cleanupV2Files, cleanupV2Summary, cleanupV2Loading,
+    cleanupV2Selected, toggleCleanupV2Item, selectAllCleanupV2Safe,
+    cleanupV2Notice, runCleanupV2Scan, applyCleanupV2,
   } = useProject();
 
   // === Локальное состояние ===
@@ -310,6 +313,15 @@ export default function App() {
             scanProject={scanProject}
             openProjectFilePreview={openProjectFilePreview}
             bulkAction={bulkAction}
+            cleanupV2Files={cleanupV2Files}
+            cleanupV2Summary={cleanupV2Summary}
+            cleanupV2Loading={cleanupV2Loading}
+            cleanupV2Selected={cleanupV2Selected}
+            toggleCleanupV2Item={toggleCleanupV2Item}
+            selectAllCleanupV2Safe={selectAllCleanupV2Safe}
+            cleanupV2Notice={cleanupV2Notice}
+            runCleanupV2Scan={runCleanupV2Scan}
+            applyCleanupV2={applyCleanupV2}
           />
         )}
 

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ProjectFile, ProjectStats } from '../types';
+import { CleanupV2Item, CleanupV2Summary, ProjectFile, ProjectStats } from '../types';
 import {
   scanProject as scanProjectApi,
   loadProjectFile,
@@ -8,6 +8,8 @@ import {
   rollbackProjectAction,
   loadProjectHistory,
   loadArchiveList,
+  cleanupV2Scan,
+  cleanupV2Apply,
   ProjectHistoryEntry,
   ArchiveFile,
 } from '../services/api';
@@ -36,6 +38,62 @@ export function useProject() {
   const [projectFileLoading, setProjectFileLoading] = useState(false);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [hasScanned, setHasScanned] = useState(false);
+  // Cleanup v2 (R-165)
+  const [cleanupV2Files, setCleanupV2Files] = useState<CleanupV2Item[]>([]);
+  const [cleanupV2Summary, setCleanupV2Summary] = useState<CleanupV2Summary | null>(null);
+  const [cleanupV2Loading, setCleanupV2Loading] = useState(false);
+  const [cleanupV2Selected, setCleanupV2Selected] = useState<Set<string>>(new Set());
+  const [cleanupV2Notice, setCleanupV2Notice] = useState<string | null>(null);
+
+  const runCleanupV2Scan = async () => {
+    setCleanupV2Loading(true);
+    setCleanupV2Notice(null);
+    try {
+      const data = await cleanupV2Scan();
+      if (data.success) {
+        setCleanupV2Files(data.files);
+        setCleanupV2Summary(data.summary || null);
+        // по умолчанию выбраны все безопасные к удалению
+        setCleanupV2Selected(new Set(data.files.filter(f => f.action === 'delete' && f.safe).map(f => f.path)));
+      } else {
+        setCleanupV2Notice(data.error || 'Ошибка сканирования');
+      }
+    } finally {
+      setCleanupV2Loading(false);
+    }
+  };
+
+  const toggleCleanupV2Item = (path: string) => {
+    setCleanupV2Selected(prev => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  const selectAllCleanupV2Safe = () => {
+    setCleanupV2Selected(new Set(cleanupV2Files.filter(f => f.action === 'delete' && f.safe).map(f => f.path)));
+  };
+
+  const applyCleanupV2 = async () => {
+    if (cleanupV2Selected.size === 0) return;
+    setCleanupV2Loading(true);
+    setCleanupV2Notice(null);
+    try {
+      const res = await cleanupV2Apply(Array.from(cleanupV2Selected));
+      if (res.success) {
+        setCleanupV2Notice(`🧹 Очищено: ${res.processed} файлов → ${res.archive_dir} (восстановимо из архива)${res.skipped.length ? `, пропущено: ${res.skipped.length}` : ''}`);
+        await scanProject();
+        await loadHistory();
+        await runCleanupV2Scan();
+      } else {
+        setCleanupV2Notice(res.error || 'Ошибка очистки');
+      }
+    } finally {
+      setCleanupV2Loading(false);
+    }
+  };
 
   const scanProject = async () => {
     setProjectLoading(true);
@@ -180,5 +238,8 @@ export function useProject() {
     showPreviewModal, setShowPreviewModal,
     filteredProjectFiles,
     scanProject, openProjectFilePreview, bulkAction,
+    cleanupV2Files, cleanupV2Summary, cleanupV2Loading,
+    cleanupV2Selected, toggleCleanupV2Item, selectAllCleanupV2Safe,
+    cleanupV2Notice, runCleanupV2Scan, applyCleanupV2,
   };
 }

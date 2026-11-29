@@ -9,6 +9,8 @@ Mutating (POST, guard: глобальный local_origin_guard в main.py + ло
 """
 import base64
 import binascii
+import subprocess
+import sys
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
@@ -241,4 +243,52 @@ def s_screen_ocr(request: Request, payload: dict):
         'langs': result.get('langs'), 'words': result.get('words'), 'elapsed_ms': result.get('elapsed_ms'),
         'shot': ({'width': shot['width'], 'height': shot['height'], 'at': shot['at'],
                   'cache_path': shot['cache_path']} if shot else None),
+    })
+
+
+# ---------------------------------------------------------------------------
+# Troubleshoot (R-164): auto-install недостающих backend'ов захвата экрана.
+# Ошибка вида "нет backend захвата: mss: No module named 'mss'" лечится
+# установкой pip-пакета в текущее окружение. Tesseract — системный бинарник,
+# pip его не ставит (подсказка в notes).
+# ---------------------------------------------------------------------------
+_CAPTURE_PIP_PACKAGES = {'mss': 'mss', 'pillow': 'pillow', 'pyautogui': 'pyautogui'}
+
+
+@router.post('/api/screen/fix-backends')
+def s_screen_fix_backends(request: Request):
+    """Mutating (origin-guard): pip install недостающих backend'ов захвата (mss/pillow/pyautogui), затем re-probe."""
+    cid = _cid(request)
+    rej = _guard(request)
+    if rej is not None:
+        return rej
+    missing = [k for k, v in _capture.backends_available().items() if not v and k in _CAPTURE_PIP_PACKAGES]
+    if not missing:
+        return JSONResponse({'success': True, 'correlation_id': cid, 'already_ok': True,
+                             'installed': [], 'failed': [], 'backends': _capture.backends_available(),
+                             'message': 'Все backend\'ы захвата (mss/pillow/pyautogui) уже установлены'})
+    results = []
+    for mod in missing:
+        pkg = _CAPTURE_PIP_PACKAGES[mod]
+        try:
+            proc = subprocess.run([sys.executable, '-m', 'pip', 'install', pkg],
+                                  capture_output=True, text=True, timeout=300)
+            ok = proc.returncode == 0
+            results.append({'module': mod, 'package': pkg, 'ok': ok,
+                            'output': (proc.stdout or proc.stderr or '').strip()[-400:]})
+            _obs.emit('api.screen.fix_backends', 'pip install %s -> %s' % (pkg, 'ok' if ok else 'FAIL'),
+                      level='info' if ok else 'error', correlation_id=cid, package=pkg)
+        except Exception as e:
+            results.append({'module': mod, 'package': pkg, 'ok': False, 'output': str(e)[:300]})
+    backends = _capture.backends_available()
+    still = [k for k, v in backends.items() if not v and k in _CAPTURE_PIP_PACKAGES]
+    return JSONResponse({
+        'success': not still, 'correlation_id': cid,
+        'installed': [r['package'] for r in results if r['ok']],
+        'failed': results if any(not r['ok'] for r in results) else [],
+        'backends': backends, 'still_missing': still,
+        'notes': {'tesseract': 'Tesseract — системный бинарник (apt/choco), pip не ставит; для OCR нужен отдельно',
+                  'restart': 'После установки перезапуск backend не требуется (lazy import)'},
+        'message': ('Установлено: ' + ', '.join(r['package'] for r in results if r['ok'])) if any(r['ok'] for r in results)
+                   else 'Не удалось установить: ' + ', '.join(r['package'] for r in results),
     })

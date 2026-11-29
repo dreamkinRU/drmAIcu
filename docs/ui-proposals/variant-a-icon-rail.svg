@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="1200" height="750" fill="#0d1117"/>
+  <text x="30" y="40" fill="#e6edf3" font-size="22" font-weight="bold">Вариант A — Icon rail + список разделов + контент (текущий, доведённый)</text>
+  <!-- icon rail -->
+  <rect x="0" y="60" width="64" height="690" fill="#161b22"/>
+  <g fill="#21262d">
+    <rect x="12" y="80" width="40" height="40" rx="8"/><rect x="12" y="132" width="40" height="40" rx="8" fill="#1f6feb"/>
+    <rect x="12" y="184" width="40" height="40" rx="8"/><rect x="12" y="236" width="40" height="40" rx="8"/>
+    <rect x="12" y="288" width="40" height="40" rx="8"/><rect x="12" y="340" width="40" height="40" rx="8"/>
+  </g>
+  <!-- section list -->
+  <rect x="64" y="60" width="240" height="690" fill="#161b22"/>
+  <text x="84" y="95" fill="#8b949e" font-size="13" font-weight="bold">РАЗДЕЛЫ</text>
+  <g font-size="14" fill="#e6edf3">
+    <rect x="76" y="108" width="216" height="36" rx="8" fill="#1f6feb33"/><text x="92" y="131">💬 Консоль</text>
+    <text x="92" y="183">🤖 Агенты</text><text x="92" y="235">🧩 Плагины</text>
+    <text x="92" y="287">📝 Документы</text><text x="92" y="339">🗂 Файлы</text><text x="92" y="391">🖥 Экран</text>
+  </g>
+  <!-- content -->
+  <rect x="304" y="60" width="896" height="690" fill="#0d1117"/>
+  <rect x="328" y="84" width="848" height="44" rx="8" fill="#21262d"/>
+  <text x="344" y="112" fill="#8b949e" font-size="14">Поиск по разделу…  (фильтры справа)</text>
+  <rect x="328" y="144" width="420" height="560" rx="10" fill="#161b22"/>
+  <rect x="764" y="144" width="412" height="560" rx="10" fill="#161b22"/>
+  <text x="348" y="176" fill="#e6edf3" font-size="15" font-weight="bold">Список (слева в контенте)</text>
+  <g fill="#21262d"><rect x="344" y="192" width="388" height="40" rx="8"/><rect x="344" y="240" width="388" height="40" rx="8"/><rect x="344" y="288" width="388" height="40" rx="8"/></g>
+  <text x="784" y="176" fill="#e6edf3" font-size="15" font-weight="bold">Просмотр / детали (справа)</text>
+  <g fill="#21262d"><rect x="780" y="192" width="380" height="18" rx="4"/><rect x="780" y="220" width="380" height="18" rx="4"/><rect x="780" y="248" width="300" height="18" rx="4"/></g>
+  <text x="30" y="735" fill="#8b949e" font-size="12">Плюс: всегда видны все разделы, минимум кликов. Минус: рейка занимает место на узких экранах.</text>
+</svg>

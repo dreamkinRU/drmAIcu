@@ -70,11 +70,13 @@ def test_failover_doc_present():
 
 
 def test_roadmap_consolidated_marks_r052_r053_done_and_journal_row():
-    text = _read('docs/ROADMAP_CONSOLIDATED.md')
+    # выполненные фазы вынесены в ROADMAP_ARCHIVE.md (v3.19.21); §13 журнал — в ROADMAP_CONSOLIDATED
+    text = _read('docs/ROADMAP_ARCHIVE.md')
     for rid in ('R-052', 'R-053'):
         row = next((ln for ln in text.split('\n') if ln.startswith(f'#### {rid} ')), '')
-        assert row, f'нет строки {rid} в §5.2'
+        assert row, f'нет строки {rid} в архиве §5.2'
         assert 'DONE (lane4 FAILOVER, issue #109)' in row, f'{rid} не DONE: {row[:120]}'
+    text = _read('docs/ROADMAP_CONSOLIDATED.md')
     assert '| LANE4-FAILOVER |' in text, '§13: нет строки LANE4-FAILOVER'
     assert 'Реализация (lane4 FAILOVER, issue #109' in text, '§12.1: нет примечания о реализации'
 

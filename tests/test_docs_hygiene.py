@@ -97,14 +97,16 @@ def test_docs_metadata_structure():
 
 
 def test_roadmap_consolidated_structure_and_lane2_done():
-    """DOC-01: ROADMAP_CONSOLIDATED содержит секции §3.3–3.6 и §13; lane2 R-ID (R-017/R-019/R-020/R-024/R-031/R-032) → DONE."""
-    text = io.open(ROOT / 'docs' / 'ROADMAP_CONSOLIDATED.md', encoding='utf-8', newline='').read()
-    for section in ('### 3.3', '### 3.4', '### 3.5', '### 3.6', '## 13.'):
-        assert section in text, f'ROADMAP_CONSOLIDATED: нет секции {section}'
+    """DOC-01: выполненные секции §3.3–3.6 и lane2 R-ID (R-017/R-019/R-020/R-024/R-031/R-032 → DONE) — в ROADMAP_ARCHIVE.md; §13 журнал — в ROADMAP_CONSOLIDATED."""
+    arch = io.open(ROOT / 'docs' / 'ROADMAP_ARCHIVE.md', encoding='utf-8', newline='').read()
+    for section in ('### 3.3', '### 3.4', '### 3.5', '### 3.6'):
+        assert section in arch, f'ROADMAP_ARCHIVE: нет секции {section}'
     for rid in ('R-017', 'R-019', 'R-020', 'R-024', 'R-031', 'R-032'):
-        row = next((ln for ln in text.split('\n') if ln.startswith(f'| {rid} ')), '')
-        assert row, f'ROADMAP_CONSOLIDATED: нет строки {rid}'
-        assert 'DONE' in row, f'ROADMAP_CONSOLIDATED: {rid} должен быть DONE (lane2), строка: {row[:120]}'
+        row = next((ln for ln in arch.split('\n') if ln.startswith(f'| {rid} ')), '')
+        assert row and 'DONE' in row, f'ROADMAP_ARCHIVE: нет DONE-строки {rid}'
+    text = io.open(ROOT / 'docs' / 'ROADMAP_CONSOLIDATED.md', encoding='utf-8', newline='').read()
+    assert '## 13.' in text, 'ROADMAP_CONSOLIDATED: нет секции §13'
+    assert 'ROADMAP_ARCHIVE.md' in text, 'ROADMAP_CONSOLIDATED: нет ссылки на архив'
 
 
 def test_observability_doc_covers_obs01():
