@@ -31,6 +31,8 @@ _JOURNAL_PATH = os.path.join(_JOURNAL_DIR, "journal.json")
 _TIMEOUT = 180
 _BACKUP_TIMEOUT = 600
 _PARK_THRESHOLD = 32 * 1024 * 1024
+_JOURNAL_STATES = {"IDLE", "CHECKED", "APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RESTART_REQUIRED", "COMPLETED", "FAILED", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR"}
+_TERMINAL_STATES = {"IDLE", "COMPLETED", "FAILED"}
 
 
 class UpdateError(RuntimeError):
@@ -77,18 +79,13 @@ def _git_ok(args, timeout=30):
     return result["stdout"].rstrip("\r\n")
 
 
-def _load_journal():
-    if os.path.exists(_JOURNAL_PATH + ".tmp"):
-        raise UpdateError(
-            "Обнаружен незавершённый временный журнал обновления. Файл сохранён для диагностики; продолжение заблокировано.",
-            "journal_temp_orphan", 423,
-        )
+def _read_journal():
     try:
         with open(_JOURNAL_PATH, "r", encoding="utf-8") as stream:
             data = json.load(stream)
         if not isinstance(data, dict) or data.get("schema") != 1:
             raise ValueError("unknown journal schema")
-        if data.get("state") not in {"IDLE", "CHECKED", "APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RESTART_REQUIRED", "COMPLETED", "FAILED", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR"}:
+        if data.get("state") not in _JOURNAL_STATES:
             raise ValueError("unknown journal state")
         if data.get("state") != "IDLE" and not re.fullmatch(r"[0-9a-f]{32}", str(data.get("id", ""))):
             raise ValueError("invalid operation id")
@@ -105,6 +102,63 @@ def _load_journal():
             "Журнал обновления повреждён; автоматическое продолжение запрещено: %s" % exc,
             "journal_corrupt", 423,
         )
+
+
+def _peek_state(path):
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            data = json.load(stream)
+        if isinstance(data, dict) and data.get("state") in _JOURNAL_STATES:
+            return data.get("state")
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _orphan_tmp_state():
+    # R-162 (UPD-07): committed journal.json — авторитетный state; если его нет — state из самого orphan tmp (in-flight запись); иначе IDLE.
+    return _peek_state(_JOURNAL_PATH) or _peek_state(_JOURNAL_PATH + ".tmp") or "IDLE"
+
+
+def _remove_orphan_tmp(tmp_path, state):
+    # R-162 (UPD-07): при терминальном state orphan tmp безопасно удалить; фиксируем событие в journal + метрику core.obs.
+    try:
+        os.remove(tmp_path)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise UpdateError(
+            "Не удалось удалить незавершённый временный журнал обновления; требуется ручная проверка.",
+            "journal_temp_orphan", 423,
+        ) from exc
+    try:
+        from core import obs as _obs
+        _obs.emit("updater.orphan_tmp_removed", "orphan journal.json.tmp auto-removed at terminal state %s" % state, level="warn", state=state)
+        _obs.inc("updater.orphan_tmp_removed")
+    except Exception:
+        pass
+    try:
+        journal = _read_journal()
+        events = journal.setdefault("events", [])
+        events.append({"at": _now(), "event": "orphan_tmp_removed", "state": state})
+        journal["events"] = events[-200:]
+        _save_journal(journal)
+    except Exception:
+        pass
+
+
+def _load_journal(auto_clean_orphan_tmp=True):
+    tmp_path = _JOURNAL_PATH + ".tmp"
+    if os.path.exists(tmp_path):
+        orphan_state = _orphan_tmp_state()
+        if auto_clean_orphan_tmp and orphan_state in _TERMINAL_STATES:
+            _remove_orphan_tmp(tmp_path, orphan_state)
+        else:
+            raise UpdateError(
+                "Обнаружен незавершённый временный журнал обновления. Файл сохранён для диагностики; продолжение возможно после ручной проверки.",
+                "journal_temp_orphan", 423,
+            )
+    return _read_journal()
 
 
 @contextmanager
@@ -819,7 +873,8 @@ class UpdateManager:
                 "orphan_tmp": os.path.exists(_JOURNAL_PATH + ".tmp"),
             }
             try:
-                journal = _load_journal()
+                # Read-only diagnostics не чистит orphan tmp — авто-снос только в mutating-путях под process lock (R-162).
+                journal = _load_journal(auto_clean_orphan_tmp=False)
                 diagnostics["journal"].update({
                     "id": journal.get("id"),
                     "state": journal.get("state"),
