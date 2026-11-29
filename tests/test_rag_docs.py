@@ -6,6 +6,7 @@ bag-of-words вектор, поэтому запрос с теми же слов
 Индекс строится на временной docs-папке (tmp_path), реальный репозиторий не трогается.
 """
 import json
+import hashlib
 import math
 import os
 
@@ -42,7 +43,7 @@ class FakeEmbedder:
             self.texts.append(str(t))
             v = [0.0] * self.dim
             for tok in str(t).lower().replace(',', ' ').replace('.', ' ').split():
-                v[hash(tok) % self.dim] += 1.0
+                v[int.from_bytes(hashlib.sha256(tok.encode('utf-8')).digest()[:8], 'little') % self.dim] += 1.0  # детерминированно (hash() зависит от PYTHONHASHSEED)
             n = math.sqrt(sum(x * x for x in v)) or 1.0
             out.append([x / n for x in v])
         return out
