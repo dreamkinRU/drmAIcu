@@ -100,3 +100,9 @@ REST (`api/routes_vibe.py`, все mutating POST — под глобальным
 UI: секция «AUTO (R-064)» в `VibeTab.tsx` — задача, лимиты (max tasks/hours/tasks-h), apply/council, запуск (background), список циклов со статусами, Stop (kill-switch), Resume, Kill all, чип `tasks/h`.
 
 Тесты: `tests/test_vibe_auto.py` (15): план (parse/fallback), полный цикл done + метрики + journal + checkpoint, kill-switch между шагами, kill_all, лимиты max_tasks/max_hours/max_tasks_per_hour + окно часа метрики, CRITICAL без токена не выполняется → resume с token применяет (невалидный → confirmation_invalid), kill -9 (KeyboardInterrupt) → новый «процесс» → resume продолжает цикл с последней точки, council retry/abort, e2e REST (read-only, origin-guard 403 без Origin, start/stop/resume/kill). Все вызовы — моки/deterministic fixtures, без реальных LLM.
+
+## 11. SELF-CHECK (R-092, lane26, issue #156) — патч → тесты в песочнице → verdict → PATCHMASTER
+
+`core/vibe/selfcheck.py` (`SelfCheck.run(patch)`): preview (read-only) → `git worktree add --detach` копия HEAD → применение патча в копии (worker `python -m core.vibe.selfcheck --worker`) → целевые `pytest` (эвристика по target_files + smoke `test_vibe_loop`/`test_sandbox_core`) и `typecheck` если менялся фронт — всё в песочнице `core/sandbox` (no network, policy read-only). Verdict `pass/fail` + `reasons`; **fail-closed**: self-check не запущен/упал → патч НЕ применяется, только journal. Лимиты: `max_duration_sec=600`. Метрики R-094: `obs vibe.selfcheck.*`.
+
+Хук: `get_vibe_loop()` создаёт `VibeLoop(self_check=_default_self_check)`; прямой `VibeLoop()` без `self_check` — обратная совместимость (старый `_test_apply`). REST: read-only `GET /api/vibe/selfcheck/status`, mutating `POST /api/vibe/selfcheck/run` {run_id | patch} (origin-guard). UI: VibeTab — кнопка «Self-check (песочница)» у run + чип последнего verdict. Тесты: `tests/test_vibe_selfcheck.py` (10, инъекции worktree_factory/launcher).

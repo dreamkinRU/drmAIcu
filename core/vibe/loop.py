@@ -20,6 +20,7 @@ data/vibe/checkpoints/<run_id>.json, atomic write, fail closed на unknown sche
 """
 import asyncio
 import json
+import os
 import re
 import threading
 import time
@@ -104,6 +105,12 @@ def _default_apply(patch):
     return patch_engine.apply_patch(patch)
 
 
+def _default_self_check(patch):
+    """lane26 R-092: self-check = SelfCheck().run(patch) — fail-closed verdict в песочнице."""
+    from core.vibe.selfcheck import SelfCheck
+    return SelfCheck(base_dir=os.path.abspath(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))).run(patch)
+
+
 def match_skill(request, skills_mgr):
     """Детерминированный skill match: пересечение токенов запроса с name+description+capabilities. -> rec|None."""
     if skills_mgr is None:
@@ -141,6 +148,7 @@ class VibeLoop:
         self._preview = preview or _default_preview
         self._test_apply = test_apply or _default_test_apply
         self._apply = apply or _default_apply
+        # lane26 R-092: self_check подключается в get_vibe_loop() (продакшн); здесь дефолт None = обратная совместимость (test_apply)
         self._self_check = self_check
         self._orchestrator = orchestrator
         self._healer = healer or Healer(max_retries=max_iterations)
@@ -659,6 +667,21 @@ class VibeLoop:
         _obs.inc('vibe.cancelled')
         return {'success': True, 'run': self._public(run)}
 
+    def record_selfcheck(self, run_id, verdict):
+        """lane26 R-092: записать verdict полного self-check (песочница) в run + journal. Read-only к коду."""
+        from . import journal_append, redact_obj
+        data = self._load()
+        run = data['runs'].get(str(run_id or ''))
+        if run is None:
+            return {'success': False, 'code': 'not_found', 'error': 'run not found: %s' % run_id}
+        with self._lock:
+            run['selfcheck_full'] = redact_obj(verdict) if isinstance(verdict, dict) else {'verdict': str(verdict)}
+            self._checkpoint(data, run)
+        journal_append({'kind': 'vibe.selfcheck', 'run_id': run['run_id'],
+                        'verdict': (verdict or {}).get('verdict'), 'reasons': (verdict or {}).get('reasons') or [],
+                        'duration_ms': (verdict or {}).get('duration_ms')}, base_dir=self._base_dir)
+        return {'success': True, 'run': self._public(run)}
+
     def feedback(self, run_id, verdict, note=''):
         """VIBE-03: user_thumbs_down → auto-retry с другой моделью/промптом (без запроса пользователю), затем escalation."""
         if verdict not in ('thumbs_down', 'ok'):
@@ -711,7 +734,7 @@ def get_vibe_loop():
     global _LOOP
     with _LOOP_LOCK:
         if _LOOP is None:
-            _LOOP = VibeLoop()
+            _LOOP = VibeLoop(self_check=_default_self_check)  # lane26 R-092: self-check в изолированной песочнице
         return _LOOP
 
 

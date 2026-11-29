@@ -1,5 +1,9 @@
 # drmAIcu — История изменений
 
+## v3.19.29 (draft, lane26 VIBE-SELFCHECK) — волна 5 — issue #156, ветка `vibe/lane26-vibe-selfcheck-r092-df2011` — §8.6 R-092 DONE
+
+- **Lane26 VIBE-SELFCHECK (issue #156): R-092 DONE** — self-check vibe-цикла в изолированной песочнице: `core/vibe/selfcheck.py` (worktree → apply → pytest/typecheck, verdict pass/fail, fail-closed), хук `get_vibe_loop`, REST `/api/vibe/selfcheck/{status,run}`, VibeTab, `tests/test_vibe_selfcheck.py` (10).
+
 ## v3.19.29 (draft, lane32 LLAMACPP) — волна 6 — issue #162, ветка `vibe/lane32-llamacpp-r073-df2011` — §8.2 R-073 DONE
 
 - **Lane32 LLAMACPP (issue #162): R-073 DONE** — llama.cpp-провайдер отдельно от Ollama: `core/providers/llamacpp.py` (start/stop/hot-swap llama-server на порту 8090, health `/v1/models`, chat `/v1/chat/completions`, VRAM-claims ResourceGovernor + n_gpu_layers auto, SSRF local-only), регистрация в `providers_profile`/`matrix`/`agent_engine`, `tests/test_llamacpp_provider.py` (15), `docs/LLAMACPP.md`.

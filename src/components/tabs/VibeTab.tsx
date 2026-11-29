@@ -15,6 +15,9 @@ import type {
   VibeRunResponse,
   VibeRunsResponse,
   VibeStatusResponse,
+  SelfCheckRunResponse,
+  SelfCheckStatusResponse,
+  SelfCheckVerdict,
 } from '../../types';
 
 type VibeCheckpoint = {
@@ -102,6 +105,8 @@ export default function VibeTab() {
   const [autoMaxTph, setAutoMaxTph] = useState(20);
   const [autoApply, setAutoApply] = useState(false);
   const [autoCouncil, setAutoCouncil] = useState(false);
+  const [selfcheck, setSelfcheck] = useState<SelfCheckVerdict | null>(null);
+  const [scBusy, setScBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     const [s, r, j, m, ac, am, om] = await Promise.all([
@@ -127,6 +132,28 @@ export default function VibeTab() {
     const t = window.setInterval(() => void refresh(), 10000);
     return () => window.clearInterval(t);
   }, [refresh]);
+
+  const loadSelfcheck = useCallback(async () => {
+    const r = await getJson<SelfCheckStatusResponse>('/api/vibe/selfcheck/status');
+    if (r && r.success) setSelfcheck(r.selfcheck);
+  }, []);
+
+  useEffect(() => {
+    void loadSelfcheck();
+  }, [loadSelfcheck]);
+
+  const onSelfCheck = async (run: VibeRun) => {
+    setScBusy(true);
+    const r = await postJson<SelfCheckRunResponse>('/api/vibe/selfcheck/run', { run_id: run.run_id });
+    setScBusy(false);
+    if (r && r.success && r.selfcheck) {
+      setSelfcheck(r.selfcheck);
+      say(r.selfcheck.verdict === 'pass', `self-check: ${r.selfcheck.verdict} (${r.selfcheck.duration_ms} мс)${r.selfcheck.reasons.length ? ' — ' + r.selfcheck.reasons.join('; ') : ''}`);
+      void refresh();
+    } else {
+      say(false, 'self-check не вернул результат');
+    }
+  };
 
   const selectRun = useCallback(async (runId: string) => {
     const d = await getJson<VibeRunDetailResponse>(`/api/vibe/runs/${encodeURIComponent(runId)}`);
@@ -280,6 +307,18 @@ export default function VibeTab() {
             <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">
               runs: {status.status.runs_total} (active {status.status.active.length})
             </span>
+            {selfcheck && !selfcheck.never_run && (
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                  selfcheck.verdict === 'pass'
+                    ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+                    : 'bg-red-500/10 border-red-500/40 text-red-300'
+                }`}
+                title={(selfcheck.reasons || []).join('; ') || 'последний self-check'}
+              >
+                self-check: {selfcheck.verdict}
+              </span>
+            )}
             <span
               className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
                 rate != null && rate >= (m?.target_first_iteration_success ?? 0.4)
@@ -613,6 +652,22 @@ export default function VibeTab() {
                     )}
                     {selected.run.self_check && (
                       <div className="text-gray-500">self-check: {String((selected.run.self_check as Record<string, unknown>).message || (selected.run.self_check.success ? 'ok' : 'failed'))}</div>
+                    )}
+                    {selected.run.patch && (
+                      <div className="mt-1 flex items-center gap-2 flex-wrap">
+                        <button className={btn('')} disabled={scBusy} onClick={() => void onSelfCheck(selected.run)}>
+                          {scBusy ? 'self-check…' : 'Self-check (песочница)'}
+                        </button>
+                        {selected.run.selfcheck_full && (
+                          <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                            selected.run.selfcheck_full.verdict === 'pass'
+                              ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+                              : 'bg-red-500/10 border-red-500/40 text-red-300'
+                          }`}>
+                            self-check: {selected.run.selfcheck_full.verdict}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
