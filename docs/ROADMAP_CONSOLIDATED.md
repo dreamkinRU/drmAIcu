@@ -277,11 +277,11 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 |---|---|---|
 | R-117 | LOCAL | DONE — волна 7 (lane37, issue #179) |
 | R-118 | ROUTE | DONE — волна 7 (lane37, issue #179) |
-| R-119 | MEM | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-119 | MEM | DONE — волна 7 (lane38, issue #180) |
 | R-120 | SKILL | DONE — волна 7 (lane37, issue #179) |
 | R-121 | MCP | Стандартизированный инструментальный слой (клиент + сервер) |
-| R-122 | VIBE | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
-| R-123 | OBS | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-122 | VIBE | DONE — волна 7 (lane38, issue #180) |
+| R-123 | OBS | DONE — волна 7 (lane38, issue #180) |
 | R-124 | VOICE | Голосовой интерфейс (push-to-talk в первую очередь, wake word позже) |
 | R-125 | DESK | Понимание экрана и управление ПК |
 | R-126 | AUTONOMY | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
@@ -478,6 +478,8 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | RELEASE-3.19.27 | 29.11.2026 | Roadmap triage: волна 5 = R-082/R-084/R-092 (решение 1), волна 6 = R-073, R-095, R-107..109, R-097..099, R-113/115, R-134..136; R-065 и backlog — позже; §9 покрытые закрыты COVERED, §9.3 вынесена в архив; релиз v3.19.27 |
 | RELEASE-3.19.28 | 29.11.2026 | Волны 5+6 (lane24–lane31, lane33; issue #154–#163 → PR #164–#171, CI green, merge в main): §8.4 R-082/R-084, §9.1 R-095/R-097/R-098/R-099/R-107/R-108/R-113/R-115, §9.2 R-127/R-131 DONE; в работе lane26 (R-092), lane32 (R-073); релиз v3.19.28 |
 | RELEASE-3.19.29 | 29.11.2026 | Хвост волн 5+6 (lane26, lane32; issue #156/#162 → PR #173/#172, CI green, merge в main): §8.6 R-092 DONE (self-check в песочнице), §8.2 R-073 DONE (llama.cpp провайдер); фикс flaky rag-теста; релиз v3.19.29 |
+| LANE38-DOMAINS-B | 29.11.2026 | Issue #180, ветка `vibe/lane38-domains-b-r119-r122-r123-df2011`: §9.2 R-119/R-122/R-123 → DONE — R-119 `core/memory/` (jsonl-память, remember/forget/search, REST /api/memory/*, gitignore state); R-122 `core/vibe/presets.py` (пресеты цикла, REST /api/vibe/presets, select в VibeTab); R-123 `core/alerts.py` (правила data/obs/alerts.json + check против метрик, REST /api/obs/alerts); `tests/test_lane38_domains.py` (3); CHANGELOG CRLF; версия НЕ повышена |
+
 | LANE37-DOMAINS-A | 29.11.2026 | Issue #179, ветка `vibe/lane37-domains-a-r117-r118-r120-df2011`: §9.2 R-117/R-118/R-120 → DONE — R-117 `core/local.py` + `api/routes_local.py` (единый health локальных движков, REST read-only, чип в RouterTab); R-118 `core/router/policy.py` (data/router/policy.json, preferred_provider_by_kind/no_cloud/max_vram_gb, хук в matrix._evaluate, REST GET/POST /api/router/policy); R-120 `core/skills/runner.py` + `POST /api/skills/run` (origin-guard, redaction params, WRITE — с token) + кнопка Run в SkillsTab; `tests/test_lane37_domains.py` (6); CHANGELOG CRLF; версия НЕ повышена |
 
 | LANE36-VIBE-PIPELINE | 29.11.2026 | Issue #178, ветка `vibe/lane36-vibe-pipeline-r111-df2011`: §9.1 R-111 BACKLOG→DONE — `core/vibe/orchestrator.py` (self-check verdict dict в variants/report, self-check пометка в judge-listing), REST append `api/routes_vibe.py` `POST /api/vibe/pipeline/run` (patch без автоприменения), VibeTab режим `pipeline`, `src/types/index.ts` (VibePipeline*), `tests/test_vibe_pipeline.py` (5); CHANGELOG CRLF; версия НЕ повышена |

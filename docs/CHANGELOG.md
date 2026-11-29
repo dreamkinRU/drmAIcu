@@ -1,5 +1,9 @@
 # drmAIcu — История изменений
 
+## v3.19.30 (draft, lane38 DOMAINS-B) — волна 7 — issue #180 — §9.2 R-119/R-122/R-123 DONE
+
+- **R-119 MEM**: локальная память агента (data/memory/memory.jsonl, REST /api/memory/{list,search,remember,forget}); **R-122 VIBE**: пресеты цикла (/api/vibe/presets, UI); **R-123 OBS**: алерты по метрикам (/api/obs/alerts).
+
 ## v3.19.30 (draft, lane37 DOMAINS-A) — волна 7 — issue #179 — §9.2 R-117/R-118/R-120 DONE
 
 - **R-117**: единый health локальных движков (`/api/local/health`); **R-118**: политика роутинга (`data/router/policy.json`, `/api/router/policy`, хук в matrix); **R-120**: skill-раннер (`POST /api/skills/run`, redaction, WRITE — с token).

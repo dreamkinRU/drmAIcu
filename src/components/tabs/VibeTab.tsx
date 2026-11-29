@@ -94,6 +94,7 @@ export default function VibeTab() {
   const [selected, setSelected] = useState<VibeRunDetail | null>(null);
   const [text, setText] = useState('');
   const [mode, setMode] = useState<VibeMode>('single');
+  const [presets, setPresets] = useState<Record<string, { mode: VibeMode; max_iterations: number; apply: boolean }> | null>(null);
   const [apply, setApply] = useState(false);
   const [maxIter, setMaxIter] = useState(3);
   const [busy, setBusy] = useState(false);
@@ -142,6 +143,24 @@ export default function VibeTab() {
   useEffect(() => {
     void loadSelfcheck();
   }, [loadSelfcheck]);
+
+  const loadPresets = useCallback(async () => {
+    const r = await getJson<{ success: boolean; presets: Record<string, { mode: VibeMode; max_iterations: number; apply: boolean }> }>('/api/vibe/presets');
+    if (r && r.success) setPresets(r.presets);
+  }, []);
+
+  useEffect(() => {
+    void loadPresets();
+  }, [loadPresets]);
+
+  const applyPreset = (name: string) => {
+    const p = presets?.[name];
+    if (!p) return;
+    setMode(p.mode);
+    setMaxIter(p.max_iterations);
+    setApply(!!p.apply);
+    say(true, `пресет ${name}: mode=${p.mode}, max_iterations=${p.max_iterations}, apply=${!!p.apply}`);
+  };
 
   const onSelfCheck = async (run: VibeRun) => {
     setScBusy(true);
@@ -402,6 +421,21 @@ export default function VibeTab() {
               <option value="orchestrated">orchestrated (VIBE-02: multi-model + judge)</option>
               <option value="pipeline">pipeline (R-111: варианты → self-check → judge)</option>
             </select>
+          <label className="flex items-center gap-1.5 text-xs text-gray-300">
+            preset
+            <select
+              value=""
+              onChange={(e) => e.target.value && applyPreset(e.target.value)}
+              className="bg-gray-950 border border-gray-700 rounded-md px-2 py-1 text-xs"
+              title="R-122: пресеты vibe-цикла (data/vibe/presets.json)"
+            >
+              <option value="">— выбрать —</option>
+              {presets && Object.keys(presets).map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+
           </label>
           <label className="flex items-center gap-1.5 text-xs text-gray-300">
             max iterations
