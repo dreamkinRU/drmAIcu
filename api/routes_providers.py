@@ -19,6 +19,9 @@ def s_bionic_models(url: str = ''):
     try:
         import requests
         base = (url or load_cfg().get('bionic_url', 'http://localhost:1235/v1')).rstrip('/')
+        ok, why = validate_url(base)
+        if not ok:
+            return JSONResponse({'success': False, 'error': 'URL отклонён: ' + why, 'models': []})
         r = requests.get(base + '/models', timeout=4)
         if r.status_code != 200:
             return JSONResponse({'success': False, 'error': f'HTTP {r.status_code}', 'models': []})
@@ -196,7 +199,11 @@ def s_providers_capabilities():
 def s_models():
     try:
         import requests
-        r = requests.get(load_cfg().get('ollama_url', 'http://localhost:11434') + '/api/tags', timeout=5)
+        base = str(load_cfg().get('ollama_url', 'http://localhost:11434')).rstrip('/')
+        ok, why = validate_url(base)
+        if not ok:
+            return JSONResponse({'success': False, 'error': 'URL отклонён: ' + why, 'models': []})
+        r = requests.get(base + '/api/tags', timeout=5)
         ms = r.json().get('models', [])
         out = [{'name': m['name'], 'size_gb': round(m.get('size', 0) / 1073741824, 2)} for m in ms]
         return JSONResponse({'success': True, 'models': out})
@@ -215,3 +222,184 @@ async def s_pull(payload: dict):
         return JSONResponse({'success': True, 'message': n + ' ready'})
     except Exception as e:
         return JSONResponse({'success': False, 'error': str(e)})
+
+
+# ======================================================================
+# lane17 LOCAL-CORE (issue #137): R-069 profile, R-070 ADR-09 policy,
+# R-071 VRAM/resources, R-072 model registry. Mutating POST — глобальный
+# local_origin_guard (require_origin=True, SEC-01); все URL — guards.validate_url.
+# ======================================================================
+
+@router.get('/api/providers/policy')
+def s_providers_policy():
+    """R-070 (ADR-09): политика local-first по умолчанию; cloud — только opt-in (allow_cloud)."""
+    from core import providers_profile as pp
+    cfg = load_cfg()
+    pol = pp.policy(cfg)
+    try:
+        e = get_engine()
+        if e is not None:
+            pol['engine'] = e.local_policy()
+    except Exception:
+        pass
+    return JSONResponse({'success': True, 'policy': pol})
+
+
+@router.get('/api/providers/profiles')
+def s_providers_profiles(probe: bool = True, timeout: float = 1.5):
+    """R-069 (LOC-02): единый профиль провайдеров — capabilities, контекстные лимиты, health, деградации,
+    TTFT-метрики (OBS-01), ресурсы (R-071). Read-only; локальные серверы пингуются локально (SSRF-guard),
+    cloud НЕ пингуется (local-first)."""
+    from core import providers_profile as pp
+    try:
+        timeout = max(0.2, min(float(timeout), 5.0))
+    except (TypeError, ValueError):
+        timeout = 1.5
+    try:
+        e = get_engine()
+    except Exception:
+        e = None
+    snap = pp.profile_snapshot(load_cfg(), engine=e, timeout=timeout, probe_locals=bool(probe))
+    return JSONResponse({'success': True, **snap})
+
+
+@router.post('/api/providers/probe')
+def s_providers_probe(payload: dict):
+    """R-069/R-072: probe локальных серверов (SSRF-guard validate_url) + sync в matrix и model registry.
+    body: {provider?: 'ollama'|'lmstudio'|'bionic'|'strata', url?: string, timeout?: sec}."""
+    from core import providers_profile as pp
+    from core import model_registry as mr
+    from core.router import matrix as router_matrix
+    cfg = load_cfg()
+    provider = str((payload or {}).get('provider') or '').strip().lower()
+    url = str((payload or {}).get('url') or '').strip()
+    try:
+        timeout = max(0.2, min(float((payload or {}).get('timeout') or 2.0), 5.0))
+    except (TypeError, ValueError):
+        timeout = 2.0
+    targets = []
+    if url:
+        ok, why = validate_url(url)
+        if not ok:
+            return JSONResponse({'success': False, 'error': 'URL отклонён: ' + why}, status_code=400)
+        targets.append(('auto', url))
+    elif provider:
+        if provider not in pp.LOCAL_PROVIDERS_SET:
+            return JSONResponse({'success': False, 'error': 'unknown local provider: %r' % provider}, status_code=400)
+        targets.append((provider, pp.resolve_base_url(cfg, provider)))
+    else:
+        for pid in pp.LOCAL_PROVIDER_IDS:
+            targets.append((pid, pp.resolve_base_url(cfg, pid)))
+    results = []
+    for pid, base in targets:
+        ok, why = validate_url(base)
+        if not ok:
+            results.append({'provider': pid, 'ok': False, 'models': [], 'error': 'URL отклонён: ' + why, 'latency_ms': 0})
+            continue
+        style = (pp.profile_of(pid) or {}).get('health_style')
+        res = pp.probe(base, timeout=timeout, style=style)
+        res['provider'] = pid if pid != 'auto' else (res.get('provider') or pp.port_to_provider(pp._port_of(base)) or 'ollama')
+        res['base_url'] = base
+        results.append(res)
+        if res.get('ok'):
+            prov = res['provider']
+            non_embed = [m for m in res.get('models', []) if 'embed' not in m['model'].lower()]
+            try:
+                router_matrix.get_matrix().sync_local_models(base, timeout=timeout)
+            except Exception:
+                pass
+            try:
+                mr.get_registry().sync_probe(prov, non_embed)
+            except Exception:
+                pass
+    ok_all = all(r.get('ok') for r in results)
+    return JSONResponse({'success': True, 'ok': ok_all, 'results': results,
+                         'registry_count': len(mr.get_registry().list())})
+
+
+@router.get('/api/models/registry')
+def s_models_registry():
+    """R-072 (LOC-05): модельный реестр (размер/квант/last_used/назначения) + matrix-модели (read-only merge)."""
+    from core import model_registry as mr
+    from core.router import matrix as router_matrix
+    reg = mr.get_registry()
+    entries = {('%s/%s' % (e['provider'], e['model'])): e for e in reg.list()}
+    merged = []
+    try:
+        for m in router_matrix.get_matrix().list_models():
+            key = '%s/%s' % (m['provider'], m['model'])
+            row = dict(m)
+            row.update({('reg_' + k): v for k, v in entries.get(key, {}).items()})
+            if key in entries:
+                row.update({'size_gb': entries[key].get('size_gb'), 'quant': entries[key].get('quant'),
+                            'purposes': entries[key].get('purposes'), 'last_used_at': entries[key].get('last_used_at'),
+                            'usage_count': entries[key].get('usage_count')})
+            merged.append(row)
+    except Exception:
+        pass
+    return JSONResponse({'success': True, 'registry': reg.list(), 'registry_stats': reg.stats(),
+                         'matrix_models': merged})
+
+
+@router.post('/api/models/registry/upsert')
+def s_models_registry_upsert(payload: dict):
+    """R-072: создать/обновить запись реестра {provider, model, size_gb?, quant?, purposes?, name?}."""
+    from core import model_registry as mr
+    from core import providers_profile as pp
+    body = payload or {}
+    provider = str(body.get('provider') or '').strip()
+    model = str(body.get('model') or '').strip()
+    if not provider or not model:
+        return JSONResponse({'success': False, 'error': 'provider and model required'}, status_code=400)
+    purposes = body.get('purposes')
+    if purposes is not None and not isinstance(purposes, (list, str)):
+        return JSONResponse({'success': False, 'error': 'purposes must be list of %s' % list(pp.MODEL_PURPOSES)}, status_code=400)
+    res = mr.get_registry().upsert(provider, model, size_gb=body.get('size_gb'), quant=body.get('quant'),
+                                   purposes=purposes, name=body.get('name'), source='manual')
+    if res is None:
+        return JSONResponse({'success': False, 'error': 'invalid provider/model'}, status_code=400)
+    return JSONResponse({'success': True, 'entry': res['entry'], 'saved': res['saved'], 'load_error': res['load_error']})
+
+
+@router.post('/api/models/registry/remove')
+def s_models_registry_remove(payload: dict):
+    from core import model_registry as mr
+    body = payload or {}
+    res = mr.get_registry().remove(str(body.get('provider') or ''), str(body.get('model') or ''))
+    return JSONResponse({'success': True, **res})
+
+
+@router.post('/api/models/registry/touch')
+def s_models_registry_touch(payload: dict):
+    from core import model_registry as mr
+    body = payload or {}
+    entry = mr.get_registry().touch(str(body.get('provider') or ''), str(body.get('model') or ''),
+                                    tokens=int(body.get('tokens') or 0))
+    if entry is None:
+        return JSONResponse({'success': False, 'error': 'provider and model required'}, status_code=400)
+    return JSONResponse({'success': True, 'entry': entry})
+
+
+@router.get('/api/models/resources')
+def s_models_resources():
+    """R-071 (LOC-04): VRAM/RAM + claims + приоритеты потребителей (screen>voice>agents>router) через
+    ResourceGovernor. «unsupported ≠ 0» (OBS-01): без GPU vram=null, не 0."""
+    from core import providers_profile as pp
+    return JSONResponse({'success': True, 'resources': pp.resource_view()})
+
+
+@router.post('/api/models/resources/claim')
+def s_models_resources_claim(payload: dict):
+    """R-071: VRAM-claim {consumer: screen|voice|agents|router, vram_gb, model?} с проверкой приоритета."""
+    from core import providers_profile as pp
+    body = payload or {}
+    res = pp.register_claim(str(body.get('consumer') or ''), body.get('vram_gb'), model=str(body.get('model') or ''))
+    status = 200 if res.get('ok') else 409
+    return JSONResponse({'success': bool(res.get('ok')), **res}, status_code=status)
+
+
+@router.post('/api/models/resources/release')
+def s_models_resources_release(payload: dict):
+    from core import providers_profile as pp
+    res = pp.release_claim((payload or {}).get('claim_id'))
+    return JSONResponse({'success': bool(res.get('ok')), **res}, status_code=200 if res.get('ok') else 404)

@@ -850,3 +850,12 @@
 - Управление агентами с магазином.
 - Улучшенные провайдеры с мониторингом RAM/VRAM.
 - Анализ кода с предложениями по исправлению.
+
+## v3.19.22 Model — LOCAL-CORE (§8.2 R-069..R-072, lane17, issue #137) — запланировано релизом v3.19.22
+
+- **R-069 · LOC-02 — единый профиль локального провайдера**: `core/providers_profile.py` (single source of truth; `agent_engine.PROVIDER_PROTOCOL_META` строится оттуда — unification AI-02), probe/health (SSRF-guard), TTFT-агрегаты из `core.obs`, деградации; REST `GET /api/providers/profiles`, `GET /api/providers/policy`, `POST /api/providers/probe`; UI ProvidersTab `LocalCorePanel`.
+- **R-070 · LOC-03 — ADR-09 ACCEPTED, local-first по умолчанию**: engine `_get_candidates` — локальные первые, cloud только при opt-in `allow_cloud` (пометка `[ADR-09]` в логах + бейдж/toggle в ProvidersTab); matrix `lookup` поддерживает `allow_cloud: false`.
+- **R-071 · LOC-04 — VRAM/resource-менеджмент**: `resource_view()` + VRAM-claims с приоритетами screen>voice>agents>router через ResourceGovernor; `unsupported ≠ 0` (OBS-01); REST `/api/models/resources/*`; UI ModelsTab `ResourcesPanel`.
+- **R-072 · LOC-05 — модельный реестр**: `core/model_registry.py` (size/quant/last_used/usage_count/purposes chat|vision|STT/TTS/code), `data/models/registry.json` (envelope STORAGE_CONTRACT §8.1, fail closed; runtime в .gitignore, в git — README); `touch()` из каждого `_record_run`; REST `/api/models/registry/*`; UI-редактор в ModelsTab `RegistryPanel`.
+- **SSRF**: закрыт gap аудита R-066 п.4.1 — `validate_url` в `/api/bionic/models` и `/api/ollama/models`.
+- **Тесты**: `tests/test_providers_profile.py`, `tests/test_model_registry.py` (fake-server probe, SSRF, claims/приоритеты VRAM, envelope fail-closed, e2e origin-guard 403/200); регрессии test_engine/test_ai02/test_router_*/test_audit_lane10 зелёные.

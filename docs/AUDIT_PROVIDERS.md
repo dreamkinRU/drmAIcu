@@ -53,3 +53,11 @@
 4. P3 — `provider_protocols()` уже отдаёт factual matrix; использовать её как вход R-069 (unification локальных провайдеров) и R-090 (VB-01, аудит 429/401/квот — см. §8.6).
 
 Ссылки: R-066 (§8.1), dependent R-069..R-073 (§8.2), R-090 (§8.6), ADR-09/ADR-12/ADR-16 (§2), тесты-инварианты `tests/test_audit_lane10.py` + валидаторы `core/audit/__init__.py`.
+
+## 6. Реализовано в v3.19.22 — lane17 LOCAL-CORE (issue #137): R-069..R-072
+
+- R-069 (LOC-02): единый профиль локального провайдера — `core/providers_profile.py`; `agent_engine.PROVIDER_PROTOCOL_META` строится из него (unification AI-02, п.4.4 выше); REST `/api/providers/{profiles,policy,probe}`; UI ProvidersTab (профиль + health + деградации + TTFT).
+- R-070 (LOC-03): ADR-09 ACCEPTED — local-first по умолчанию, cloud только opt-in `allow_cloud` (пометка в UI/логах) или quota 429 (ADR-12); matrix `lookup` `allow_cloud:false`.
+- R-071 (LOC-04): VRAM/resources — `resource_view()`/claims с приоритетами screen>voice>agents>router через ResourceGovernor; `unsupported ≠ 0` (OBS-01); REST `/api/models/resources/*`; UI ModelsTab.
+- R-072 (LOC-05): реестр моделей `core/model_registry.py` (`data/models/registry.json`, envelope STORAGE_CONTRACT §8.1); UI-редактор в ModelsTab; REST `/api/models/registry/*`.
+- П.4.1 (SSRF-gap) закрыт в зоне lane17: `validate_url` добавлен в `/api/bionic/models` и `/api/ollama/models` (`api/routes_providers.py`).

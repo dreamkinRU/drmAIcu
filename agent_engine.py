@@ -13,6 +13,7 @@ from typing import List, Dict, AsyncGenerator
 import traceback
 from version import VERSION as MASS_VERSION
 from core import obs as _obs
+from core import providers_profile as _pp
 from core.plugins.confirmations import ConfirmationManager, ConfirmationError
 from core.plugins.permissions import permission_level
 
@@ -25,34 +26,9 @@ GATEWAY_TTL_SECONDS = 900
 JUDGE_CRITERIA = ['comparative_analysis', 'correctness', 'completeness', 'logic', 'practical_value']
 
 # AI-02 (R-019): статическая матрица протоколов провайдеров (base_url/ключи подставляются из config).
-PROVIDER_PROTOCOL_META = {
-    'ollama': {'kind': 'local', 'protocol': 'ollama-native', 'streaming': 'native', 'auth': 'none',
-               'health_path': '/api/tags', 'timeout_sec': 120.0,
-               'url_key': 'ollama_url', 'default_url': 'http://127.0.0.1:11434',
-               'limits': 'num_ctx/num_predict/temperature via get_model_settings (clamped)'},
-    'bionic': {'kind': 'local', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'optional',
-               'health_path': '/models', 'timeout_sec': 120.0,
-               'url_key': 'bionic_url', 'default_url': 'http://localhost:1235/v1', 'limits': None},
-    'lmstudio': {'kind': 'local', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'optional',
-                 'health_path': '/models', 'timeout_sec': 120.0,
-                 'url_key': 'lmstudio_url', 'default_url': 'http://localhost:1234/v1', 'limits': None},
-    'strata': {'kind': 'local', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'optional',
-               'health_path': '/models', 'timeout_sec': 120.0,
-               'url_key': 'strata_url', 'default_url': 'http://127.0.0.1:47831/v1', 'limits': None},
-    'groq': {'kind': 'cloud', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'required',
-             'health_path': '/models', 'timeout_sec': 60.0,
-             'base_url': 'https://api.groq.com/openai/v1', 'key': 'groq_api_key', 'limits': None},
-    'openrouter': {'kind': 'cloud', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'required',
-                   'health_path': '/models', 'timeout_sec': 60.0,
-                   'base_url': 'https://openrouter.ai/api/v1', 'key': 'openrouter_api_key', 'limits': None},
-    'together': {'kind': 'cloud', 'protocol': 'openai-compatible', 'streaming': 'sse', 'auth': 'required',
-                 'health_path': '/models', 'timeout_sec': 60.0,
-                 'base_url': 'https://api.together.xyz/v1', 'key': 'together_api_key', 'limits': None},
-    'huggingface': {'kind': 'cloud', 'protocol': 'hf-inference', 'streaming': 'none', 'auth': 'required',
-                    'health_path': '/api/whoami-v2', 'timeout_sec': 60.0, 'key': 'hf_api_key', 'limits': None},
-    'gemini': {'kind': 'cloud', 'protocol': 'gemini-native', 'streaming': 'native', 'auth': 'required',
-               'health_path': '/v1beta/models', 'timeout_sec': 60.0, 'key': 'gemini_api_key', 'limits': None},
-}
+# AI-02 (R-019) + lane17 R-069 (LOC-02): матрица протоколов — single source of truth в
+# core.providers_profile (unification-план AI-02, R-066 п.4); base_url/ключи подставляются из config.
+PROVIDER_PROTOCOL_META = _pp.protocol_meta_all()
 
 
 def _prompt_sha(prompt):
@@ -414,19 +390,24 @@ class AgentEngine:
         self.config = config
         self.log = kwargs.get('log_callback', lambda msg, lvl: print(f"[{lvl}] {msg}"))
 
+        # lane17 R-070 (LOC-03, ADR-09 ACCEPTED): local-first жёстко; cloud — только явный opt-in (allow_cloud).
+        self.policy = _pp.policy(config)
+        allow_cloud = self.policy['allow_cloud']
+
         self.providers = {
             'ollama': True,
             'bionic': True,
             'lmstudio': True,
             'strata': True,
-            'groq': bool(config.get('groq_api_key', '').strip()),
-            'huggingface': bool(config.get('hf_api_key', '').strip()),
-            'openrouter': bool(config.get('openrouter_api_key', '').strip()),
-            'gemini': bool(config.get('gemini_api_key', '').strip()),
-            'together': bool(config.get('together_api_key', '').strip())
+            'groq': bool(config.get('groq_api_key', '').strip()) and allow_cloud,
+            'huggingface': bool(config.get('hf_api_key', '').strip()) and allow_cloud,
+            'openrouter': bool(config.get('openrouter_api_key', '').strip()) and allow_cloud,
+            'gemini': bool(config.get('gemini_api_key', '').strip()) and allow_cloud,
+            'together': bool(config.get('together_api_key', '').strip()) and allow_cloud
         }
 
         self.log(f"Agent engine v{MASS_VERSION} initialized", "SUCCESS")
+        self.log(f"[ADR-09] local-first: ON; cloud: {'OPT-IN ON' if allow_cloud else 'OFF (только fallback по quota 429, ADR-12)'}", "INFO")
         self.log("Available providers:", "INFO")
         for provider, active in self.providers.items():
             status = "OK" if active else "NO"
@@ -475,6 +456,14 @@ class AgentEngine:
         return [{'order': i + 1, 'provider': c['provider'], 'model': c['model'], 'name': c['name']}
                 for i, c in enumerate(self._get_candidates())]
 
+    def local_policy(self) -> Dict:
+        """lane17 R-070 (ADR-09): политика local-first (cloud — только opt-in allow_cloud)."""
+        return _pp.policy(self.config)
+
+    def provider_profiles(self) -> Dict:
+        """lane17 R-069 (LOC-02): единый профиль провайдеров (capabilities/лимиты/health/TTFT/ресурсы) для UI."""
+        return _pp.profile_snapshot(self.config, engine=self)
+
     def _record_run(self, mode: str, provider, model, elapsed, ttft, tokens, tps, provenance=None) -> Dict:
         """AI-02/AI-03: метрики запуска (TTFT/elapsed/tps) + provenance — в историю и core.obs (OBS-01)."""
         entry = {
@@ -490,6 +479,11 @@ class AgentEngine:
         self.run_history.append(entry)
         try:
             _obs.record_run(entry)
+        except Exception:
+            pass
+        try:
+            from core import model_registry as _mr
+            _mr.get_registry().touch(entry['provider'], entry['model'], tokens=entry['tokens'])
         except Exception:
             pass
         return entry
@@ -581,6 +575,8 @@ class AgentEngine:
             }
 
     def _get_candidates(self) -> List[Dict]:
+        # lane17 R-070 (ADR-09): local-first — локальные провайдеры всегда первые в цепочке;
+        # cloud — только при opt-in (allow_cloud) и идут после локальных.
         candidates = []
 
         if self.providers['ollama']:
@@ -588,6 +584,13 @@ class AgentEngine:
                 {"provider": "ollama", "model": "qwen2.5-coder:1.5b", "name": "Ollama: Qwen 1.5B"},
                 {"provider": "ollama", "model": "qwen2.5-coder:14b", "name": "Ollama: Qwen 14B"}
             ])
+
+        if self.providers['lmstudio']:
+            candidates.append({"provider": "lmstudio", "model": "", "name": "LM Studio: default"})
+        if self.providers['bionic']:
+            candidates.append({"provider": "bionic", "model": "", "name": "Bionic: default"})
+        if self.providers['strata']:
+            candidates.append({"provider": "strata", "model": "", "name": "Strata: default"})
 
         if self.providers['groq']:
             candidates.extend([
@@ -620,13 +623,6 @@ class AgentEngine:
                 {"provider": "huggingface", "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "name": "HF: Qwen 32B"}
             ])
 
-        if self.providers['bionic']:
-            candidates.append({"provider": "bionic", "model": "", "name": "Bionic: default"})
-        if self.providers['lmstudio']:
-            candidates.append({"provider": "lmstudio", "model": "", "name": "LM Studio: default"})
-        if self.providers['strata']:
-            candidates.append({"provider": "strata", "model": "", "name": "Strata: default"})
-
         return candidates
 
     def _get_judge_model(self) -> Dict:
@@ -648,10 +644,12 @@ class AgentEngine:
         num_ctx = int(m_cfg.get("num_ctx", default_ctx) or default_ctx)
         num_predict = int(m_cfg.get("num_predict", 2048) or 2048)
         temperature = float(m_cfg.get("temperature", 0.25) if m_cfg.get("temperature") is not None else 0.25)
+        bounds = (_pp.profile_of('ollama') or {}).get('limits_bounds') or {
+            "num_ctx": [512, 131072], "num_predict": [128, 16384], "temperature": [0.0, 2.0]}
         return {
-            "num_ctx": max(512, min(131072, num_ctx)),
-            "num_predict": max(128, min(16384, num_predict)),
-            "temperature": max(0.0, min(2.0, temperature)),
+            "num_ctx": max(bounds["num_ctx"][0], min(bounds["num_ctx"][1], num_ctx)),
+            "num_predict": max(bounds["num_predict"][0], min(bounds["num_predict"][1], num_predict)),
+            "temperature": max(bounds["temperature"][0], min(bounds["temperature"][1], temperature)),
         }
 
     def verify_code_draft(self, draft_text: str = "") -> List[str]:

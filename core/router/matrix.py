@@ -124,6 +124,7 @@ class CapabilityMatrix:
         self._models = {}
         self._stats = {'total_runs': 0, 'local_runs': 0, 'total_tokens': 0, 'local_tokens': 0, 'lookups': 0}
         self._vram_free_gb = None
+        self._vram_supported = None
         self._vram_sampled_at = 0.0
         self._load_error = ''
         self._load()
@@ -252,10 +253,14 @@ class CapabilityMatrix:
                 vram = obs.sample_resources().get('vram') or {}
                 if vram.get('supported'):
                     self._vram_free_gb = round(float(vram.get('total_gb') or 0) - float(vram.get('used_gb') or 0), 1)
+                    self._vram_supported = True
                 else:
+                    # OBS-01: unsupported != 0 — None, фильтр VRAM не применяется
                     self._vram_free_gb = None
+                    self._vram_supported = False
             except Exception:
                 self._vram_free_gb = None
+                self._vram_supported = None
             self._vram_sampled_at = now
             return self._vram_free_gb
 
@@ -282,6 +287,8 @@ class CapabilityMatrix:
         task = task if isinstance(task, dict) else {}
         required = self._required_capabilities(task)
         ctx_tokens = int(task.get('context_tokens') or 0)
+        # lane17 R-070 (ADR-09): allow_cloud=False — cloud исключён из рассмотрения (только opt-in)
+        allow_cloud = task.get('allow_cloud', None)
         with self._lock:
             models = list(self._models.values())
             vram_free = self._vram_free_gb
@@ -303,6 +310,9 @@ class CapabilityMatrix:
                     skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'vram'})
                     continue
             if m['kind'] == 'cloud':
+                if allow_cloud is False:
+                    skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'cloud:opt-in(ADR-09)'})
+                    continue
                 rem = quota.remaining(m['provider'])
                 if rem.get('hard_stopped'):
                     skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'quota:' + str(rem.get('reason', ''))})
@@ -323,7 +333,7 @@ class CapabilityMatrix:
             self._stats['lookups'] = int(self._stats.get('lookups', 0)) + 1
         if scored:
             best = scored[0]['entry']
-            reason_parts = ['local-first' if best['kind'] == 'local' else 'cloud (нет локального кандидата или он заблокирован VRAM/quota)']
+            reason_parts = ['local-first (ADR-09)' if best['kind'] == 'local' else 'cloud (нет локального кандидата или он заблокирован VRAM/quota; opt-in ADR-09)']
             reason_parts.append('capabilities=%s' % ','.join(sorted(required)))
             if skipped:
                 reason_parts.append('skipped: ' + '; '.join('%s(%s)' % (s['key'], s['why']) for s in skipped[:4]))
@@ -416,6 +426,8 @@ class CapabilityMatrix:
             stats = dict(self._stats)
             stats['models'] = len(self._models)
             stats['vram_free_gb'] = self._vram_free_gb
+            stats['vram_supported'] = self._vram_supported
+            stats['policy'] = {'local_first': True, 'cloud': 'opt-in (ADR-09); fallback только quota 429 (ADR-12)'}
             stats['load_error'] = self._load_error
             total_runs = int(stats.get('total_runs', 0))
             local_runs = int(stats.get('local_runs', 0))
