@@ -24,7 +24,9 @@ from collections import deque
 from guards import atomic_write_json, is_link_or_reparse, load_json_storage, storage_envelope
 
 from . import contract_v2
+from . import import_guard
 from .contract_v2 import FILES_NAMESPACE, contract_version_of, normalize_access, validate_contract
+from .import_guard import DEFAULT_ACCESS, ReviewTokenStore
 from .models import (CAPABILITY_ID_RE, RP_SKILL_ID, SKILL_FORMAT_VERSION, SkillCapability, SkillRecord,
                      parse_frontmatter)
 from .schema import validate_params, validate_schema
@@ -116,6 +118,10 @@ class SkillManager:
         self._latencies = deque(maxlen=LATENCY_WINDOW)
         self._exec_count = 0
         self._exec_errors = 0
+        # R-076 (lane14): single-use review tokens для import-before-trust + кэш имён из index.json (для imported-флага)
+        self._reviews = ReviewTokenStore()
+        self._index_sig = None
+        self._index_names_cache = set()
         self.reload()
 
     # ------------------------------------------------------------- paths / load
@@ -207,6 +213,7 @@ class SkillManager:
         except OSError:
             names = []
         seen = set()
+        indexed = self._index_imported()
         for name in names:
             p = os.path.join(self.skills_dir, name)
             if not os.path.isdir(p) or is_link_or_reparse(p):
@@ -215,8 +222,11 @@ class SkillManager:
             sig = self._sig(p)
             old = self._cache.get(name)
             if not force and old is not None and old.sig == sig:
+                old.imported = name in indexed
                 continue
-            self._cache[name] = self._load_skill_dir(name, p, sig)
+            rec = self._load_skill_dir(name, p, sig)
+            rec.imported = name in indexed
+            self._cache[name] = rec
         for name in list(self._cache):
             if name not in seen:
                 del self._cache[name]
@@ -274,13 +284,17 @@ class SkillManager:
                         level = permission_level(permission)
                     except Exception:
                         level = None
-                access = c.access or (level.upper() if level else None)
+                # R-067 fix (doc-vs-code, только core/skills): level — нормализованный класс доступа
+                # ('read'/'write'/'critical'), а не полная строка permission; R-076: импортированный пакет
+                # без явного access получает минимальный default READ (а не резолв из gateway level).
+                access = c.access or (DEFAULT_ACCESS if rec.imported else (level.upper() if level else None))
                 out.append({
                     'id': '%s.%s' % (rec.name, c.name),
                     'name': c.name,
                     'target': c.target,
                     'skill': rec.name,
                     'permission': permission,
+                    'level': level,
                     'policy': policy,
                     'access': access,
                     'contract_version': rec.contract_version,
@@ -617,6 +631,26 @@ class SkillManager:
             return {}, None
         return None, '%s: %s' % (res['state'], res.get('error', ''))
 
+    def _index_imported(self):
+        """R-076: имена ИМПОРТИРОВАННЫХ пакетов из index.json (запись с rev/imported_at или source != 'local';
+        кэш по сигнатуре файла) — для imported-флага SkillRecord и default access READ."""
+        try:
+            st = os.stat(self.index_path)
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return set()
+        if self._index_sig != sig:
+            packages, err = self._load_index()
+            names = set()
+            if not err and isinstance(packages, dict):
+                for n, e in packages.items():
+                    if isinstance(e, dict) and (e.get('rev') or e.get('imported_at')
+                                                or (e.get('source') not in (None, 'local'))):
+                        names.add(n)
+            self._index_names_cache = names
+            self._index_sig = sig
+        return self._index_names_cache
+
     def _save_index(self, packages):
         payload = storage_envelope(INDEX_OWNER, {'packages': packages}, INDEX_SCHEMA_VERSION)
         atomic_write_json(self.index_path, payload)
@@ -656,40 +690,127 @@ class SkillManager:
                 'index': {'schema_version': INDEX_SCHEMA_VERSION, 'owner': INDEX_OWNER,
                           'packages': packages or {}}}
 
-    def import_package(self, source, source_label=None, signed=False):
-        """SKILL-04 (R-041): импорт локального пакета = diff rev/validate + sha256 в index.json.
+    def preview_import(self, source):
+        """R-076 (lane14 SKILL-IMPORT, issue #134): diff-просмотр пакета ДО установки — никаких записей на диск.
 
-        R-075 (lane12 SKILL2): пакеты с file-skill capabilities (`files.*`) принимаются ТОЛЬКО как
-        signed marketplace package (signed=True из core/skills/marketplace после rev/validate) —
-        иначе fail closed `marketplace_required`.
-
-        Injection отключен: пакет может содержать только skill.md + tool.schema.json (никакого кода,
-        никаких symlink/reparse); публикация вне v1.0 не поддерживается (ADR-07) \u2014 только локальный индекс.
+        scan (injection fail closed) + sha256 + manifest verify (если есть — всегда) + sandbox contract
+        (lazy, fail closed если недоступен) + contract validate + unified diff vs текущей установки.
+        Возвращает single-use `review_token` (TTL 15 мин, привязка к source + content hash),
+        который можно предъявить в `import_package(review_token=...)`.
         """
-        src = os.path.realpath(str(source or ''))
-        if not src or not os.path.isdir(src) or is_link_or_reparse(src):
+        src = str(source or '').strip()
+        if not src:
             return {'success': False, 'code': 'invalid_source',
-                    'error': 'source must be a local package directory'}
-        for root, dirs, files in os.walk(src):
-            for d in dirs:
-                if is_link_or_reparse(os.path.join(root, d)):
-                    return {'success': False, 'code': 'injection_rejected',
-                            'error': 'package contains a link: %s' % os.path.relpath(os.path.join(root, d), src)}
-            for fn in files:
-                fp = os.path.join(root, fn)
-                rel = os.path.relpath(fp, src).replace(os.sep, '/')
-                if rel not in PACKAGE_ALLOWED_FILES:
-                    return {'success': False, 'code': 'injection_rejected',
-                            'error': 'package file not allowed: %s (only %s; skill code is never executed)'
-                                     % (rel, ', '.join(sorted(PACKAGE_ALLOWED_FILES)))}
-                if is_link_or_reparse(fp):
-                    return {'success': False, 'code': 'injection_rejected',
-                            'error': 'package file is a link: %s' % rel}
+                    'error': 'source required (local package directory or .zip)'}
+
+        def _current(name):
+            try:
+                if self.get(name) is not None:
+                    cur = self.source(name)
+                    return {SKILL_MD: cur[0], TOOL_SCHEMA: cur[1]}
+            except Exception:
+                pass
+            return {}
+
+        rep = import_guard.review_package(src, self.base, current_provider=_current)
+        out = {'success': bool(rep.get('ok')), 'code': rep.get('code'), 'error': rep.get('error'),
+               'source': rep.get('source'), 'name': rep.get('name'), 'version': rep.get('version'),
+               'files': rep.get('files'), 'content_hash': rep.get('content_hash'),
+               'diff': rep.get('diff'), 'changed': rep.get('changed'), 'errors': rep.get('errors') or [],
+               'signed': bool(rep.get('signed')), 'checks': rep.get('checks')}
+        if rep.get('files'):
+            issued = self._reviews.issue(rep['source'], rep['content_hash'])
+            out['review_token'] = issued['token']
+            out['review_token_ttl'] = issued['ttl']
+        return out
+
+    def validate_installed(self, name):
+        """R-076: rev/validate установленного пакета — sha256 файлов на диске vs index.json (read-only, fail closed report)."""
         try:
-            content = _read_text(os.path.join(src, SKILL_MD))
-            schema_text = _read_text(os.path.join(src, TOOL_SCHEMA))
-        except Exception as e:
-            return {'success': False, 'code': 'invalid_package', 'error': 'package unreadable: %s' % e}
+            p = self.skill_path(name)
+        except ValueError as e:
+            return {'success': False, 'code': 'invalid_name', 'error': str(e)}
+        if not os.path.isdir(p) or is_link_or_reparse(p):
+            return {'success': False, 'code': 'not_found', 'error': 'skill not found: %s' % name}
+        packages, err = self._load_index()
+        if err:
+            return {'success': False, 'code': 'index_unavailable', 'error': err}
+        entry = packages.get(name) if isinstance(packages, dict) else None
+        actual = {}
+        for rel in (SKILL_MD, TOOL_SCHEMA):
+            fp = os.path.join(p, rel)
+            if os.path.isfile(fp) and not is_link_or_reparse(fp):
+                actual[rel] = _sha256_file(fp)
+        if not isinstance(entry, dict):
+            return {'success': True, 'ok': True, 'indexed': False, 'name': name,
+                    'note': 'not in index (local create/update)', 'files': actual}
+        expected = entry.get('files') if isinstance(entry.get('files'), dict) else {}
+        mismatches = {}
+        for rel in sorted(set(expected) | set(actual)):
+            if expected.get(rel) != actual.get(rel):
+                mismatches[rel] = {'expected': expected.get(rel), 'actual': actual.get(rel)}
+        rec = self.get(name)
+        valid = bool(rec is not None and rec.valid)
+        return {'success': True, 'ok': not mismatches and valid, 'indexed': True, 'name': name,
+                'rev': entry.get('rev'), 'version': entry.get('version', ''),
+                'mismatches': mismatches, 'valid': valid,
+                'errors': list(rec.errors) if rec is not None else ['not loaded']}
+
+    def import_package(self, source, source_label=None, signed=False, review_token=None, sandbox_verified=False):
+        """SKILL-04 (R-041) + R-076 (lane14 SKILL-IMPORT, issue #134): импорт пакета БЕЗ доверия к коду.
+
+        Пакет = данные (skill.md + tool.schema.json [+ manifest.json]); код пакета никогда не исполняется.
+        Пайплайн (все шаги fail closed, `core/skills/import_guard.py`):
+        scan (allowlist + symlink/reparse + zip-traversal + лимиты) → sha256/content hash →
+        [review_token: single-use, привязка к source+hash] → manifest.json: подпись+hash проверяются ВСЕГДА
+        (verified → signed=True) → sandbox-контракт `core.sandbox.verify_package` (lazy; недоступен → fail closed;
+        `sandbox_verified=True` — sandbox уже проверен вызывающим, например marketplace) →
+        contract validate → staging → rev-бэкап → запись → повторный hash установленных файлов (rev/validate
+        обязателен, mismatch → rollback `hash_mismatch`) → index.json {files sha256, rev, revs, signed, ...} + audit.
+
+        R-075 (lane12 SKILL2): пакеты с file-skill capabilities (`files.*`) принимаются ТОЛЬКО как signed
+        marketplace package — иначе fail closed `marketplace_required`.
+        Разрешения по умолчанию минимальные: импортированный пакет без явного access → READ (R-076).
+        """
+        src = os.path.realpath(str(source or '').strip())
+        files, code, report = import_guard.scan_package(src, allow_manifest=True)
+        if files is None:
+            return {'success': False, 'code': code,
+                    'error': report[-1] if report else (code or 'invalid source'), 'errors': list(report)}
+        hashes = import_guard.hash_files(files)
+        content_hash = import_guard.content_hash_of(hashes)
+        if review_token is not None:
+            ok_tok, terr = self._reviews.consume(review_token, src, content_hash)
+            if not ok_tok:
+                return {'success': False, 'code': 'review_token_invalid', 'error': terr}
+        # вызывающий (marketplace после rev/validate, или signed=True) уже проверил sandbox-контракт
+        caller_verified = sandbox_verified or signed
+        manifest = import_guard.verify_manifest(src, self.base)
+        if manifest.get('present') and not manifest.get('ok'):
+            return {'success': False, 'code': manifest.get('reason') or 'signature_invalid',
+                    'error': 'manifest verification failed (fail closed, R-076): %s' % manifest.get('reason')}
+        if manifest.get('present') and manifest.get('ok'):
+            signed = True
+        sandbox_info = {'ok': True, 'reason': 'verified_by_caller', 'signer': ''}
+        if not caller_verified:
+            sv = import_guard.sandbox_verify(src)
+            sandbox_info = {'ok': bool(sv.get('ok')), 'reason': sv.get('reason') or '',
+                            'signer': sv.get('signer') or ''}
+            if sv.get('reason') in import_guard.SANDBOX_FAIL_CLOSED_REASONS:
+                return {'success': False, 'code': sv['reason'],
+                        'error': 'sandbox contract fail closed (R-076): %s' % sv['reason']}
+            if signed and not sv.get('ok'):
+                return {'success': False, 'code': sv.get('reason') or 'sandbox_rejected',
+                        'error': 'sandbox rejected signed package: %s' % (sv.get('reason') or '')}
+            if signed and sv.get('hash') and manifest.get('hash') and sv['hash'] != manifest['hash']:
+                return {'success': False, 'code': 'hash_mismatch',
+                        'error': 'sandbox hash does not match manifest hash'}
+        try:
+            content = files[SKILL_MD].decode('utf-8')
+            schema_text = files[TOOL_SCHEMA].decode('utf-8')
+        except UnicodeDecodeError as e:
+            return {'success': False, 'code': 'invalid_package',
+                    'error': 'package files must be UTF-8: %s' % e}
         errors, meta, _schema = self._validate_pair(None, content, schema_text, allow_file_caps=signed)
         name = meta.get('name') if isinstance(meta, dict) else None
         if not isinstance(name, str) or not RP_SKILL_ID.match(name or ''):
@@ -702,45 +823,93 @@ class SkillManager:
                              % (blocked, name)}
         if errors:
             return {'success': False, 'code': 'invalid_skill', 'errors': errors}
+        checks = {'injection': {'ok': True, 'reason': 'ok', 'files': sorted(files)},
+                  'manifest': {'present': bool(manifest.get('present')), 'ok': manifest.get('ok'),
+                               'reason': manifest.get('reason'), 'signer': manifest.get('signer'),
+                               'hash': manifest.get('hash')},
+                  'sandbox': sandbox_info,
+                  'access_default': DEFAULT_ACCESS}
         staging = os.path.join(self.skills_dir, '.staging', name)
         shutil.rmtree(staging, ignore_errors=True)
-        shutil.copytree(src, staging)
+        os.makedirs(staging, exist_ok=True)
         try:
+            for rel in sorted(files):
+                fp = os.path.join(staging, rel)
+                fd = os.open(fp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_BINARY', 0)
+                             | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+                with os.fdopen(fd, 'wb') as f:
+                    f.write(files[rel])
             p = self.skill_path(name)
             exists = os.path.isdir(p) and not is_link_or_reparse(p)
-            cur = self.source(name) if exists else ('', '')
             diff = self.preview_diff(name, content, schema_text)['diff']
             rev = time.strftime('%Y%m%dT%H%M%S') + '-' + uuid.uuid4().hex[:8]
+
+            def _rollback():
+                if exists:
+                    self._restore_backup(name, rev)
+                else:
+                    shutil.rmtree(p, ignore_errors=True)
+                shutil.rmtree(staging, ignore_errors=True)
+                self._sync()
+
             if exists:
                 self._backup_current(name, rev)
-            if exists:
                 shutil.rmtree(p, ignore_errors=True)
-            shutil.copytree(staging, p)
+            os.makedirs(p, exist_ok=True)
+            if is_link_or_reparse(p):
+                shutil.rmtree(p, ignore_errors=True)
+                shutil.rmtree(staging, ignore_errors=True)
+                return {'success': False, 'code': 'invalid_path',
+                        'error': 'skill path is a link/reparse point'}
+            for rel in sorted(files):
+                shutil.copyfile(os.path.join(staging, rel), os.path.join(p, rel))
             shutil.rmtree(staging, ignore_errors=True)
             self._sync()
             rec = self._cache.get(name)
             if rec is None or rec.errors:
-                if exists:
-                    self._restore_backup(name, rev)
-                    self._sync()
-                else:
-                    shutil.rmtree(p, ignore_errors=True)
-                    self._sync()
+                _rollback()
                 return {'success': False, 'code': 'invalid_skill', 'rolled_back': exists,
                         'errors': rec.errors if rec else ['load failed']}
-            files = {rel: _sha256_file(os.path.join(p, rel)) for rel in (SKILL_MD, TOOL_SCHEMA)}
+            # R-076: rev/validate обязателен — повторно хэшируем установленные файлы и сверяем с пакетом
+            installed = {rel: _sha256_file(os.path.join(p, rel)) for rel in (SKILL_MD, TOOL_SCHEMA)}
+            if installed != {rel: hashes[rel] for rel in (SKILL_MD, TOOL_SCHEMA)}:
+                _rollback()
+                return {'success': False, 'code': 'hash_mismatch', 'rolled_back': exists,
+                        'error': 'installed files hash mismatch after import (fail closed)'}
             packages, ierr = self._load_index()
             if ierr:
+                _rollback()
                 return {'success': False, 'code': 'index_unavailable', 'error': ierr}
-            packages[name] = {
+            prev = packages.get(name) if isinstance(packages.get(name), dict) else {}
+            revs = [r for r in (prev.get('revs') or ([prev['rev']] if prev.get('rev') else []))
+                    if isinstance(r, str)]
+            revs.append(rev)
+            entry = {
                 'version': meta.get('version', ''),
-                'files': files,
+                'files': installed,
                 'source': source_label or src,
                 'imported_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                'rev': rev,
+                'revs': revs[-50:],
+                'signed': signed,
+                'manifest_hash': manifest.get('hash') if manifest.get('present') else None,
+                'content_hash': content_hash,
             }
+            packages[name] = entry
             self._save_index(packages)
-            return {'success': True, 'name': name, 'rev': rev, 'diff': diff,
-                    'entry': packages[name], 'skill': rec.public(details=True)}
+            self._index_sig = None
+            try:
+                from . import provenance
+                provenance.record(self.base, {
+                    'event': 'import', 'name': name, 'version': entry['version'], 'rev': rev,
+                    'source': entry['source'], 'hash': content_hash, 'signed': signed,
+                    'signer': manifest.get('signer'), 'sandbox': sandbox_info.get('reason') or 'ok',
+                    'reviewed': review_token is not None,
+                })
+            except Exception:
+                pass
+            return {'success': True, 'name': name, 'rev': rev, 'diff': diff, 'entry': entry,
+                    'checks': checks, 'skill': rec.public(details=True)}
         except ValueError as e:
             shutil.rmtree(staging, ignore_errors=True)
             return {'success': False, 'code': 'invalid_name', 'error': str(e)}

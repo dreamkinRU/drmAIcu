@@ -443,7 +443,8 @@ class Marketplace:
                     f.write(files[rel])
             # R-075 (lane12 SKILL2): signed=True — package прошёл rev/validate (подпись + revocation + sandbox),
             # поэтому file-skill capabilities (files.*) допустимы; unsigned local import отклоняется manager'ом.
-            r = mgr.import_package(staging, source_label=str(path), signed=True)
+            # R-076 (lane14): sandbox-контракт уже проверен выше на исходном path → sandbox_verified=True.
+            r = mgr.import_package(staging, source_label=str(path), signed=True, sandbox_verified=True)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
         if not r.get('success'):

@@ -859,6 +859,7 @@ export interface SkillCapabilityInfo {
   target: string;
   skill?: string;
   permission?: string | null;
+  level?: string | null;
   policy?: string | null;
   access?: string | null;
   contract_version?: string;
@@ -934,6 +935,11 @@ export interface SkillIndexEntry {
   source?: string;
   imported_at?: string;
   updated_at?: string;
+  rev?: string;
+  revs?: string[];
+  signed?: boolean;
+  manifest_hash?: string | null;
+  content_hash?: string;
 }
 
 export interface SkillIndex {
@@ -961,7 +967,51 @@ export interface SkillImportResult {
   diff?: string;
   entry?: SkillIndexEntry;
   errors?: string[];
+  signed?: boolean;
+  checks?: SkillImportChecks;
   skill?: SkillInfo;
+}
+
+// === SKILL-04 import-before-trust (R-076, lane14, issue #134) ===
+
+export interface SkillImportChecks {
+  injection: { ok: boolean; reason?: string; files?: string[] };
+  manifest: { present: boolean; ok?: boolean | null; reason?: string | null; signer?: string | null; hash?: string | null };
+  sandbox: { ok: boolean; reason?: string; signer?: string };
+  access_default?: string;
+}
+
+export interface SkillImportPreviewResult {
+  success: boolean;
+  code?: string | null;
+  error?: string;
+  errors?: string[];
+  source?: string;
+  name?: string;
+  version?: string;
+  files?: Record<string, string>;
+  content_hash?: string;
+  diff?: string;
+  changed?: boolean;
+  signed?: boolean;
+  checks?: SkillImportChecks;
+  review_token?: string;
+  review_token_ttl?: number;
+}
+
+export interface SkillVerifyResult {
+  success: boolean;
+  code?: string;
+  error?: string;
+  ok?: boolean;
+  indexed?: boolean;
+  name?: string;
+  rev?: string;
+  version?: string;
+  mismatches?: Record<string, { expected?: string; actual?: string }>;
+  valid?: boolean;
+  errors?: string[];
+  note?: string;
 }
 
 export interface MarketplaceProvenance {
