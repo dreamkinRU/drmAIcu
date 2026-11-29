@@ -1140,6 +1140,58 @@ export interface VoiceTtsConfigResponse {
   loop?: Record<string, unknown>;
 }
 
+// === Voice lane24 (§8.4, issue #154): R-082 intent-слой — текст/речь → intent+entities → capability через Gateway ===
+
+export interface VoiceIntentModelInfo {
+  provider?: string;
+  model?: string;
+  reason?: string;
+}
+
+export interface VoiceIntentParsed {
+  ok: boolean;
+  code?: string;
+  schema_version?: number;
+  source?: string;
+  correlation_id?: string;
+  text?: string;
+  intent: string;
+  entities?: Record<string, unknown>;
+  confidence?: number;
+  capability?: string | null;
+  level?: string | null;
+  params?: Record<string, unknown>;
+  requires_confirmation?: boolean;
+  parser?: string;
+  model?: VoiceIntentModelInfo | null;
+  parse_ms?: number;
+  clarify?: string | null;
+  error?: string;
+}
+
+export interface VoiceIntentParseResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  parsed?: VoiceIntentParsed;
+}
+
+export interface VoiceIntentRunResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  intent?: string;
+  capability?: string | null;
+  params?: Record<string, unknown>;
+  action?: unknown;
+  confirmation_required?: boolean;
+  requires_confirmation?: boolean;
+  clarify?: string;
+  parsed?: VoiceIntentParsed;
+}
+
 // === Навыки (SKILL, lane3 Phase B: R-038..R-041) — markdown-first, capabilities через Gateway ===
 
 export interface SkillCapabilityInfo {
