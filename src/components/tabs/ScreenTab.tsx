@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import ScreenUiaActionsPanel from './ScreenUiaActionsPanel';
 import type {
   ScreenCaptureResponse,
   ScreenDescribeResponse,
@@ -406,6 +407,9 @@ export default function ScreenTab() {
           <div className="text-[11px] text-gray-400">summary: {indexStatus.latest.summary}</div>
         )}
       </div>
+
+      {/* lane22 SCREEN-UIA2 (issue #147): R-087 — UIA-first действия (клик/ввод/hotkeys), vision-fallback */}
+      <ScreenUiaActionsPanel />
     </div>
   );
 }

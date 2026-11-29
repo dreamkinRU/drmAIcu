@@ -422,3 +422,45 @@ def latest():
 
 def query(q, limit=20):
     return get_indexer().query(q, limit=limit)
+
+
+# --- lane22 SCREEN-UIA2 (issue #147): R-087 — vision-index → UIA element --------
+
+
+def uia_needles(el):
+    """
+    R-087: из element vision-индекса — needle-строки для UIA-first резолва (match по UIA Name/AutomationId):
+    сначала label, затем text (нормализованные дубликаты убраны, max 4).
+    """
+    if not isinstance(el, dict):
+        return []
+    out = []
+    for field in ('label', 'text'):
+        v = str(el.get(field) or '').strip()
+        if v and _gate.normalize(v) not in [_gate.normalize(n) for n in out]:
+            out.append(v)
+    return out[:4]
+
+
+def resolve(q, limit=10):
+    """
+    R-087: query индекса + для каждого element-match — uia_needles (для UIA-first) и point (центр bbox_abs).
+    -> {'query', 'matches': [..., {'uia_needles', 'point'}], 'scanned_docs'}.
+    """
+    res = get_indexer().query(q, limit=limit)
+    matches = []
+    for m in res.get('matches') or []:
+        m = dict(m) if isinstance(m, dict) else {'label': str(m)}
+        if m.get('kind') == 'element':
+            m['uia_needles'] = uia_needles(m)
+            bbox = m.get('bbox_abs')
+            if isinstance(bbox, (list, tuple)) and len(bbox) == 4:
+                try:
+                    m['point'] = [int(round((float(bbox[0]) + float(bbox[2])) / 2)),
+                                  int(round((float(bbox[1]) + float(bbox[3])) / 2))]
+                except (TypeError, ValueError):
+                    m['point'] = None
+            else:
+                m['point'] = None
+        matches.append(m)
+    return {'query': res.get('query'), 'matches': matches, 'scanned_docs': res.get('scanned_docs')}

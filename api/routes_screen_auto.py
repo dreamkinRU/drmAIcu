@@ -7,6 +7,9 @@ Mutating (POST, guard: глобальный local_origin_guard в main.py + ло
 /api/screen-auto/action и /api/screen-auto/batch — ТОЛЬКО через Capability Gateway (R-018) как capabilities
 screen.* (WRITE → confirmation_required, CRITICAL screen.delete → confirmation token); /api/screen-auto/gate/check —
 VLM pre-check (R-049, без выполнения действия); /api/screen-auto/abort — fail-safe abort batch. lane18 R-085: read-only GET /api/screen-auto/uia/audit + mutating POST /api/screen-auto/uia/audit/run (аудит UIA, read-only enumeration).
+lane22 R-087 (UIA-02): UIA-first действия (клик/ввод текста/hotkeys, core/screen/uia_actions.py) — read-only GET /api/screen-auto/uia/actions (specs/limits/rate);
+mutating (origin-guard): POST /api/screen-auto/uia/resolve (dry-run резолв target: vision-index → UIA element → coords, без ввода и без confirmation),
+POST /api/screen-auto/uia/action — через Gateway как capability screen.uia.<action> (WRITE → confirm; params.dry_run — план без ввода).
 Все ответы — JSONResponse({'success': ...}); метрики screen.* — в core/obs (OBS-01), correlation ID — X-Correlation-ID.
 """
 from fastapi import APIRouter, Request
@@ -15,6 +18,7 @@ from fastapi.responses import JSONResponse
 from core import obs as _obs
 from core.screen import automation as _automation
 from core.screen import gate as _gate_mod
+from core.screen import uia_actions as _uia_actions_mod
 from core.screen import uia_audit as _uia_audit
 from .shared import GuardRejected, check_local_browser_request
 
@@ -45,6 +49,10 @@ def _gate():
     return _gate_mod.get_gate()
 
 
+def _uia():
+    return _uia_actions_mod.get_actions()
+
+
 def _engine():
     from .shared import get_engine
     return get_engine()
@@ -58,6 +66,19 @@ def _exec(capability_id, params, confirmation_token=None):
     gw = getattr(engine, 'gateway', None)
     if gw is not None:
         _auto().register_capabilities(gw)
+    return engine.execute_capability(capability_id, params=params, confirmation_token=confirmation_token)
+
+
+def _exec_uia(capability_id, params, confirmation_token=None):
+    """
+    lane22 R-087: выполнение через Capability Gateway (R-018): screen.uia.* capabilities регистрируются runtime (idempotent).
+    """
+    engine = _engine()
+    if engine is None:
+        return {'success': False, 'code': 'engine_unavailable', 'error': 'Engine not loaded'}
+    gw = getattr(engine, 'gateway', None)
+    if gw is not None:
+        _uia().register_capabilities(gw)
     return engine.execute_capability(capability_id, params=params, confirmation_token=confirmation_token)
 
 
@@ -274,6 +295,77 @@ def s_screen_auto_uia_audit_run(payload: dict, request: Request = None):
     return JSONResponse({'success': True, 'correlation_id': cid, 'report': report})
 
 
+# ---------------------------------------------------------------------------
+# UIA-first действия (lane22 SCREEN-UIA2, issue #147): R-087 / SCR-03 (UIA-02) — core/screen/uia_actions.py.
+# Резолв: vision-index (R-086) → UIA element (Name/AutomationId → Invoke/Value pattern) → vision-fallback (bbox_abs →
+# координаты). Mutating — через Capability Gateway (screen.uia.* = WRITE/confirm) + origin-guard SEC-01.
+# Read-only: GET /api/screen-auto/uia/actions (action specs, backends, index, limits, rate-limit).
+# Mutating: POST /api/screen-auto/uia/resolve — dry-run резолв (без ввода, без confirmation; может обновить пустой индекс);
+#           POST /api/screen-auto/uia/action {action, params, confirmation_token?} — capability screen.uia.<action>.
+# ---------------------------------------------------------------------------
+
+
+@router.get('/api/screen-auto/uia/actions')
+def s_screen_auto_uia_actions_status(request: Request):
+    """R-087: read-only статус UIA-first действий: specs screen.uia.*, backends, index, limits, rate-limit, abort."""
+    cid = _cid(request)
+    st = _uia().status()
+    _obs.emit('api.screen-auto.uia.actions', 'read uia actions status', correlation_id=cid,
+              path='/api/screen-auto/uia/actions', index_available=st.get('index_available'))
+    out = {'success': True, 'correlation_id': cid}
+    out.update(st)
+    return JSONResponse(out)
+
+
+@router.post('/api/screen-auto/uia/resolve')
+def s_screen_auto_uia_resolve(payload: dict, request: Request = None):
+    """R-087 dry-run: резолв target (x/y → coords; иначе vision-index → UIA-first → vision-fallback) БЕЗ ввода и без confirmation. Body: {target?, x?, y?, monitor?}."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    payload = payload if isinstance(payload, dict) else {}
+    target = str(payload.get('target') or '').strip()
+    x, y = payload.get('x'), payload.get('y')
+    if not target and (x is None or y is None):
+        return JSONResponse({'success': False, 'code': 'empty_target', 'correlation_id': cid,
+                             'error': 'target required (or x/y)'}, status_code=400)
+    try:
+        monitor = int(payload.get('monitor') or 0)
+    except (TypeError, ValueError):
+        monitor = 0
+    res = _uia().resolve(target=target or None, x=x, y=y, monitor=monitor)
+    res = _uia_actions_mod.public_resolution(res)
+    ok = res.get('backend') is not None
+    _obs.inc('screen.uia.resolve', backend=res.get('backend') or 'none')
+    _obs.emit('api.screen-auto.uia.resolve', 'uia resolve (dry-run) via api', correlation_id=cid,
+              target=target or None, backend=res.get('backend'), code=res.get('code'))
+    return JSONResponse({'success': ok, 'correlation_id': cid, 'dry_run': True,
+                         'code': res.get('code'), 'resolution': res})
+
+
+@router.post('/api/screen-auto/uia/action')
+def s_screen_auto_uia_action(payload: dict, request: Request = None):
+    """R-087: UIA-first действие через Gateway как capability screen.uia.<action> (WRITE → confirm, single-use token). Body: {action, params{target?,text?,keys?,dry_run?,...}, confirmation_token?}."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    action = str(payload.get('action') or '').strip().lower()
+    if action not in _uia_actions_mod.UIA_ACTION_SPECS:
+        return JSONResponse({'success': False, 'code': 'invalid_action', 'correlation_id': cid,
+                             'error': 'unknown action: %r' % (payload.get('action'),),
+                             'known': sorted('screen.uia.' + n for n in _uia_actions_mod.UIA_ACTION_SPECS)},
+                            status_code=400)
+    params = payload.get('params')
+    params = params if isinstance(params, dict) else {}
+    token = payload.get('confirmation_token') or None
+    r = _unwrap(_exec_uia('screen.uia.' + action, params, token), cid)
+    _obs.emit('api.screen-auto.uia.action', 'uia action via api', correlation_id=cid,
+              action=action, status=r.get('status'), code=r.get('code'))
+    return JSONResponse(r)
+
+
 @router.post('/api/screen-auto/abort')
 def s_screen_auto_abort(payload: dict, request: Request = None):
     """Fail-safe: установить abort-флаг — batch остановится между шагами, новые действия отклоняются."""
@@ -282,6 +374,7 @@ def s_screen_auto_abort(payload: dict, request: Request = None):
         return blocked
     cid = _cid(request)
     _auto().abort()
+    _uia().abort()
     _obs.inc('screen.abort', amount=1)
     _obs.emit('api.screen-auto.abort', 'screen automation abort requested', level='warning', correlation_id=cid)
     return JSONResponse({'success': True, 'correlation_id': cid, 'aborted': True})
