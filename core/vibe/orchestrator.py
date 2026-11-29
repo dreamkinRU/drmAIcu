@@ -179,7 +179,8 @@ class Orchestrator:
         merged_ops = []
         report = []
         for i, st in enumerate(subtasks):
-            route = base_route or self._call_router(st)
+            if not base_route:
+                self._call_router(st)
             cands = self.candidates(st)
             variants = []
             for c in cands:

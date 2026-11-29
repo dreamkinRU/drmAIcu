@@ -1,6 +1,5 @@
 """Plugin Registry: реестр установленных плагинов (data/plugins/registry.json)."""
 import json
-import os
 import threading
 import time
 

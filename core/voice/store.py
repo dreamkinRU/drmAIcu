@@ -10,10 +10,9 @@ import json
 import os
 import re
 import threading
-import time
 from datetime import datetime, timezone
 
-from . import VOICE_DIR, CONFIG_PATH, CONSENT_PATH, JOURNAL_PATH, CATALOG_PATH
+from . import VOICE_DIR, CATALOG_PATH
 
 MAX_JOURNAL_BYTES = 5 * 1024 * 1024
 MAX_JOURNAL_READ = 500

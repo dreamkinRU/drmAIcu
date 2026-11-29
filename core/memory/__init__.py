@@ -93,7 +93,6 @@ def search_memory(query, k=5, base=None):
         return {'ok': True, 'query': query, 'results': [], 'via': 'empty'}
     rows = _read_all(base)
     via = 'keyword'
-    results = []
     try:
         from core.rag import search as rag_search
         res = rag_search(query, k=max(int(k), 1) * 3)

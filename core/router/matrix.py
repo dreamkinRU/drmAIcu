@@ -295,7 +295,7 @@ class CapabilityMatrix:
                     continue
                 if _model_key(provider, model) in self._models:
                     continue
-                entry = self._upsert_model(provider, model, _guess_capabilities(model or provider), persist=False)
+                self._upsert_model(provider, model, _guess_capabilities(model or provider), persist=False)
                 added.append({'provider': provider, 'model': model})
             if added:
                 self._save()

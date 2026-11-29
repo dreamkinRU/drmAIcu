@@ -1,7 +1,6 @@
 """Confirmation Manager: одноразовые подтверждения WRITE/CRITICAL-операций."""
 import hashlib
 import json
-import os
 import secrets as _secrets
 import threading
 import time

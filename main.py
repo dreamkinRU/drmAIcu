@@ -5,7 +5,6 @@
 from version import VERSION as _VER
 from nicegui import ui, app
 import json
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 try:

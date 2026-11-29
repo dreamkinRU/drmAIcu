@@ -22,7 +22,6 @@ R-070 (LOC-03) политика local-first по умолчанию (ADR-09 ACCE
 Модуль stdlib-only на import (urllib — lazy внутри probe).
 """
 import json
-import os
 import threading
 import time
 import urllib.error

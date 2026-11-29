@@ -207,7 +207,7 @@ def get_engine():
             if 'agent_engine' in sys.modules:
                 importlib.reload(sys.modules['agent_engine'])
             else:
-                import agent_engine
+                import agent_engine  # noqa: F401 (sys.modules side effect)
             engine_obj = sys.modules['agent_engine'].AgentEngine(load_cfg(), log_callback=log)
             log('Engine loaded', 'SUCCESS')
         except Exception as e:
