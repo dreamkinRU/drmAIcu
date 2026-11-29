@@ -1,6 +1,10 @@
 # drmAIcu — История изменений
 
 
+## v3.19.27 (lane31 RAG-DOCS) — 29.11.2026 — волна 6: §9.1 R-115 DONE — версия НЕ повышена (владелец мерджит)
+
+- **Lane31 RAG-DOCS (issue #161): R-115 DONE** — локальный RAG по документации проекта (embeddings-индекс): `core/rag/` (`embed.py` — локальная embed-модель из model registry по purpose/имени + Ollama `/api/embed`, ленивая загрузка, без внешних вызовов ADR-09; `index.py` — индексация `*.md` корня + `docs/` как в `/api/docs/list`, чанкинг, индекс `data/rag/index.json` — STORAGE_CONTRACT envelope, gitignored, reindex идемпотентен по sha256; `search.py` — top-k cosine), REST `api/routes_rag.py` (`GET /api/rag/status`, read-only `POST /api/rag/search`, mutating `POST /api/rag/reindex` + origin-guard SEC-01) + append в `api/__init__.py`, `tests/test_rag_docs.py` (mock-embeddings, временная docs-папка), `docs/RAG.md`, `.gitignore` (`data/rag/`), `src/types/index.ts` (RAG-типы); ROADMAP §9.1 R-115 → DONE + §13 LANE31-RAG-DOCS.
+
 ## v3.19.27 Model (Текущая) — 29.11.2026 — roadmap triage: что делаем дальше (решения владельца)
 
 - **Волна 5 (решение «точно делаем»): R-082 intent-слой, R-084 диалог/barge-in/wake word, R-092 vibe-loop self-check.**
