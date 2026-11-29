@@ -114,3 +114,13 @@ Mutating POST защищены глобальным `local_origin_guard` (requir
 - **R-097 (LOCAL-03)** — `core/models/bench.py`: tok/s + TTFT на детерминированных fixtures (`data/models/bench/fixtures.json`, в git; temperature=0) против локальных серверов — Ollama `POST /api/chat` (NDJSON) и OpenAI-compatible `POST /v1/chat/completions` (SSE); base_url — `validate_url`. История `data/models/bench/history.json` (envelope owner `core/models/bench`, cap 200). REST: `GET /api/models/bench`, mutating `POST /api/models/bench/run`. Метрики OBS-01: `models.bench.run` (event), `models.bench.runs` (counter), gauges `models.bench.ttft_sec.last` / `tps.last` / `tokens.last`. UI: `BenchPanel`.
 - **R-098 (LOCAL-04)** — `core/models/vram_advisor.py`: автоподбор `n_gpu_layers` = floor(budget / (layer_gb + kv_gb/layers)) под свободную VRAM (замер `obs.sample_resources`, nvidia-smi) − reserve 1 GB − claims R-071; эвристика: веса = params_b × bpp(quant) (или size_gb), архитектура hidden ≈ 4096·(pb/7)^0.25, layers ≈ 32·(pb/7)^0.5, KV = 4·layers·hidden·ctx·1.25. Mode: full / partial / cpu; **unsupported ≠ 0 (OBS-01)** → fail-open `n_gpu_layers=-1` (все слои, llama.cpp). REST: read-only `GET /api/models/advisor`, mutating `POST /api/models/advisor/recommend` (рекомендация в UI перед запуском; launch args `{n_gpu_layers, n_ctx}`). Метрики: `models.advisor.recommend`, `models.advisor.recommendations`, gauge `models.advisor.n_gpu_layers.last`. UI: `AdvisorPanel`.
 - Тесты: `tests/test_model_manager.py`, `tests/test_model_bench.py`, `tests/test_vram_advisor.py` (23: envelope fail-closed, cancel/delete, token не в state/obs, bench-парсеры, advisor режимы, e2e origin-guard 403/200).
+
+## R-096 — единый Inference Router (lane34, волна 7)
+
+- `matrix.route(task)` — единая точка: `lookup()` + envelope `sse-v1` + `required_capabilities` + `allow_cloud`/`allow_cloud_effective` + `local_first`.
+- `TASK_KINDS` расширены: `judge`, `fast` (caps: fast→chat, judge→reasoning).
+- Глобальный no-cloud toggle: `settings.json → allow_cloud`; `matrix.global_allow_cloud()` (кэш по mtime). Если toggle не задан — обратная совместимость (task.allow_cloud решает).
+- SSE: `core/router/envelope.py` — `event()/sse_line()/decision_event()`, формат `data: {"envelope":"sse-v1",...}
+
+`.
+- REST (read-only): `GET /api/router/route/default?kind=...`, `GET /api/router/envelope`. UI: чип no-cloud в RouterTab.

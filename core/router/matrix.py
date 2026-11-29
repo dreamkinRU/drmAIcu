@@ -33,11 +33,38 @@ from .quota import get_quota_tracker
 MATRIX_SCHEMA_VERSION = 1
 MATRIX_OWNER = 'core/router'
 
-TASK_KINDS = ('chat', 'code', 'reasoning', 'vision', 'tools', 'summarize', 'long_context', 'stt', 'tts', 'screen')
+TASK_KINDS = ('chat', 'code', 'reasoning', 'vision', 'tools', 'summarize', 'long_context', 'stt', 'tts', 'screen', 'judge', 'fast')  # lane34 R-096: +judge/fast
 
 # R-093 (ROUTE-02, lane21 issue #146): типы задач vibe/screen. 'screen' роутится через vision-контур (R-086):
 # required capabilities для kind = TASK_KIND_CAPS[kind] или (kind,).
-TASK_KIND_CAPS = {'screen': ('vision',)}
+TASK_KIND_CAPS = {'screen': ('vision',), 'fast': ('chat',), 'judge': ('reasoning',)}  # lane34 R-096: fast→chat, judge→reasoning
+
+
+# lane34 R-096: глобальный no-cloud toggle — settings.json allow_cloud (ADR-09), кэш по mtime
+_allow_cloud_cache = {'mtime': None, 'value': False}
+
+
+def global_allow_cloud(base_dir=None):
+    """lane34 R-096: allow_cloud из settings.json (глобальный no-cloud toggle).
+
+    None — если файла/ключа нет (обратная совместимость: allow_cloud не задан в task).
+    Иначе bool. Кэш по mtime."""
+    base = base_dir or _default_base()
+    path = os.path.join(base, 'settings.json')
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        return None
+    if _allow_cloud_cache['mtime'] != mt:
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                cfg = json.load(f)
+            _allow_cloud_cache['value'] = (bool(cfg.get('allow_cloud')) if isinstance(cfg, dict) and 'allow_cloud' in cfg else None)
+        except Exception:
+            _allow_cloud_cache['value'] = None
+        _allow_cloud_cache['mtime'] = mt
+    return _allow_cloud_cache['value']
+
 
 TASK_KIND_LABELS = {
     'chat': 'чат', 'code': 'код (отдельный контур coder-моделей)', 'reasoning': 'рассуждения',
@@ -337,6 +364,8 @@ class CapabilityMatrix:
         ctx_tokens = int(task.get('context_tokens') or 0)
         # lane17 R-070 (ADR-09): allow_cloud=False — cloud исключается из рассмотрения (только opt-in)
         allow_cloud = task.get('allow_cloud', None)
+        if allow_cloud is None:
+            allow_cloud = global_allow_cloud()  # lane34 R-096: дефолт — глобальный no-cloud toggle из settings
         with self._lock:
             models = list(self._models.values())
             vram_free = self._vram_free_gb
@@ -413,6 +442,22 @@ class CapabilityMatrix:
         except Exception:
             pass
         return decision
+
+    def route(self, task):
+        """lane34 R-096: единая точка роутинга = lookup + envelope (sse-v1) + required capabilities. Read-only."""
+        task = task if isinstance(task, dict) else {}
+        decision = self.lookup(task)
+        required = sorted(self._required_capabilities(task))
+        return {
+            'envelope': 'sse-v1',
+            'type': 'router.decision',
+            'task': {'kind': str(task.get('kind') or 'chat')},
+            'decision': decision,
+            'required_capabilities': required,
+            'allow_cloud': task.get('allow_cloud', global_allow_cloud()),
+            'allow_cloud_effective': bool(task.get('allow_cloud') if task.get('allow_cloud') is not None else (global_allow_cloud() if global_allow_cloud() is not None else False)),
+            'local_first': True,
+        }
 
     def simulate(self, task):
         """R-093 (ROUTE-02): read-only симуляция роутинга — decision + полный reason trace (scores + skipped).
@@ -582,6 +627,11 @@ def lookup(task):
 def record_result(task, model, ok, latency_ms, tokens, provider=None):
     """Модульный shortcut: auto-update success-rate в matrix."""
     return get_matrix().record_result(task, model, ok, latency_ms, tokens, provider=provider)
+
+
+def route(task):
+    """lane34 R-096: модульный shortcut — get_matrix().route(task) -> envelope sse-v1 + decision."""
+    return get_matrix().route(task)
 
 
 def simulate(task):
