@@ -5,6 +5,7 @@
 offline-realtime: синтез строго локально, без сети (playback без сети, journal «что сказано»).
 p95 latency — rolling window, метрики OBS-01: voice.tts.runs (voice), gauges voice.tts.last_ms /
 voice.tts.p95_ms. Piper/Kokoro — lazy import; в тестах — инъекция backend_factory.
+R-108 (lane27, issue #157): провайдер 'local:piper' — см. core/voice/tts_local.py (голоса в data/voice/models/tts/).
 """
 import base64
 import threading
@@ -128,7 +129,10 @@ class TTSEngine:
             'voices': self.list_voices(),
         }
 
-    def synthesize(self, text, voice=None, speed=None):
+    def synthesize(self, text, voice=None, speed=None, provider=None):
+        """provider='local:piper' или voice='local:<voice-id>' (R-108, lane27): сначала локальный Piper из
+        data/voice/models/tts/ (tts_local); при local_model_missing — fallback на текущий TTS-провайдер этого
+        engine, в ответе provider_fallback='local_model_missing'. Облачный TTS — только opt-in (ADR-09)."""
         text = str(text or '').strip()
         if not text:
             return {'success': False, 'code': 'empty_text', 'error': 'пустой text'}
@@ -138,10 +142,27 @@ class TTSEngine:
         tts_cfg = cfg.get('tts') or {}
         if not bool(tts_cfg.get('enabled', True)):
             return {'success': False, 'code': 'tts_disabled', 'error': 'TTS выключен (tts.enabled=false, R-083)'}
+        provider_fallback = None
+        if provider or (isinstance(voice, str) and voice.startswith('local:')):
+            from . import tts_local as _tts_local
+            raw_voice = voice if isinstance(voice, str) else None
+            vid = raw_voice[len('local:'):] if raw_voice and raw_voice.startswith('local:') else None
+            lres = _tts_local.get_manager(base_dir=self._base_dir).synthesize(
+                text, voice=vid or None, speed=speed, provider=str(provider or 'local:piper'))
+            if lres.get('success'):
+                return lres
+            if lres.get('code') == 'local_model_missing':
+                provider_fallback = 'local_model_missing'
+                voice = vid or None
+            else:
+                return lres
         try:
             voice_id, info = self._resolve_voice(voice)
         except ValueError as e:
-            return {'success': False, 'code': 'unknown_voice', 'error': str(e)}
+            err = {'success': False, 'code': 'unknown_voice', 'error': str(e)}
+            if provider_fallback is not None:
+                err['provider_fallback'] = provider_fallback
+            return err
         spd = float(speed if speed is not None else tts_cfg.get('speed', 1.0))
         spd = max(float(tts_cfg.get('min_speed', 0.5)), min(float(tts_cfg.get('max_speed', 2.0)), spd))
         t0 = time.perf_counter()
@@ -150,7 +171,11 @@ class TTSEngine:
             wav = backend.synthesize(text, spd)
         except Exception as e:
             _obs.emit('voice.tts', 'tts failed', level='error', voice=voice_id, error=str(e)[:120])
-            return {'success': False, 'code': 'tts_failed', 'error': str(e)[:200]}
+            err = {'success': False, 'code': 'tts_failed', 'error': str(e)[:200]}
+            if provider_fallback is not None:
+                err['provider_fallback'] = provider_fallback
+                err['cloud_fallback'] = 'облачный TTS — только opt-in (ADR-09)'
+            return err
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
         with self._lock:
             self._latencies.append(elapsed_ms)
@@ -162,7 +187,7 @@ class TTSEngine:
         _obs.emit('voice.tts', 'tts synth', voice=voice_id, chars=len(text), elapsed_ms=elapsed_ms)
         _store.journal_append({'kind': 'tts', 'voice': voice_id, 'speed': spd, 'text': text,
                                'elapsed_ms': elapsed_ms, 'chars': len(text)}, base_dir=self._base_dir)
-        return {
+        out = {
             'success': True,
             'audio_b64': base64.b64encode(wav).decode('ascii'),
             'format': 'wav',
@@ -172,6 +197,9 @@ class TTSEngine:
             'speed': spd,
             'chars': len(text),
         }
+        if provider_fallback is not None:
+            out['provider_fallback'] = provider_fallback
+        return out
 
 
 _ENGINE = None
@@ -186,8 +214,8 @@ def get_engine():
         return _ENGINE
 
 
-def synthesize(text, voice=None, speed=None):
-    return get_engine().synthesize(text, voice=voice, speed=speed)
+def synthesize(text, voice=None, speed=None, provider=None):
+    return get_engine().synthesize(text, voice=voice, speed=speed, provider=provider)
 
 
 def status():

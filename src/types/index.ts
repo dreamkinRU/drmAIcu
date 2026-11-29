@@ -2732,3 +2732,71 @@ export interface ProvidersProfileSnapshotWithAudit extends ProvidersProfileSnaps
   providers: ProviderProfileRowWithAudit[];
   quota_audit?: ProviderQuotaAudit[];
 }
+
+// === Voice lane27 OFFLINE-VOICE (§9.1, issue #157, волна 5): R-107 local ASR + R-108 local TTS — /api/voice/local/* (api/routes_voice_local.py) ===
+
+export interface VoiceLocalModelEntry {
+  id: string;
+  kind: string;
+  model?: string;
+  repo?: string;
+  url?: string;
+  config_url?: string;
+  language?: string;
+  quality?: string;
+  vram_gb?: number | null;
+  file?: string;
+  installed: boolean;
+  bytes: number;
+  path?: string;
+}
+
+export interface VoiceLocalProgress {
+  state: string;
+  bytes?: number;
+  total?: number | null;
+  error?: string;
+  updated_at?: number;
+  [key: string]: unknown;
+}
+
+export interface VoiceLocalProviders {
+  asr: string[];
+  tts: string[];
+  tts_voices: Array<{ id: string; installed: boolean }>;
+}
+
+export interface VoiceLocalStatusResponse {
+  success: boolean;
+  correlation_id?: string;
+  backends: Record<string, VoiceBackendInfo>;
+  providers: VoiceLocalProviders;
+  models: VoiceLocalModelEntry[];
+  progress: Record<string, VoiceLocalProgress>;
+  resources: VoiceResources;
+  config: Record<string, unknown>;
+  error?: string;
+}
+
+export interface VoiceLocalModelsResponse {
+  success: boolean;
+  correlation_id?: string;
+  catalog: Record<string, unknown>;
+  models: VoiceLocalModelEntry[];
+  error?: string;
+}
+
+export interface VoiceLocalDownloadResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  correlation_id?: string;
+  kind?: string;
+  id?: string;
+  downloaded?: boolean;
+  already_installed?: boolean;
+  installed?: boolean;
+  backend?: string;
+  path?: string;
+  bytes?: number;
+}

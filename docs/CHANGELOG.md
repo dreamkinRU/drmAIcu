@@ -1,6 +1,10 @@
 # drmAIcu — История изменений
 
 
+## v3.19.28 (draft, без релиза) — lane27 OFFLINE-VOICE (issue #157, ветка `vibe/lane27-offline-voice-r107-r108-df2011`) — волна 5: §9.1 R-107/R-108 DONE
+
+- **Lane27 OFFLINE-VOICE (issue #157): R-107/R-108 DONE** — локальный ASR (faster-whisper) + локальный TTS (Piper) из `data/voice/models/` (gitignored): новые `core/voice/local_models.py` (каталог/кэш моделей, `download()` через huggingface_hub / HTTPS по URL каталога с SSRF-gate, прогресс), `core/voice/asr_local.py` (R-107: провайдер `local:<tier>`, VRAM-aware выбор tier + LRU-eviction загрузки/выгрузки, `local_model_missing` → fallback на текущий STT-провайдер), `core/voice/tts_local.py` (R-108: `local:piper`, выбор голоса, clamp скорости, VRAM/CPU-режим, cloud TTS — только opt-in ADR-09); провайдеры `local:` встроены в канал `core/voice/asr.py`/`tts.py` (`provider=` + `provider_fallback`, реестр провайдеров не тронут); REST `api/routes_voice_local.py` (+1 строка в `ALL_ROUTERS`: read-only `GET /api/voice/local/status|models`, mutating origin-guard `POST /api/voice/local/download`); `tests/test_voice_local.py` (31, моки без скачивания моделей); `docs/VOICE_LOCAL.md`; `src/types/index.ts` (append); ROADMAP §9.1 R-107/R-108 → DONE + §13 LANE27; версия НЕ повышена (владелец релиза); CI green (pytest локально; faster-whisper/piper/huggingface_hub — опциональны, lazy import).
+
 ## v3.19.27 Model (Текущая) — 29.11.2026 — roadmap triage: что делаем дальше (решения владельца)
 
 - **Волна 5 (решение «точно делаем»): R-082 intent-слой, R-084 диалог/barge-in/wake word, R-092 vibe-loop self-check.**
