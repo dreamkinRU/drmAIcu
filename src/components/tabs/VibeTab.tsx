@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
+  ObsMetricsResponse,
   VibeAutoActionResponse,
   VibeAutoCycle,
   VibeAutoCyclesResponse,
@@ -85,6 +86,7 @@ export default function VibeTab() {
   const [runs, setRuns] = useState<VibeRun[]>([]);
   const [journal, setJournal] = useState<VibeJournalEntry[]>([]);
   const [metrics, setMetrics] = useState<VibeMetricsResponse | null>(null);
+  const [obsMetrics, setObsMetrics] = useState<ObsMetricsResponse | null>(null);
   const [selected, setSelected] = useState<VibeRunDetail | null>(null);
   const [text, setText] = useState('');
   const [mode, setMode] = useState<VibeMode>('single');
@@ -102,13 +104,14 @@ export default function VibeTab() {
   const [autoCouncil, setAutoCouncil] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [s, r, j, m, ac, am] = await Promise.all([
+    const [s, r, j, m, ac, am, om] = await Promise.all([
       getJson<VibeStatusResponse>('/api/vibe/status'),
       getJson<VibeRunsResponse>('/api/vibe/runs?limit=30'),
       getJson<VibeJournalResponse>('/api/vibe/journal?limit=40'),
       getJson<VibeMetricsResponse>('/api/vibe/metrics'),
       getJson<VibeAutoCyclesResponse>('/api/vibe/auto/cycles?limit=20'),
       getJson<VibeAutoMetricsResponse>('/api/vibe/auto/metrics'),
+      getJson<ObsMetricsResponse>('/api/obs/metrics'),
     ]);
     if (s && s.success) setStatus(s);
     if (r && r.success) setRuns(r.runs);
@@ -116,6 +119,7 @@ export default function VibeTab() {
     if (m && m.success) setMetrics(m);
     if (ac && ac.success) setAutoCycles(ac.cycles);
     if (am && am.success) setAutoMetrics(am);
+    if (om && om.success) setObsMetrics(om);
   }, []);
 
   useEffect(() => {
@@ -265,6 +269,7 @@ export default function VibeTab() {
   const m = metrics?.metrics;
   const rate = m?.vibe_first_iteration_success_rate;
   const am = autoMetrics?.metrics;
+  const vm = obsMetrics?.metrics?.vibe;
 
   return (
     <div className="space-y-4">
@@ -288,6 +293,40 @@ export default function VibeTab() {
           </>
         )}
       </div>
+
+      {vm && (
+        <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="text-xs font-bold text-gray-300">
+              R-094 · vibe-метрики поверх OBS-01 · /api/obs/metrics{obsMetrics?.correlation_id ? ` · cid ${obsMetrics.correlation_id}` : ''}
+            </h3>
+            {!vm.available && (
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-amber-500/10 border-amber-500/40 text-amber-300">
+                недоступно{vm.error ? `: ${vm.error}` : ''}
+              </span>
+            )}
+            {vm.available && (
+              <>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">runs: {vm.runs_total}</span>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">success: {vm.runs_success}</span>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-cyan-500/10 border-cyan-500/40 text-cyan-300">
+                  1st-iter: {vm.first_iteration_success_rate == null ? '—' : `${Math.round(vm.first_iteration_success_rate * 100)}%`}
+                </span>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">
+                  avg run: {vm.avg_run_duration_sec == null ? '—' : `${vm.avg_run_duration_sec}s`}
+                </span>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">tokens: {vm.tokens_total}</span>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">
+                  cost: ${vm.cost_usd_total.toFixed(4)}
+                </span>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-orange-500/10 border-orange-500/40 text-orange-300">escalations: {vm.escalations}</span>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">heal retries: {vm.heal_retries}</span>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">cancelled: {vm.cancelled}</span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-3">
         <textarea

@@ -11,6 +11,8 @@
 - POST /api/router/quota/consume   — body: {provider, tokens, cost_usd?} -> hard-stop семантика.
 - POST /api/router/quota/headers   — body: {provider, headers} -> auto-refresh из rate-limit headers (ADR-16).
 - POST /api/router/quota/reset     — body: {provider?} -> сброс state.
+- GET  /api/router/tasks           — R-093: read-only типы задач (chat/vision/code/stt/tts/screen) + policy + overview (simulate per kind).
+- POST /api/router/simulate        — R-093: read-only симуляция {task} -> decision + reason trace (state не меняется).
 
 Регистрация — одна строка в api/__init__.py (ALL_ROUTERS); main.py монтирует все роутеры сам.
 Mutating POST защищены глобальным local_origin_guard middleware (require_origin=True, SEC-01/R-014).
@@ -85,6 +87,31 @@ def router_matrix_list(request: Request):
     m = _matrix()
     m.refresh_resources()
     return ok(models=m.list_models(), stats=m.stats())
+
+
+@router.get('/tasks')
+def router_tasks(request: Request):
+    """R-093 (ROUTE-02): read-only — типы задач роутера + policy + overview (per-kind simulate, без записи state)."""
+    _bind(request)
+    m = _matrix()
+    tasks = router_matrix.task_kinds()
+    overview = []
+    for info in tasks:
+        sim = m.simulate({'kind': info['kind']})
+        overview.append({'kind': info['kind'], 'label': info.get('label', ''),
+                         'required_capabilities': info['required_capabilities'],
+                         'decision': sim['decision']})
+    return ok(tasks=tasks, policy=m.stats().get('policy', {}), overview=overview)
+
+
+@router.post('/simulate')
+async def router_simulate(request: Request):
+    """R-093: read-only симуляция роутинга — body {task} -> decision + trace (scores + skipped why). State не меняется."""
+    _bind(request)
+    body = await _json(request)
+    task = body.get('task') if isinstance(body.get('task'), dict) else body
+    sim = _matrix().simulate(task)
+    return ok(task=sim['task'], decision=sim['decision'], trace=sim['trace'], latency_ms=sim['latency_ms'])
 
 
 @router.get('/quota')

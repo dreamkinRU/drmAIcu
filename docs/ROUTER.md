@@ -90,3 +90,13 @@ Mutating POST защищены глобальным `local_origin_guard` (requir
 - **R-072 (LOC-05)** — модельный реестр: `core/model_registry.py` — размер, квант, последнее использование (`touch` из `agent_engine._record_run`), назначения (`purposes`: chat/vision/stt/tts/code); персистентность `data/models/registry.json` — envelope STORAGE_CONTRACT §8.1 (owner `core/model_registry`, schema_version=1, atomic, fail closed), runtime в `.gitignore`. REST: `GET /api/models/registry` (+merge с matrix), `POST /api/models/registry/{upsert,remove,touch}`. UI: ModelsTab `RegistryPanel` (редактор). Фундамент для §8.4/§8.5.
 - SSRF: все URL исходящих запросов — `guards.validate_url`; в lane17 закрыт gap аудита R-066 п.4.1 (`/api/bionic/models`, `/api/ollama/models` теперь тоже validate_url). Mutating POST — глобальный `local_origin_guard` (require_origin=True).
 - Тесты: `tests/test_providers_profile.py`, `tests/test_model_registry.py` (fake-server, SSRF, claims/приоритеты, envelope fail-closed, e2e origin-guard 403/200).
+
+## 11. Lane21 ROUTER-TASK (issue #146): R-093 / ROUTE-02 — роутинг по типу задачи
+
+- `TASK_KINDS += stt/tts/screen`; `screen` роутится через vision-контур (R-086): `TASK_KIND_CAPS = {'screen': ('vision',)}`; `task_kinds()` -> `[{kind, required_capabilities, label}]`.
+- Дефолтные локальные stt/tts-модели (ollama `whisper-large-v3` / `kokoro-82m`); `_guess_capabilities` угадывает stt/tts по имени (whisper, kokoro/piper/xtts/bark/melo/tts).
+- Merge из `core/model_registry` (lazy read-only, `_registry_entry`/`_effective`): `purposes` -> capabilities, `size_gb` -> VRAM-лимит (если в matrix `vram_gb=None`). Приоритет локальных (ADR-09) и `allow_cloud` opt-in — как в R-050.
+- `simulate(task)` — read-only: decision + полный reason trace (`trace`: score по кандидатам, skipped с why: capability/context_window/vram/quota/cloud:opt-in), без записи stats/obs/matrix.json. `lookup` = `_evaluate` + `_decide` + счётчик/obs (поведение прежнее, <= 5 мс).
+- REST: `GET /api/router/tasks` (read-only: типы задач + policy + overview per kind), `POST /api/router/simulate` (origin-guard, body `{task}` -> decision + trace). `GET /api/router/matrix` — у моделей появилось поле `purposes`.
+- UI RouterTab: select kind (включая stt/tts/screen), кнопка «Simulate (trace)» -> таблица trace (selected / skip why), панель task -> model overview, колонка Purposes в матрице моделей.
+- Тесты: `tests/test_router_matrix_task.py` (task kinds, stt/tts/screen, allow_cloud opt-in, registry merge VRAM/purposes, simulate read-only, e2e REST origin-guard).

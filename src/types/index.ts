@@ -1876,7 +1876,10 @@ export type RouterTaskKind =
   | 'vision'
   | 'tools'
   | 'summarize'
-  | 'long_context';
+  | 'long_context'
+  | 'stt'
+  | 'tts'
+  | 'screen';
 
 export interface RouterDecision {
   model: string;
@@ -1903,6 +1906,49 @@ export interface RouterTask {
   context_tokens?: number;
   requires_vision?: boolean;
   requires_tools?: boolean;
+  allow_cloud?: boolean;
+}
+
+export interface RouterTraceEntry {
+  key?: string;
+  provider?: string;
+  model?: string;
+  kind?: 'local' | 'cloud';
+  score?: number;
+  selected?: boolean;
+  skipped?: boolean;
+  why?: string;
+  purposes?: string[];
+}
+
+export interface RouterTaskInfo {
+  kind: string;
+  required_capabilities: string[];
+  label: string;
+}
+
+export interface RouterTasksOverviewEntry {
+  kind: string;
+  label: string;
+  required_capabilities: string[];
+  decision: RouterDecision;
+}
+
+export interface RouterTasksResponse {
+  success: boolean;
+  tasks: RouterTaskInfo[];
+  policy: Record<string, unknown>;
+  overview: RouterTasksOverviewEntry[];
+  error?: string;
+}
+
+export interface RouterSimulateResponse {
+  success: boolean;
+  task: RouterTask;
+  decision: RouterDecision;
+  trace: RouterTraceEntry[];
+  latency_ms: number;
+  error?: string;
 }
 
 export interface RouterStatusResponse {
@@ -1927,6 +1973,7 @@ export interface RouterModelEntry {
   name: string;
   kind: 'local' | 'cloud';
   capabilities: string[];
+  purposes?: string[];
   vram_gb: number | null;
   context_tokens: number | null;
   free: boolean;
@@ -2201,6 +2248,45 @@ export interface VibeMetricsResponse {
   success: boolean;
   metrics: VibeMetrics;
   error?: string;
+}
+
+export interface ObsVibeMetrics {
+  available: boolean;
+  error: string;
+  counters: Record<string, number>;
+  runs_total: number;
+  runs_success: number;
+  applied: number;
+  escalations: number;
+  cancelled: number;
+  heal_retries: number;
+  first_iteration_success: number;
+  first_iteration_success_rate: number | null;
+  success_rate: number | null;
+  avg_run_duration_sec: number | null;
+  last_run_duration_sec: number | null;
+  tokens_total: number;
+  cost_usd_total: number;
+}
+
+export interface ObsMetricsResponse {
+  success: boolean;
+  correlation_id: string;
+  metrics: {
+    uptime_sec: number;
+    events: { total: number; kept: number; retention: { max_events: number; max_age_sec: number } };
+    counters: Record<string, number>;
+    gauges: Record<string, number>;
+    runs_kept: number;
+    runs_recent: Array<Record<string, unknown>>;
+    resources: {
+      ram: { supported: boolean; used_gb: number | null; total_gb: number | null };
+      vram: { supported: boolean; used_gb: number | null; total_gb: number | null; gpus?: number };
+      platform: string;
+      sampled_at: string;
+    };
+    vibe: ObsVibeMetrics;
+  };
 }
 
 export interface VibeJournalResponse {
