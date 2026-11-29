@@ -1,5 +1,6 @@
 
 from .routes_agents import router as agents_router
+from .routes_context import router as context_router
 from .routes_failover import router as failover_router
 from .routes_mcp import router as mcp_router
 from .routes_patches import router as patches_router
@@ -19,7 +20,7 @@ from .routes_voice import router as voice_router
 from .routes_voice_session import router as voice_session_router
 from .routes_voice_local import router as voice_local_router
 
-ALL_ROUTERS = (agents_router, failover_router, mcp_router, patches_router, privacy_router, project_router, providers_router, router_router, sandbox_router, screen_auto_router, screen_router, skills_marketplace_router, skills_router, system_router, updates_router, vibe_router, voice_router, voice_session_router, voice_local_router)
+ALL_ROUTERS = (agents_router, failover_router, mcp_router, patches_router, privacy_router, project_router, providers_router, router_router, sandbox_router, screen_auto_router, screen_router, skills_marketplace_router, skills_router, system_router, updates_router, vibe_router, voice_router, voice_session_router, voice_local_router, context_router)
 
 
 
