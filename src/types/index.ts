@@ -3340,3 +3340,22 @@ export interface SelfCheckRunResponse {
   run_id: string;
   selfcheck: SelfCheckVerdict;
 }
+
+// lane34 R-096: единый Inference Router — route() envelope sse-v1 + no-cloud toggle
+export interface RouterRouteResponse {
+  success: boolean;
+  envelope: 'sse-v1';
+  type: 'router.decision';
+  task: { kind: string };
+  decision: RouterDecision;
+  required_capabilities: string[];
+  allow_cloud: boolean | null;
+  allow_cloud_effective: boolean;
+  local_first: boolean;
+}
+
+export interface RouterEnvelopeSpecResponse {
+  success: boolean;
+  envelope: string;
+  example: string;
+}

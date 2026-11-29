@@ -13,6 +13,7 @@ import type {
   RouterTaskKind,
   RouterTasksResponse,
   RouterTraceEntry,
+  RouterRouteResponse,
 } from '../../types';
 
 async function getJson<T>(url: string): Promise<T | null> {
@@ -57,6 +58,7 @@ function quotaBar(used: number, limit: number | null) {
 
 export default function RouterTab() {
   const [status, setStatus] = useState<RouterStatusResponse | null>(null);
+  const [routeDef, setRouteDef] = useState<RouterRouteResponse | null>(null);
   const [matrix, setMatrix] = useState<RouterMatrixResponse | null>(null);
   const [quota, setQuota] = useState<RouterQuotaResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,6 +73,8 @@ export default function RouterTab() {
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
+    const rd = await getJson<RouterRouteResponse>('/api/router/route/default?kind=chat');
+    if (rd && rd.success) setRouteDef(rd);
     const [s, m, q, t] = await Promise.all([
       getJson<RouterStatusResponse>('/api/router/status'),
       getJson<RouterMatrixResponse>('/api/router/matrix'),
@@ -177,6 +181,18 @@ export default function RouterTab() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {routeDef && (
+            <span
+              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                routeDef.allow_cloud_effective
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
+                  : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+              }`}
+              title={`Единый роутер (envelope ${routeDef.envelope}): no-cloud ${routeDef.allow_cloud_effective ? 'OFF (cloud opt-in)' : 'ON (local-first)'}`}
+            >
+              no-cloud: {routeDef.allow_cloud_effective ? 'OFF' : 'ON'} · {routeDef.decision.provider}/{routeDef.decision.model}
+            </span>
+          )}
           <input
             value={syncUrl}
             onChange={e => setSyncUrl(e.target.value)}

@@ -114,6 +114,22 @@ async def router_simulate(request: Request):
     return ok(task=sim['task'], decision=sim['decision'], trace=sim['trace'], latency_ms=sim['latency_ms'])
 
 
+@router.get('/route/default')
+def router_route_default(request: Request, kind: str = 'chat'):
+    """lane34 R-096: read-only — единая точка роутинга (envelope sse-v1 + decision + required caps + no-cloud флаг)."""
+    _bind(request)
+    r = _matrix().route({'kind': kind})
+    return ok(**r)
+
+
+@router.get('/envelope')
+def router_envelope_spec(request: Request):
+    """lane34 R-096: read-only — спецификация единого SSE-envelope sse-v1."""
+    from core.router.envelope import ENVELOPE, sse_line
+    _bind(request)
+    return ok(envelope=ENVELOPE, example=sse_line('router.decision', decision={'provider': 'ollama', 'model': 'x'}))
+
+
 @router.get('/quota')
 def router_quota_all(request: Request):
     """R-051: remaining по всем известным провайдерам (read-only)."""
