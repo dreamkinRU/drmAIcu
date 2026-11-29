@@ -2,7 +2,7 @@
 
 **Обязательная первая точка входа:** [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md) (выполненные фазы — в [ROADMAP_ARCHIVE.md](ROADMAP_ARCHIVE.md)) — единый актуальный план разработки для каждого AI-агента и человека. Сначала прочитать ROADMAP_CONSOLIDATED и выбрать следующий ID задачи, затем этот HANDOFF и профильные контракты. Обновлять ROADMAP_CONSOLIDATED после каждого рабочего инкремента. Исторические заметки ниже не заменяют актуальную очередь.
 
-**Актуально для:** v.3.19.24 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
+**Актуально для:** v.3.19.25 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
 
 **Изменение политики (решение заказчика, 26.11.2026):** repos.sync — auto, Sync выполняется одной кнопкой без подтверждения WRITE (allowlist AUTO_CONFIRMED_CAPABILITIES в core/plugins/api.py); остальные WRITE — по-прежнему confirm.
 
@@ -24,6 +24,10 @@
 ## 0.3 v3.19.24 — MD-таб: порядок и описания документов (R-169)
 
 - **MD-таб (R-169):** на кнопках снова имя файла + короткое описание; важные документы первыми (`README.md`, `ROADMAP_CONSOLIDATED.md`, `ROADMAP_ARCHIVE.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `USER_GUIDE.md`, `CHANGELOG.md`, `NEW_FEATURES.md`), аудиты `docs/AUDIT_*` — в конце; кураторские описания — в `_MD_LIST_DESC` в `api/routes_system.py` (`GET /api/docs/list`).
+
+## 0.4 v3.19.25 — фикс мастера обновлений (R-170 / UPD-08)
+
+- **Update Wizard:** при «Входящая синхронизация» без входящих обновлений (CHECKED, behind=0) шаг 2 больше не «Выполняется…» навсегда — `updateSteps(state, nothingToApply)` в `src/components/tabs/updatePresentation.ts`; хук передаёт `nothingToApply = state==="CHECKED" && behind===0` (`useUpdateWizard.ts`).
 
 ## 1. Что это за проект
 

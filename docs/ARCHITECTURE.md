@@ -1,6 +1,6 @@
 # Архитектура drmAIcu
 
-**Версия 3.19.24 Model** · Обновлено: 28.11.2026 · Единый источник версии — `version.py` · PR #10–#143 и патчи 144–176
+**Версия 3.19.25 Model** · Обновлено: 28.11.2026 · Единый источник версии — `version.py` · PR #10–#143 и патчи 144–176
 
 **Для нового исполнителя:** начните с [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md); этот документ описывает архитектуру, а текущие приоритеты и статусы задач находятся в ROADMAP_CONSOLIDATED.
 
@@ -11,6 +11,7 @@
 - **src/App.tsx (v.3.10.0 Model)**: React-панель управления (порт 5173), работающая через Vite Proxy.
 - **core/plugins/**: Plugin System v1.0 — PluginManager (registry/loader/lifecycle/permissions/settings/secrets/events/confirmations), REST `/api/plugins/*` (`routes.py`), контракт `docs/PLUGIN_API_CONTRACT.md`. Repos Plugin — `plugins/repos/` (работа с локальными и сетевыми git-репозиториями: status/log/branches/diff/read_file — auto READ; add/commit/pull/push/fetch/checkout/sync — WRITE с подтверждением; Sync = полная замена `sync.bat`; авторизация как в локальном git, allowlist Git CLI). Этап 5 — мост PATCHMASTER ↔ Sync: `repos.patch_status` (READ/auto) читает журнал патчей движка (только чтение; запись исходников — у `patch_engine.apply_patch`) и подсвечивает несинхронизированные файлы патчей. Данные плагинов — `data/plugins/` (в .gitignore).
 - **core/updater/**: отдельный Update Manager, не использующий Repos Sync. API `/api/updates/*` и вкладка «Обновление» запускают мастер из 3 шагов: анализ/fetch → backup + fast-forward → restore --index + зависимости/build. Локальные изменения сохраняются в отдельную Git ref `refs/drmaicu/update-backups/<id>`, состояние операции — `data/updater/journal.json`. Подробности и ограничения: `docs/UPDATE_MANAGER.md`.
+- **updater UI (v3.19.25, R-170/UPD-08)**: `updateSteps(state, nothingToApply)` — при CHECKED + behind=0 шаг 2 не active, а pending (фикс зависшего «Выполняется…» после «Входящая синхронизация» без входящих).
 - **core/sandbox/** (v3.19.19, R-060/R-061)**: OS-sandbox сторонних Python-плагинов/MCP — Windows AppContainer/restricted token, Linux namespaces+seccomp; allowlist сети/файлов, `verify_package()` (контракт для marketplace), метрика `sandbox_violations_blocked`, журнал `data/sandbox/violations.jsonl`. См. `docs/SANDBOX.md`.
 - **core/agents/** (v3.19.19, R-057/R-059)**: multi-agent council (`run_council` → verdict/votes/provenance) + EventBus (allowlist событий, JSONL `data/agents/events.jsonl`). См. `docs/AGENTS_COUNCIL.md`.
 - **core/skills/** (v3.19.16 + v3.19.19/20)**: SkillManager + contract v2 (`contract_v2.py`, R-074) + файловые скиллы (`fileskill.py`, R-075) + подписанный локальный маркетплейс (`marketplace.py`/`provenance.py`, R-062/R-063, ADR-07 — без публикации). См. `docs/SKILLS.md`, `docs/MARKETPLACE.md`.

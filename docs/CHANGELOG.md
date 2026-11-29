@@ -1,7 +1,13 @@
 # drmAIcu — История изменений
 
 
-## v3.19.24 Model (Текущая) — 29.11.2026 — локальный патч: MD-таб, порядок и описания документов (R-169)
+## v3.19.25 Model (Текущая) — 29.11.2026 — локальный патч: фикс мастера обновлений (R-170 / UPD-08)
+
+- **R-170 (UPD-08) DONE** — баг: при нажатии «Входящая синхронизация» без входящих обновлений (state=CHECKED, behind=0) шаг 2 мастера навсегда показывал «Выполняется…». Теперь `updateSteps(state, nothingToApply)` — шаги 2/3 в состоянии pending (`src/components/tabs/updatePresentation.ts`, `src/components/updates/useUpdateWizard.ts`); ассерты в `tests/update_presentation.test.mjs` (`npm run test:frontend` green).
+- **Далее**: волна 4 — lane19–lane23 (§8.6: R-090 аудит лимитов, R-091 авто-цепочка fallback, R-093 роутинг по типу задачи + R-094 метрики vibe-циклов; §8.5: R-087 UIA-first, R-088 guardrails + R-089 READ-режим).
+- **Проверка**: pytest (локально, без ollama/nicegui-модулей), `npm run test:frontend`, `npm run typecheck`, `npm run build` — чисто.
+
+## v3.19.24 Model — 29.11.2026 — локальный патч: MD-таб, порядок и описания документов (R-169)
 
 - **R-169 (DOC-04) DONE** — поправка к v3.19.23: на кнопках MD-таба снова имя файла + короткое описание (как было). Порядок списка: важные документы первыми (`README.md`, `ROADMAP_CONSOLIDATED.md`, `ROADMAP_ARCHIVE.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `USER_GUIDE.md`, `CHANGELOG.md`, `NEW_FEATURES.md`), файлы аудита `docs/AUDIT_*` — в конце; кураторские описания для всех документов в `_MD_LIST_DESC` (`GET /api/docs/list`, fallback — первая строка файла).
 - **Roadmap**: ревью обновлено — актуальный план в §8.4–§8.6 (R-082/R-084, R-087..R-089, R-090..R-094) + открытый R-065; выполненное — в ROADMAP_ARCHIVE.md; §3.15 + §13 RELEASE-3.19.24.

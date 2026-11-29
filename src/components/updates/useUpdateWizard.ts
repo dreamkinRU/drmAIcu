@@ -241,7 +241,9 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
   const environmentRepair = state === 'UPDATE_NEEDS_REPAIR' && journal?.local_changes_restored === true;
   const canPrepare = state === 'CODE_UPDATED' || environmentRepair;
   const canRecover = !environmentRepair && ['APPLYING', 'RECOVERY_REQUIRED', 'UPDATE_NEEDS_REPAIR', 'RESTORING', 'PREPARING'].includes(state);
-  const steps = updateSteps(state);
+  // R-170/UPD-08: CHECKED + behind=0 (входящих обновлений нет) — шаг 2/3 не active, а pending
+  const nothingToApply = state === 'CHECKED' && (journal?.behind ?? 0) === 0;
+  const steps = updateSteps(state, nothingToApply);
 
   const copyReport = useCallback(async (item: UpdateHistoryRecord) => {
     try {

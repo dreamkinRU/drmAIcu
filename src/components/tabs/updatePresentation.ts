@@ -69,12 +69,14 @@ const STEP1_DONE = ['CHECKED', 'APPLYING', 'CODE_UPDATED', 'RESTORING', 'PREPARI
 const STEP2_DONE = ['CODE_UPDATED', 'RESTORING', 'PREPARING', 'RESTART_REQUIRED', 'COMPLETED', 'UPDATE_NEEDS_REPAIR'];
 const STEP3_DONE = ['RESTART_REQUIRED', 'COMPLETED'];
 
-/** Видимые шаги мастера (R-004/UPD-04): done/active/pending по state journal/progress. */
-export function updateSteps(state: unknown): UpdateStepView[] {
+/** Видимые шаги мастера (R-004/UPD-04): done/active/pending по state journal/progress.
+ * R-170/UPD-08: nothingToApply (state=CHECKED и behind=0 — входящих нет) — шаг 2 не «Выполняется…», а pending. */
+export function updateSteps(state: unknown, nothingToApply = false): UpdateStepView[] {
   const s = typeof state === 'string' ? state : '';
   const titles = ['Проверка и план', 'Резервирование и обновление', 'Восстановление и окружение'];
   const doneFlags = [STEP1_DONE.includes(s), STEP2_DONE.includes(s), STEP3_DONE.includes(s)];
-  const firstOpen = doneFlags.findIndex(flag => !flag);
+  // R-170/UPD-08: входящих обновлений нет — ни один шаг не «выполняется», все невыполненные pending
+  const firstOpen = nothingToApply && s === 'CHECKED' ? -1 : doneFlags.findIndex(flag => !flag);
   return titles.map((title, i) => ({
     number: i + 1,
     title,

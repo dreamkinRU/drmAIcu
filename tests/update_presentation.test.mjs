@@ -37,6 +37,10 @@ assert.deepEqual(updateSteps('COMPLETED').map(s => s.state), ['done', 'done', 'd
 assert.deepEqual(updateSteps('RESTART_REQUIRED').map(s => s.state), ['done', 'done', 'done']);
 assert.deepEqual(updateSteps('FAILED').map(s => s.state), ['active', 'pending', 'pending']);
 assert.deepEqual(updateSteps(undefined).map(s => s.number), [1, 2, 3]);
+// R-170/UPD-08: CHECKED + входящих нет (behind=0) — шаг 2 не active
+assert.deepEqual(updateSteps('CHECKED', true).map(x => x.state), ['done', 'pending', 'pending']);
+assert.deepEqual(updateSteps('CHECKED', false).map(x => x.state), ['done', 'active', 'pending']);
+assert.deepEqual(updateSteps('APPLYING', true).map(x => x.state), ['done', 'active', 'pending']);
 assert.equal(updateSteps('CHECKED')[0].title, 'Проверка и план');
 
 assert.equal(activeStepLabel('npm', 'fallback'), 'npm ci');
