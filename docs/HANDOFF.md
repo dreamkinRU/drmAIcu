@@ -2,7 +2,7 @@
 
 **Обязательная первая точка входа:** [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md) (выполненные фазы — в [ROADMAP_ARCHIVE.md](ROADMAP_ARCHIVE.md)) — единый актуальный план разработки для каждого AI-агента и человека. Сначала прочитать ROADMAP_CONSOLIDATED и выбрать следующий ID задачи, затем этот HANDOFF и профильные контракты. Обновлять ROADMAP_CONSOLIDATED после каждого рабочего инкремента. Исторические заметки ниже не заменяют актуальную очередь.
 
-**Актуально для:** v.3.19.23 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
+**Актуально для:** v.3.19.24 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
 
 **Изменение политики (решение заказчика, 26.11.2026):** repos.sync — auto, Sync выполняется одной кнопкой без подтверждения WRITE (allowlist AUTO_CONFIRMED_CAPABILITIES в core/plugins/api.py); остальные WRITE — по-прежнему confirm.
 
@@ -20,6 +20,10 @@
 
 - **MD-таб (R-168):** список документов динамический — `GET /api/docs/list` отдаёт все `*.md` из корня и `docs/` (title из первого `# `, описание из первой непустой строки, README.md первым); фронт грузит его через `listMdDocs()` (`src/services/api.ts`), статичный `mdFiles` — только fallback. `docs/ROADMAP.md` в списке помечен «устарел» (актуальный план — ROADMAP_CONSOLIDATED.md, архив — ROADMAP_ARCHIVE.md) и убран из статичного списка.
 - **HANDOFF:** ссылки на старый `docs/ROADMAP.md` заменены на `ROADMAP_CONSOLIDATED.md` (+ упоминание `ROADMAP_ARCHIVE.md`); сам файл `docs/ROADMAP.md` остаётся в репо (его читает AI-04 bootstrap).
+
+## 0.3 v3.19.24 — MD-таб: порядок и описания документов (R-169)
+
+- **MD-таб (R-169):** на кнопках снова имя файла + короткое описание; важные документы первыми (`README.md`, `ROADMAP_CONSOLIDATED.md`, `ROADMAP_ARCHIVE.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `USER_GUIDE.md`, `CHANGELOG.md`, `NEW_FEATURES.md`), аудиты `docs/AUDIT_*` — в конце; кураторские описания — в `_MD_LIST_DESC` в `api/routes_system.py` (`GET /api/docs/list`).
 
 ## 1. Что это за проект
 

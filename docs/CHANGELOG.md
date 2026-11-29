@@ -1,7 +1,13 @@
 # drmAIcu — История изменений
 
 
-## v3.19.23 Model (Текущая) — 29.11.2026 — локальный патч: MD-таб, динамический список документов (R-168)
+## v3.19.24 Model (Текущая) — 29.11.2026 — локальный патч: MD-таб, порядок и описания документов (R-169)
+
+- **R-169 (DOC-04) DONE** — поправка к v3.19.23: на кнопках MD-таба снова имя файла + короткое описание (как было). Порядок списка: важные документы первыми (`README.md`, `ROADMAP_CONSOLIDATED.md`, `ROADMAP_ARCHIVE.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `USER_GUIDE.md`, `CHANGELOG.md`, `NEW_FEATURES.md`), файлы аудита `docs/AUDIT_*` — в конце; кураторские описания для всех документов в `_MD_LIST_DESC` (`GET /api/docs/list`, fallback — первая строка файла).
+- **Roadmap**: ревью обновлено — актуальный план в §8.4–§8.6 (R-082/R-084, R-087..R-089, R-090..R-094) + открытый R-065; выполненное — в ROADMAP_ARCHIVE.md; §3.15 + §13 RELEASE-3.19.24.
+- **Проверка**: pytest (локально, без ollama/nicegui-модулей), `npm run typecheck`, `npm run build` — чисто; `tests/test_docs_list.py` расширен (порядок featured/аудиты, кураторские описания).
+
+## v3.19.23 Model — 29.11.2026 — локальный патч: MD-таб, динамический список документов (R-168)
 
 - **R-168 (DOC-03) DONE** — MD-таб: динамический список всех MD-документов (корень `*.md` + `docs/*.md`) через `GET /api/docs/list` (title из первого `# `, описание из первой непустой строки, README.md первым, `docs/ROADMAP.md` помечен deprecated); фронт — `listMdDocs()` в `src/services/api.ts`, MDTab грузит список через API со статичным fallback (`mdFiles`), `docs/ROADMAP.md` из fallback убран.
 - **Документация**: ссылки на устаревший `docs/ROADMAP.md` в HANDOFF.md / README.md / ARCHITECTURE.md / OPERATIONS.md заменены на `ROADMAP_CONSOLIDATED.md` (+ `ROADMAP_ARCHIVE.md`); сам `docs/ROADMAP.md` остаётся в репо (его читает AI-04 bootstrap).

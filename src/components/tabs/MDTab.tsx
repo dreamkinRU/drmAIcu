@@ -177,12 +177,14 @@ export default function MDTab({
                   : 'border-transparent hover:bg-gray-800/60'
               }`}
             >
-              <div className={`font-bold text-sm leading-tight truncate ${file.deprecated ? 'text-gray-500 line-through' : 'text-white'}`}>
-                {file.title || mdButtonLabel(file.name)}
+              <div
+                className={`font-bold text-sm leading-tight truncate ${file.deprecated ? 'text-gray-500 line-through' : 'text-white'}`}
+                title={file.title ? file.name + ' — ' + file.title : file.name}
+              >
+                {mdButtonLabel(file.name)}
               </div>
               <div className="text-[11px] leading-snug text-gray-400 line-clamp-2">
-                {file.deprecated && <span className="text-yellow-500/80">устарел — см. ROADMAP_CONSOLIDATED.md. </span>}
-                {file.description || mdButtonLabel(file.name)}
+                {file.deprecated ? 'устарел — см. ROADMAP_CONSOLIDATED.md' : (file.description || mdButtonLabel(file.name))}
               </div>
             </button>
           ))}

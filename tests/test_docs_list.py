@@ -20,6 +20,9 @@ def test_docs_list_scans_root_and_docs(tmp_path, monkeypatch):
     _mk(str(tmp_path), 'docs/ARCHITECTURE.md', '# Architecture\n\nSystem layers\n## x\n')
     _mk(str(tmp_path), 'docs/ROADMAP.md', '# ROADMAP\n\nold plan\n')
     _mk(str(tmp_path), 'docs/USER_GUIDE.md', 'no h1 here\n\nfirst para\n')
+    _mk(str(tmp_path), 'docs/HANDOFF.md', '# HANDOFF\n\nпередача работы\n')
+    _mk(str(tmp_path), 'docs/AUDIT_X.md', '# Audit X\n\naudit body\n')
+    _mk(str(tmp_path), 'docs/RANDOM.md', 'no h1 here\n\nfirst para\n')
     _mk(str(tmp_path), 'docs/patches/x.json', '{}')  # не .md — игнор
     _mk(str(tmp_path), 'docs/sub/deep.md', '# deep\n')  # подпапка docs/ не входит (is_doc_rel)
 
@@ -27,18 +30,27 @@ def test_docs_list_scans_root_and_docs(tmp_path, monkeypatch):
     assert data['success'] is True
     names = [d['name'] for d in data['docs']]
     assert names[0] == 'README.md'
-    assert set(names) == {'README.md', 'NOTES.md', 'docs/ARCHITECTURE.md', 'docs/ROADMAP.md', 'docs/USER_GUIDE.md'}
+    assert set(names) == {'README.md', 'NOTES.md', 'docs/ARCHITECTURE.md', 'docs/ROADMAP.md', 'docs/USER_GUIDE.md', 'docs/HANDOFF.md', 'docs/AUDIT_X.md', 'docs/RANDOM.md'}
+    # R-169: featured первыми (README, затем HANDOFF), аудиты — в самом конце
+    assert names[0] == 'README.md' and names[1] == 'docs/HANDOFF.md'
+    assert names[-1] == 'docs/AUDIT_X.md'
+    # кураторское описание для featured, авто — для остальных
+    by_tmp = {d['name']: d for d in data['docs']}
+    assert by_tmp['docs/HANDOFF.md']['description'] == 'Правила передачи работы между агентами'
     assert data['count'] == len(names)
-    # порядок: README первым, затем корневые, затем docs/ по алфавиту
-    assert names.index('NOTES.md') < names.index('docs/ARCHITECTURE.md')
+    # порядок: featured (README, HANDOFF, ARCHITECTURE) первыми, затем корневые, затем остальные docs/
+    assert names.index('NOTES.md') < names.index('docs/ROADMAP.md')
+    assert names.index('docs/HANDOFF.md') < names.index('NOTES.md')
 
     by = {d['name']: d for d in data['docs']}
     assert by['README.md']['title'] == 'drmAIcu'
-    assert by['README.md']['description'] == 'Local-first AI assistant.'
+    # кураторское описание перекрывает авто (R-169)
+    assert by['README.md']['description'] == 'Обзор проекта'
     assert by['docs/ARCHITECTURE.md']['title'] == 'Architecture'
-    assert by['docs/ARCHITECTURE.md']['description'] == 'System layers'
-    assert by['docs/USER_GUIDE.md']['title'] == ''
-    assert by['docs/USER_GUIDE.md']['description'] == 'no h1 here'
+    assert by['docs/ARCHITECTURE.md']['description'] == 'Архитектура системы, эндпоинты, безопасность'
+    # файла нет в _MD_LIST_DESC — description из первой непустой строки
+    assert by['docs/RANDOM.md']['title'] == ''
+    assert by['docs/RANDOM.md']['description'] == 'no h1 here'
     # docs/ROADMAP.md помечен deprecated, остальные — нет
     assert by['docs/ROADMAP.md']['deprecated'] is True
     assert by['README.md']['deprecated'] is False
@@ -64,3 +76,13 @@ def test_docs_list_real_repo_has_readme_first_and_roadmap_deprecated():
     assert by['docs/ROADMAP.md']['deprecated'] is True
     assert by['docs/ROADMAP_CONSOLIDATED.md']['deprecated'] is False
     assert by['docs/ROADMAP_CONSOLIDATED.md']['title'], 'title из H1 обязателен'
+    # R-169: важные первыми в заданном порядке, аудиты — последние
+    featured = ['README.md', 'docs/ROADMAP_CONSOLIDATED.md', 'docs/ROADMAP_ARCHIVE.md', 'docs/HANDOFF.md',
+                'docs/ARCHITECTURE.md', 'docs/USER_GUIDE.md', 'docs/CHANGELOG.md', 'docs/NEW_FEATURES.md']
+    assert names[:len(featured)] == featured, names[:10]
+    audits = [n for n in names if n.startswith('docs/AUDIT_')]
+    assert audits and names[-len(audits):] == audits, 'аудиты должны быть в конце списка'
+    # кураторские описания
+    assert by['docs/HANDOFF.md']['description'] == 'Правила передачи работы между агентами'
+    assert by['docs/VOICE.md']['description'] == 'Голосовой интерфейс (STT/TTS)'
+    assert by['docs/AUDIT_MCP.md']['description'].startswith('Аудит MCP')

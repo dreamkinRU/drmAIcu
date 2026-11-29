@@ -210,6 +210,61 @@ def s_sys_resources():
 # актуальный план — docs/ROADMAP_CONSOLIDATED.md, выполненное — docs/ROADMAP_ARCHIVE.md.
 _MD_LIST_DEPRECATED = {'docs/ROADMAP.md'}
 
+# R-169 (v3.19.24): кураторский порядок и описания списка MD.
+# Важные документы — первыми (в этом порядке), файлы аудита (docs/AUDIT_*) — в конец списка.
+_MD_LIST_FEATURED = [
+    'README.md',
+    'docs/ROADMAP_CONSOLIDATED.md',
+    'docs/ROADMAP_ARCHIVE.md',
+    'docs/HANDOFF.md',
+    'docs/ARCHITECTURE.md',
+    'docs/USER_GUIDE.md',
+    'docs/CHANGELOG.md',
+    'docs/NEW_FEATURES.md',
+]
+# Короткие описания для кнопок MD-таба; если файла нет в карте — description из первой строки файла.
+_MD_LIST_DESC = {
+    'README.md': 'Обзор проекта',
+    'docs/ROADMAP_CONSOLIDATED.md': 'Актуальный план развития — начать здесь',
+    'docs/ROADMAP_ARCHIVE.md': 'Выполненные фазы roadmap (архив)',
+    'docs/HANDOFF.md': 'Правила передачи работы между агентами',
+    'docs/ARCHITECTURE.md': 'Архитектура системы, эндпоинты, безопасность',
+    'docs/USER_GUIDE.md': 'Руководство пользователя и форматы патчей',
+    'docs/CHANGELOG.md': 'Полная история изменений по версиям',
+    'docs/NEW_FEATURES.md': 'Описание новых функций по версиям',
+    'docs/UPDATE_MANAGER.md': 'Мастер обновлений (git-based self-update)',
+    'docs/OPERATIONS.md': 'Эксплуатация на реальной Windows-машине',
+    'docs/STORAGE_CONTRACT.md': 'Контракт надёжности и миграций данных',
+    'docs/PLUGIN_SYSTEM.md': 'Система плагинов v1.0',
+    'docs/PLUGIN_API_CONTRACT.md': 'Контракт Plugin API для разработчиков',
+    'docs/MCP_INTEGRATION.md': 'MCP-интеграция (управление ПК/файлами)',
+    'docs/AGENTS_COUNCIL.md': 'Мульти-агентность и council',
+    'docs/SANDBOX.md': 'Песочница выполнения кода',
+    'docs/SKILLS.md': 'Модульная система скиллов',
+    'docs/MARKETPLACE.md': 'Маркетплейс подписанных скиллов',
+    'docs/VOICE.md': 'Голосовой интерфейс (STT/TTS)',
+    'docs/SCREEN.md': 'Захват экрана (mss/PIL/pyautogui)',
+    'docs/SCREEN_AUTOMATION.md': 'Автоматизация экрана (UIA/vision)',
+    'docs/ROUTER.md': 'Умный роутинг запросов по провайдерам',
+    'docs/FAILOVER.md': 'Failover между локальными и облачными API',
+    'docs/OBSERVABILITY.md': 'Наблюдаемость (события, метрики, корреляция)',
+    'docs/VIBE.md': 'Vibe-loop (чекпоинты, recovery)',
+    'docs/UI_PROPOSALS.md': 'Варианты редизайна интерфейса (SVG)',
+    'docs/AUDIT_GATEWAY.md': 'Аудит Capability Gateway (R-066)',
+    'docs/AUDIT_MCP.md': 'Аудит MCP (R-067)',
+    'docs/AUDIT_PROVIDERS.md': 'Аудит провайдеров (R-068)',
+}
+
+
+def _md_list_sort_key(name):
+    """(0, idx) — важные первыми в заданном порядке; (2, ...) — аудиты в конец; остальные между."""
+    if name in _MD_LIST_FEATURED:
+        return (0, _MD_LIST_FEATURED.index(name), name.lower())
+    if name.startswith('docs/AUDIT_'):
+        return (2, 0, name.lower())
+    return (1, 0 if not name.startswith('docs/') else 1, name.lower())
+
+
 
 def _md_meta(path):
     """(title, description) из файла: title — первый '# ', description — первая непустая строка."""
@@ -240,7 +295,7 @@ def _md_meta(path):
 def s_docs_list():
     """R-168: список всех MD-документов (корень *.md + docs/*.md) для вкладки MD.
 
-    Read-only. Сортировка: README.md первым, затем корневые, затем docs/ (по алфавиту).
+    Read-only. Сортировка (R-169): важные первыми (_MD_LIST_FEATURED), затем остальные (корень, docs/), аудиты docs/AUDIT_* — в конце.
     Каждый элемент: {name, title, description, deprecated}."""
     names = []
     try:
@@ -254,10 +309,11 @@ def s_docs_list():
                      if f.lower().endswith('.md') and os.path.isfile(os.path.join(docs_dir, f)))
     except Exception:
         pass
-    names.sort(key=lambda n: (0 if n == 'README.md' else (1 if not n.startswith('docs/') else 2), n.lower()))
+    names.sort(key=_md_list_sort_key)
     out = []
     for name in names:
-        title, descr = _md_meta(os.path.join(BASE, name))
+        title, auto_descr = _md_meta(os.path.join(BASE, name))
+        descr = _MD_LIST_DESC.get(name) or auto_descr
         out.append({'name': name, 'title': title, 'description': descr,
                     'deprecated': name in _MD_LIST_DEPRECATED})
     return JSONResponse({'success': True, 'docs': out, 'count': len(out)})
