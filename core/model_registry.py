@@ -23,6 +23,10 @@ from core.providers_profile import MODEL_PURPOSES, guess_capabilities, guess_pur
 REGISTRY_SCHEMA_VERSION = 1
 REGISTRY_OWNER = 'core/model_registry'
 
+# lane28 MODEL-MGMT (issue #158, R-095): GGUF-файлы llama.cpp (core/models/manager.py) регистрируются
+# под provider 'llamacpp' как kind='local' (вне LOCAL_PROVIDER_IDS — это не HTTP-провайдер).
+EXTRA_LOCAL_KINDS = {'llamacpp': 'local'}
+
 
 def _default_base():
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -86,8 +90,11 @@ class ModelRegistry:
 
     # ---------------------------------------------------------- CRUD
 
-    def upsert(self, provider, model, size_gb=None, quant=None, purposes=None, name=None, source=None, capabilities=None):
-        """Создать/обновить запись модели. purposes — подмножество MODEL_PURPOSES (неизвестные отбрасываются)."""
+    def upsert(self, provider, model, size_gb=None, quant=None, purposes=None, name=None, source=None, capabilities=None,
+               kind=None, file=None):
+        """Создать/обновить запись модели. purposes — подмножество MODEL_PURPOSES (неизвестные отбрасываются).
+lane28 R-095: kind — явный override (напр. 'local' для llamacpp), file — dict метаданных GGUF-файла
+({path, sha256, repo_id, revision, backend}) из core/models/manager.py; file сохраняется при последующих touch."""
         provider = str(provider or '')
         model = str(model or '')
         if not provider or not model:
@@ -100,12 +107,13 @@ class ModelRegistry:
                 'provider': provider,
                 'model': model,
                 'name': str(name or prev.get('name') or key),
-                'kind': kind_of(provider) or prev.get('kind', ''),
+                'kind': str(kind or kind_of(provider) or EXTRA_LOCAL_KINDS.get(provider) or prev.get('kind') or ''),
                 'size_gb': (round(float(size_gb), 2) if size_gb is not None else prev.get('size_gb')),
                 'quant': (str(quant).strip().lower() or None) if quant is not None else (prev.get('quant') or guess_quant(model)),
                 'purposes': _norm_purposes(purposes) if purposes is not None else (prev.get('purposes') or guess_purposes(model)),
                 'capabilities': sorted(set(capabilities)) if capabilities is not None else (prev.get('capabilities') or sorted(set(guess_capabilities(model)))),
                 'source': str(source or prev.get('source') or 'manual'),
+                'file': (dict(file) if isinstance(file, dict) else prev.get('file')),
                 'last_used_at': prev.get('last_used_at'),
                 'usage_count': int(prev.get('usage_count', 0)),
                 'total_tokens': int(prev.get('total_tokens', 0)),
@@ -136,7 +144,7 @@ class ModelRegistry:
             entry.update({
                 'provider': provider, 'model': model,
                 'name': prev.get('name') or key,
-                'kind': prev.get('kind') or kind_of(provider),
+                'kind': prev.get('kind') or kind_of(provider) or EXTRA_LOCAL_KINDS.get(provider),
                 'size_gb': prev.get('size_gb'),
                 'quant': prev.get('quant') or guess_quant(model),
                 'purposes': prev.get('purposes') or guess_purposes(model),
@@ -201,6 +209,7 @@ class ModelRegistry:
                 'total_size_gb': round(sum(float(m.get('size_gb') or 0) for m in models), 2),
                 'total_usage_count': sum(int(m.get('usage_count') or 0) for m in models),
                 'purposes': {p: sum(1 for m in models if p in (m.get('purposes') or [])) for p in MODEL_PURPOSES},
+                'with_file': sum(1 for m in models if isinstance(m.get('file'), dict)),
                 'load_error': self._load_error,
                 'path': self.registry_path,
             }
