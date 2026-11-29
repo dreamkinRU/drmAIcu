@@ -136,16 +136,18 @@ class Orchestrator:
         return _default_llm(prompt)
 
     def _call_self_check(self, patch):
+        """lane36 R-111: self-check возвращает verdict dict {'success','verdict','reasons'} или bool."""
         if self._self_check is not None:
-            return bool(self._self_check(patch))
+            r = self._self_check(patch)
+            if isinstance(r, dict):
+                return r
+            return {'success': bool(r), 'verdict': 'pass' if r else 'fail', 'reasons': []}
         try:
             import patch_engine
-            return bool(patch_engine.test_apply(patch).get('success'))
-        except Exception:
-            return False
-
-    # ------------------------------------------------------------- pipeline
-
+            ok = bool(patch_engine.test_apply(patch).get('success'))
+            return {'success': ok, 'verdict': 'pass' if ok else 'fail', 'reasons': [] if ok else ['test_apply failed']}
+        except Exception as e:
+            return {'success': False, 'verdict': 'fail', 'reasons': ['%s: %s' % (type(e).__name__, str(e)[:120])]}
     def plan(self, request):
         """Детерминированная декомпозиция длинной задачи: по предложениям/строкам, cap MAX_SUBTASKS."""
         text = str(request or '').strip()
@@ -193,9 +195,10 @@ class Orchestrator:
                     variants.append({'model': c.get('model'), 'provider': c.get('provider'),
                                      'ok': False, 'error': 'no valid patch JSON in response'})
                     continue
-                sc_ok = self._call_self_check(patch)
+                sc = self._call_self_check(patch)  # lane36 R-111: verdict dict
                 variants.append({'model': c.get('model'), 'provider': c.get('provider'),
-                                 'ok': sc_ok, 'patch': patch,
+                                 'ok': bool(sc.get('success')), 'patch': patch,
+                                 'selfcheck': {'verdict': sc.get('verdict'), 'reasons': sc.get('reasons') or []},
                                  'raw_excerpt': str(raw)[:MAX_RAW_EXCERPT]})
             ok_variants = [v for v in variants if v.get('ok') and v.get('patch')]
             winner = None
@@ -204,8 +207,9 @@ class Orchestrator:
                     winner = ok_variants[0]
                 else:
                     listing = '\n\n'.join(
-                        'Вариант #%d (%s/%s):\n```json\n%s\n```' % (
+                        'Вариант #%d (%s/%s, self-check: %s):\n```json\n%s\n```' % (
                             j + 1, v.get('provider'), v.get('model'),
+                            (v.get('selfcheck') or {}).get('verdict', '?'),
                             json.dumps(v['patch'], ensure_ascii=False)[:MAX_RAW_EXCERPT])
                         for j, v in enumerate(ok_variants))
                     judge_text = self._call_judge(_JUDGE_PROMPT % (len(ok_variants), st, listing))
@@ -213,7 +217,7 @@ class Orchestrator:
                     winner = ok_variants[idx] if idx is not None else ok_variants[0]
             if winner is None:
                 report.append({'subtask': st, 'index': i, 'ok': False,
-                               'variants': [{k: v for k, v in x.items() if k != 'patch'} for x in variants],
+                               'variants': [{k: v for k, v in x.items() if k not in ('patch', 'raw_excerpt')} for x in variants],
                                'error': 'no candidate passed self-check'})
                 continue
             for op in winner['patch']['operations']:
@@ -221,7 +225,7 @@ class Orchestrator:
             report.append({'subtask': st, 'index': i, 'ok': True,
                            'winner': {'model': winner.get('model'), 'provider': winner.get('provider')},
                            'variants': [{'model': x.get('model'), 'provider': x.get('provider'),
-                                         'ok': bool(x.get('ok')), 'error': x.get('error')} for x in variants]})
+                                         'ok': bool(x.get('ok')), 'error': x.get('error'), 'selfcheck': x.get('selfcheck')} for x in variants]})
         if not merged_ops:
             return {'success': False, 'code': 'no_winner', 'error': 'ни один кандидат не прошёл self-check',
                     'subtasks': report}

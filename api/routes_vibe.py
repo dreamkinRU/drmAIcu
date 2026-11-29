@@ -246,6 +246,30 @@ async def vibe_auto_resume(cycle_id: str, request: Request):
     return JSONResponse(r, status_code=status)
 
 
+# --- lane36 VIBE-PIPELINE (issue #178, R-111): multi-model pipeline — варианты → self-check → judge ---
+
+@router.post('/pipeline/run')
+async def vibe_pipeline_run(request: Request):
+    """R-111 mutating: request → N вариантов от разных моделей → self-check каждого (R-092 песочница)
+    → judge выбирает лучший → patch в ответе (НЕ применяется автоматически — дальше PATCHMASTER с confirm)."""
+    from core.vibe.orchestrator import Orchestrator
+    from core.vibe.selfcheck import SelfCheck
+    from core.vibe import redact_obj
+    _cid(request)
+    body = await _json(request)
+    req_text = str(body.get('request') or '').strip()
+    if not req_text:
+        return JSONResponse({'success': False, 'code': 'empty_request', 'error': 'request пустой'}, status_code=422)
+    orch = Orchestrator(self_check=SelfCheck().run)
+    res = orch.run(req_text)
+    out = {'success': bool(res.get('success')), 'subtasks': redact_obj(res.get('subtasks')),
+           'patch': redact_obj(res.get('patch'))}
+    if not res.get('success'):
+        out['code'] = res.get('code') or 'no_winner'
+        out['error'] = res.get('error') or ''
+    return JSONResponse(out, status_code=200 if res.get('success') else 422)
+
+
 # --- lane26 SELF-CHECK (issue #156, R-092): self-check патча в изолированной песочнице ---
 
 @router.get('/selfcheck/status')

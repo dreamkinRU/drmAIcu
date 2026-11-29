@@ -1,8 +1,13 @@
 # drmAIcu — История изменений
 
+## v3.19.30 (draft, lane36 VIBE-PIPELINE) — волна 7 — issue #178 — §9.1 R-111 DONE
+
+- **R-111 DONE**: pipeline — N вариантов от разных моделей → self-check каждого (verdict+reasons, R-092 песочница) → judge → winner; REST `POST /api/vibe/pipeline/run` (patch без автоприменения), VibeTab режим pipeline.
+
 ## v3.19.30 (draft, lane34 ROUTER-UNIFIED) — волна 7 — issue #176 — §9.1 R-096 DONE
 
 - **R-096 DONE**: единый Inference Router — `route()` + envelope sse-v1, kinds judge/fast, глобальный no-cloud toggle (settings.json), REST `/api/router/route/default`, `/api/router/envelope`, UI-чип.
+
 
 ## v3.19.29 Model — 29.11.2026 — хвост волн 5+6 (lane26 + lane32; issue #156/#162 → PR #173/#172, CI green, смержены в main)
 

@@ -18,6 +18,7 @@ import type {
   SelfCheckRunResponse,
   SelfCheckStatusResponse,
   SelfCheckVerdict,
+  VibePipelineResponse,
 } from '../../types';
 
 type VibeCheckpoint = {
@@ -168,6 +169,20 @@ export default function VibeTab() {
       return;
     }
     setBusy(true);
+    if (mode === 'pipeline') {  // lane36 R-111: варианты → self-check → judge (patch без автоприменения)
+      const pr = await postJson<VibePipelineResponse>('/api/vibe/pipeline/run', { request: text.trim() });
+      setBusy(false);
+      if (!pr) {
+        say(false, 'нет ответа от /api/vibe/pipeline/run');
+      } else if (pr.success) {
+        const passed = (pr.subtasks || []).filter((t) => t.ok).length;
+        say(true, `pipeline: ${passed}/${(pr.subtasks || []).length} subtask(s) ок, patch ${pr.patch?.patch_id || '—'} (self-check пройден, дальше PATCHMASTER)`);
+      } else {
+        say(false, `pipeline: ${pr.error || pr.code || 'нет победителя после self-check'}`);
+      }
+      await refresh();
+      return;
+    }
     const r = await postJson<VibeRunResponse>('/api/vibe/run', {
       request: text.trim(),
       mode,
@@ -385,6 +400,7 @@ export default function VibeTab() {
             >
               <option value="single">single (VIBE-01)</option>
               <option value="orchestrated">orchestrated (VIBE-02: multi-model + judge)</option>
+              <option value="pipeline">pipeline (R-111: варианты → self-check → judge)</option>
             </select>
           </label>
           <label className="flex items-center gap-1.5 text-xs text-gray-300">
