@@ -97,3 +97,6 @@ data/sandbox/policy.json
 data/sandbox/violations.jsonl
 data/sandbox/config.json
 data/sandbox/*.tmp
+# === Agents runtime (lane6 COUNCIL Phase D, issue #117, R-057/R-059): event bus JSONL — только README в git ===
+data/agents/events.jsonl
+data/agents/*.tmp
