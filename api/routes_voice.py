@@ -9,6 +9,9 @@ routes_system): /api/voice/transcribe (ASR), /api/voice/synthesize (TTS), /api/v
 (voice loop через Capability Gateway R-018), /api/voice/cloud-consent (R-037 opt-in, по умолчанию ВЫКЛ),
 POST /api/voice/audit/run (R-080 бенчмарк, сэмплы только локально), POST /api/voice/channel/push|reset (R-081),
 POST /api/voice/tts/config (R-083 voice/speed/enabled/speak_answers).
+Lane24 VOICE-INTENT (§8.4, R-082, issue #154): POST /api/voice/intent/parse (read-only dry-run:
+текст -> intent+entities -> capability, ничего не выполняет) + POST /api/voice/intent/run (mutating,
+origin-guard + parse -> Capability Gateway, WRITE -> confirmation_required; unknown intent -> fail-closed clarify).
 Все ответы — JSONResponse({'success': ...}); метрики RAM/VRAM и voice.* — в core/obs (OBS-01),
 correlation ID — из X-Correlation-ID.
 """
@@ -21,6 +24,7 @@ from fastapi.responses import JSONResponse
 from core import obs as _obs
 from core.voice import asr as _asr
 from core.voice import channel as _channel
+from core.voice import intent as _intent
 from core.voice import loop as _loop
 from core.voice import stt_audit as _stt_audit
 from core.voice import store as _vstore
@@ -356,3 +360,48 @@ def s_voice_cloud_consent(payload: dict, request: Request = None):
     _vstore.journal_append({'kind': 'consent', 'correlation_id': cid,
                             'cloud_asr_enabled': enabled, 'note': note})
     return JSONResponse({'success': True, 'correlation_id': cid, 'consent': consent})
+
+
+@router.post('/api/voice/intent/parse')
+def s_voice_intent_parse(payload: dict, request: Request = None):
+    """R-082 read-only dry-run: {text, source?} -> parsed intent {ok, intent, entities, confidence, capability,
+    level, params, requires_confirmation, clarify, model, parser, parse_ms, correlation_id}. Ничего не выполняет;
+    fail-closed: unknown intent -> ok=False + clarify. Парсинг — локальная модель task=chat (ADR-09)."""
+    cid = _cid(request)
+    text = payload.get('text')
+    if not isinstance(text, str) or not text.strip():
+        return JSONResponse({'success': False, 'code': 'empty_text', 'error': 'text обязателен'}, status_code=400)
+    source = str(payload.get('source') or 'text')[:16]
+    parsed = _intent.get_parser().parse(text, source=source, correlation_id=cid)
+    _obs.emit('api.voice.intent_parse', 'intent parse dry-run via api', correlation_id=cid,
+              intent=parsed.get('intent'), capability=parsed.get('capability'), parser=parsed.get('parser'),
+              ok=parsed.get('ok'))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'parsed': parsed})
+
+
+@router.post('/api/voice/intent/run')
+def s_voice_intent_run(payload: dict, request: Request = None):
+    """R-082 mutating (origin-guard): {text | parsed, confirmation_token?, source?} -> parse -> Capability Gateway
+    (R-018; WRITE/CRITICAL -> confirmation_required с single-use token, как R-087). Fail-closed: unknown intent ->
+    success=False code=unknown_intent + clarify, без вызова Gateway."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    parser = _intent.get_parser()
+    pre = payload.get('parsed')
+    if isinstance(pre, dict) and pre.get('intent'):
+        parsed = pre
+        parsed.setdefault('correlation_id', cid)
+    else:
+        text = payload.get('text')
+        if not isinstance(text, str) or not text.strip():
+            return JSONResponse({'success': False, 'code': 'empty_text',
+                                 'error': 'text (или parsed) обязателен'}, status_code=400)
+        parsed = parser.parse(text, source=str(payload.get('source') or 'text')[:16], correlation_id=cid)
+    r = parser.run(parsed, confirmation_token=payload.get('confirmation_token') or None, correlation_id=cid)
+    r['parsed'] = parsed
+    _obs.emit('api.voice.intent_run', 'intent run via api', correlation_id=cid,
+              intent=r.get('intent'), capability=r.get('capability'), code=r.get('code'),
+              confirmation_required=r.get('confirmation_required'))
+    return JSONResponse(r)

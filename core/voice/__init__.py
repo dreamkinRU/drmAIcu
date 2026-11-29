@@ -17,3 +17,5 @@ CONSENT_PATH = os.path.join(VOICE_DIR, 'consent.json')
 JOURNAL_PATH = os.path.join(VOICE_DIR, 'journal.jsonl')
 CATALOG_PATH = os.path.join(VOICE_DIR, 'models.json')
 AUDIT_PATH = os.path.join(VOICE_DIR, 'stt_audit.json')
+
+from . import intent  # noqa: E402,F401  # R-082 intent-слой (lane24 VOICE-INTENT, §8.4, issue #154)
