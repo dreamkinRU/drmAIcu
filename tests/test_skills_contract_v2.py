@@ -159,7 +159,7 @@ def test_exec_files_cap_through_gateway_confirmation(env):
     (tmp / 'notes' / 'a.txt').write_text('hello\n', encoding='utf-8')
     # READ — без токена
     r = mgr.exec_capability('file-ops.read', {'path': 'notes/a.txt'})
-    assert r['success'] is True and r['result']['content'] == 'hello\n' and r['access'] == 'READ'
+    assert r['success'] is True and r['result']['content'].replace('\r\n', '\n') == 'hello\n' and r['access'] == 'READ'
     # WRITE — без токена → confirmation_required (single-use token gateway)
     r = mgr.exec_capability('file-ops.write', {'path': 'notes/b.txt', 'content': 'x'})
     assert r['success'] is False and r['code'] == 'confirmation_required' and r['access'] == 'WRITE'

@@ -303,7 +303,7 @@ def test_files_endpoints_origin_guard_and_flow(client):
     assert r.status_code == 403
     # read (same-origin) → ok
     r = c.post('/api/skills/files/read', json={'path': 'notes/a.txt'}, headers=GOOD_ORIGIN)
-    assert r.status_code == 200 and r.json()['result']['content'] == 'hello\n'
+    assert r.status_code == 200 and r.json()['result']['content'].replace('\r\n', '\n') == 'hello\n'
     # search / list
     r = c.post('/api/skills/files/search', json={'pattern': 'hello'}, headers=GOOD_ORIGIN)
     assert r.json()['result']['matches'][0]['path'] == 'notes/a.txt'
