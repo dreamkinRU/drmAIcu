@@ -1,7 +1,14 @@
 # drmAIcu — История изменений
 
 
-## v3.19.26 Model (Текущая) — 29.11.2026 — волна 4 (lane19–lane23): §8.6 router hardening + §8.5 screen actions DONE
+## v3.19.27 Model (Текущая) — 29.11.2026 — roadmap triage: что делаем дальше (решения владельца)
+
+- **Волна 5 (решение «точно делаем»): R-082 intent-слой, R-084 диалог/barge-in/wake word, R-092 vibe-loop self-check.**
+- **Волна 6: R-073 llama.cpp, R-095 Local Model Manager, R-107/108/109 офлайн-голос (ASR/TTS/PTT), R-097/098 бенчмарки+VRAM-advisor, R-099/113/115 приватность+context+RAG, R-134/135/136 UX** (R-099 и R-136 — первыми).
+- **Позже/бэклог**: R-065 AUTO-02 (остаётся DEFERRED по ADR-08), R-111/122/123, R-117..R-147, R-127..R-133.
+- **§9**: уже покрытые пункты (R-100/101/102/103/104/105/106/110/112/114/116) закрыты как COVERED by R-xxx; §9.3 (календарь R-148..R-161) вынесена в `docs/ROADMAP_ARCHIVE.md`. Протокол — §3.17 в ROADMAP_CONSOLIDATED.
+
+## v3.19.26 Model — 29.11.2026 — волна 4 (lane19–lane23): §8.6 router hardening + §8.5 screen actions DONE
 
 - **Lane21 ROUTER-TASK (PR #151, issue #146): R-093/R-094 DONE** — роутинг по типу задачи (`core/router/matrix.py`: TASK_KINDS += stt/tts/screen, simulate + reason trace, VRAM-лимиты из model_registry), REST `/api/router/tasks|simulate`, UI RouterTab; метрики vibe-циклов в OBS-01 (`core/obs.py` `vibe_metrics()`, `/api/obs/metrics`, панель в VibeTab).
 - **Lane19 QUOTA-AUDIT (PR #150, issue #144): R-090 DONE** — единый разбор 429/401/quota/rate-limit из HTTP-ответов (`core/router/quota.py` `classify_response`, fail-closed), daily/weekly счётчики в `data/router/quota.json`, REST `/api/providers/quota-audit*`, badges в ProvidersTab.

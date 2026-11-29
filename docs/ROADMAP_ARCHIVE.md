@@ -256,3 +256,36 @@
 #### R-065 · AUTO-02 — Edge deployment & remote agent mode — DEFERRED per ADR-08
 - **Суть:** удалённый режим агента / edge-деплой — отложено: сначала доказать ценность и безопасность локального автономного режима (ADR-08: никаких больших rewrite, миграций БД, удалённого доступа).
 - **Поля:** статус: DEFERRED; revisit после Phase E review.
+
+---
+
+## §9.3 Календарные оценки этапов 1–14 (вынесено из ROADMAP_CONSOLIDATED v3.19.27, triage: убрано из плана)
+
+### 9.3 Этапы 1–14 и инженерные артефакты (источник: ROADMAP_claude.txt) — R-148..R-161
+
+| R-ID | Этап | Срок (ориентир источника) | Главный результат |
+|---|---|---|---|
+| R-148 | 1. Ядро: локальные модели + маршрутизатор + квоты | мес. 1–2 | Локальный запуск, переключение по лимитам, живой трейс — ПРИОРИТЕТ ВЛАДЕЛЬЦА |
+| R-149 | 2. Skills + MCP | мес. 2–4 | 20 типовых файловых задач локально с ≥ 90% успеха, без деструктива без подтверждения, полный откат |
+| R-150 | 3. Голос | мес. 3–6 | VAD + STT + TTS локально, стабильный голосовой ввод/вывод |
+| R-151 | 4. Управление интерфейсом («глаза и руки») | мес. 5–9 | UI-автоматизация + локальная vision-модель |
+| R-152 | 5. Вайб-кодинг и переключение моделей по лимитам | мес. 4–8, параллельно | Продуктивность patch+тесты при контроле пользователя |
+| R-153 | 6. Память, знания, персонализация | мес. 8–12 | Память проекта без утечек |
+| R-154 | 7. Продукт и экосистема | мес. 10–15 | Плагины, маркетплейс, расширения |
+| R-155 | 8. Расширение | мес. 15–24 | Масштабирование |
+| R-156 | 9. Сквозные тесты всех этапов | непрерывно | Регрессия по всем этапам |
+| R-157 | 10. Сводная таблица этапов | — | Таблица этап/срок/результат (см. источник) |
+| R-158 | 11. Сквозной аудит всех этапов | непрерывно | Полная сводка: VRAM/latency/ключи/спецификация/декодирование — продуктивность при реальных задачах |
+| R-159 | 12. Неделя 1: Backend ABC + адаптеры llama.cpp и Ollama + doctor + реестр моделей | неделя 1 | `chat(), stream(), embed(), health(), capabilities()` (tool-calling, vision, JSON-mode, max_ctx) — единый контракт всех бэкендов |
+| R-160 | 13. Открытые вопросы для валидации | до старта | 8 вопросов §13 источника — см. §12.3 ниже |
+| R-161 | 14. Связка с ROADMAP.md | — | Смежный чек-лист: список «реализованных» модулей, correspondence с существующими пунктами ROADMAP.md (добавить ссылки «расширяет: ...») |
+
+Инженерные артефакты источника (используются как референсы при реализации, см. §12):
+
+- **Backend ABC** (R-159): `chat(), stream(), embed(), health(), capabilities()` — единый контракт; адаптеры: llama.cpp / Ollama / LM Studio / universal / vLLM.
+- **VRAM-таблица классов моделей (ориентир 24 GB):** быстрый chat/маршрутизация/интенты 3–8B instruct Q4-Q6 — 3–7 GB (низкая латентность); основной ассистент 12–14B dense или MoE ~30B (активных 3–4B) Q4_K_M — 9–20 GB; кодинг 14–32B coder Q4 — 10–22 GB (16 GB — 14B, 24 GB — ~30B Q4 с суммарным контекстом); vision/GUI-агент VLM 7–8B Q4-Q8 — 6–10 GB; эмбеддинги/реранкер 0.1–1B — 0.3–1.5 GB (можно на CPU); draft-модель 0.5–1.5B — +1 GB (ускорение кодинга +30–100%). Правило: KV-cache тоже занимает VRAM; использовать квантизацию KV, flash-attention, частичный offload на CPU.
+- **Router YAML (hot-reload)** — профили `private` (allow_cloud: false, chain: [local.fast, local.main]), `balanced` (chain: [local.main, cloud.cheap, cloud.strong]), `vibe_coding` (chain: [cloud.strong_primary, cloud.strong_secondary, local.coder]); fallback on [rate_limit, quota_exhausted, timeout, 5xx, context_overflow], cooldown_s: 60, max_hops: 3; escalation on [tool_call_invalid_x2, self_check_failed, user_thumbs_down]; «сухой прогон» `router explain "<запрос>"`. **Конфликт с ADR-12 (429-only): см. §12.1.**
+- **Quota Ledger (SQLite):** provider, model, window (minute/day/week), used_tokens, used_requests, limit, reset_at; источники истины — rate-limit заголовки ответов API (429/Retry-After → локальный подсчёт токенов → ручная настройка); budget: дневной/недельный расход с hard-stop; CLI `drmaicu usage` + экспорт CSV.
+- **Event Bus:** plan.created, step.started, tool.call, tool.result, file.diff, screen.snapshot, router.switch, quota.warning, confirm.request, error, done.
+- **Safety Layer:** политики, подтверждения, песочница, журнал, kill-switch.
+- **Первые 30 дней:** неделя 1 — Backend ABC + адаптеры + doctor + реестр; неделя 2 — Router v0 + контактные тесты на fake-бэкендах; далее — skills/MCP/голос по этапам.

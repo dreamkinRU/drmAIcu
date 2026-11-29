@@ -2,7 +2,7 @@
 
 **Обязательная первая точка входа:** [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md) (выполненные фазы — в [ROADMAP_ARCHIVE.md](ROADMAP_ARCHIVE.md)) — единый актуальный план разработки для каждого AI-агента и человека. Сначала прочитать ROADMAP_CONSOLIDATED и выбрать следующий ID задачи, затем этот HANDOFF и профильные контракты. Обновлять ROADMAP_CONSOLIDATED после каждого рабочего инкремента. Исторические заметки ниже не заменяют актуальную очередь.
 
-**Актуально для:** v.3.19.26 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
+**Актуально для:** v.3.19.27 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
 
 **Изменение политики (решение заказчика, 26.11.2026):** repos.sync — auto, Sync выполняется одной кнопкой без подтверждения WRITE (allowlist AUTO_CONFIRMED_CAPABILITIES в core/plugins/api.py); остальные WRITE — по-прежнему confirm.
 
@@ -33,6 +33,12 @@
 
 - §8.6 DONE: R-090 (quota-аудит), R-091 (fallback-цепочка), R-093 (роутинг по типу задачи), R-094 (метрики vibe-циклов). §8.5 DONE: R-087 (UIA-first действия), R-088 (guardrails), R-089 (READ-контекст экрана).
 - При merge нескольких lane: `docs/CHANGELOG.md`/`ROADMAP_CONSOLIDATED.md`/MD-доки — union-resolve; `src/types/index.ts`, `ScreenTab.tsx`, `api/routes_screen_auto.py` — ручной union (проверять `npm run typecheck` после каждого merge).
+
+## 0.6 v3.19.27 — roadmap triage (решения владельца)
+
+- **Волна 5**: R-082 (intent), R-084 (диалог/wake word), R-092 (vibe self-check) — решение «точно делаем».
+- **Волна 6**: R-073, R-095, R-107..109, R-097..099, R-113/115, R-134..136.
+- **Позже**: R-065 (DEFERRED, ADR-08), R-111/122/123, R-117..147, R-127..133. §9 покрытые — COVERED, §9.3 вынесена в ROADMAP_ARCHIVE.md. Полный протокол — §3.17 ROADMAP_CONSOLIDATED.
 
 ## 1. Что это за проект
 
