@@ -8,6 +8,11 @@ Lane7 LOOPS (issue #118, R-058): per-run checkpoints core/vibe/checkpoint.py →
 (read-only GET /api/vibe/checkpoints; run detail + checkpoint; resume принимает опциональный confirmation_token для CRITICAL apply).
 /api/vibe/runs/{id}/cancel, /api/vibe/runs/{id}/apply (PATCHMASTER; CRITICAL targets — single-use token),
 /api/vibe/runs/{id}/confirm (выдать token для CRITICAL apply), /api/vibe/runs/{id}/feedback (thumbs_down → heal).
+Lane9 AUTO (issue #124, R-064): автономный долгий цикл core/vibe/auto.py поверх vibe+council+checkpoint —
+read-only GET /api/vibe/auto, /api/vibe/auto/cycles, /api/vibe/auto/cycles/{id}, /api/vibe/auto/journal,
+/api/vibe/auto/metrics; mutating POST /api/vibe/auto/start, /api/vibe/auto/kill (глобальный kill-switch),
+/api/vibe/auto/{cycle_id}/stop (kill-switch цикла), /api/vibe/auto/{cycle_id}/resume (kill -9 → checkpoint;
+опц. confirmation_token для CRITICAL-шага). CRITICAL без валидного single-use token не выполняется.
 Единый формат ответов {'success': ...}. Регистрация — одна строка в api/__init__.py (ALL_ROUTERS).
 """
 from fastapi import APIRouter, Request
@@ -15,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from core import obs as _obs
 from core.vibe import journal_read
+from core.vibe.auto import get_auto_loop
 from core.vibe.loop import get_vibe_loop
 
 router = APIRouter(prefix='/api/vibe')
@@ -151,3 +157,90 @@ async def vibe_feedback(run_id: str, request: Request):
     body = await _json(request)
     r = get_vibe_loop().feedback(run_id, str(body.get('verdict') or ''), note=str(body.get('note') or ''))
     return JSONResponse(r, status_code=200 if r.get('success') else (404 if r.get('code') == 'not_found' else 422))
+
+
+# --- Lane9 AUTO (issue #124, R-064): автономный цикл core/vibe/auto.py ---
+
+
+@router.get('/auto')
+def vibe_auto_root(request: Request):
+    cid = _cid(request)
+    auto = get_auto_loop()
+    return ok(status=auto.status(), metrics=auto.metrics(), correlation_id=cid)
+
+
+@router.get('/auto/cycles')
+def vibe_auto_cycles(request: Request, limit: int = 50):
+    _cid(request)
+    return ok(cycles=get_auto_loop().list_cycles(limit=limit))
+
+
+@router.get('/auto/cycles/{cycle_id}')
+def vibe_auto_cycle_detail(cycle_id: str, request: Request):
+    _cid(request)
+    auto = get_auto_loop()
+    cycle = auto.get_cycle(cycle_id)
+    if cycle is None:
+        return err('cycle not found: %s' % cycle_id, 'not_found', 404)
+    return ok(cycle=cycle, journal=auto.journal(limit=100, cycle_id=cycle_id),
+              checkpoint=auto.get_checkpoint(cycle_id))
+
+
+@router.get('/auto/journal')
+def vibe_auto_journal(request: Request, limit: int = 100, cycle_id: str = ''):
+    _cid(request)
+    return ok(journal=get_auto_loop().journal(limit=limit, cycle_id=cycle_id or None))
+
+
+@router.get('/auto/metrics')
+def vibe_auto_metrics(request: Request):
+    _cid(request)
+    return ok(metrics=get_auto_loop().metrics())
+
+
+@router.post('/auto/start')
+async def vibe_auto_start(request: Request):
+    _cid(request)
+    body = await _json(request)
+    r = get_auto_loop().start(
+        body.get('task', ''),
+        mode=str(body.get('mode') or 'single'),
+        apply=bool(body.get('apply')),
+        max_tasks=body.get('max_tasks'),
+        max_hours=body.get('max_hours'),
+        max_tasks_per_hour=body.get('max_tasks_per_hour'),
+        council=bool(body.get('council')),
+        background=bool(body.get('background', True)),
+        max_iterations=body.get('max_iterations'),
+        confirmation_token=body.get('confirmation_token') or None,
+    )
+    status = 200 if r.get('success') else 422
+    return JSONResponse(r, status_code=status)
+
+
+@router.post('/auto/kill')
+async def vibe_auto_kill_all(request: Request):
+    """R-064 kill-switch: глобальная остановка всех running-циклов."""
+    _cid(request)
+    await _json(request)
+    return ok(**get_auto_loop().kill_all())
+
+
+@router.post('/auto/{cycle_id}/stop')
+async def vibe_auto_stop(cycle_id: str, request: Request):
+    """R-064 kill-switch цикла: остановка между шагами, статус killed, запись в journal."""
+    _cid(request)
+    await _json(request)
+    r = get_auto_loop().stop(cycle_id)
+    return JSONResponse(r, status_code=200 if r.get('success') else (404 if r.get('code') == 'not_found' else 422))
+
+
+@router.post('/auto/{cycle_id}/resume')
+async def vibe_auto_resume(cycle_id: str, request: Request):
+    """R-064 resume после kill -9: последний checkpoint с диска → продолжение цикла; CRITICAL — с token."""
+    _cid(request)
+    body = await _json(request)
+    r = get_auto_loop().resume(cycle_id, confirmation_token=body.get('confirmation_token') or None)
+    code = r.get('code')
+    status = 200 if r.get('success') else (404 if code == 'not_found' else 409 if code in ('confirmation_required', 'bad_status') else 403 if code in ('confirmation_invalid', 'checkpoint_unreadable') else 422)
+    return JSONResponse(r, status_code=status)

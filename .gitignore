@@ -108,3 +108,9 @@ data/sandbox/*.tmp
 data/agents/events.jsonl
 data/agents/*.tmp
 data/vibe/checkpoints/
+# === Vibe AUTO runtime (lane9 AUTO, issue #124, R-064): state/journal/confirmations/checkpoints — только README в git ===
+data/vibe/auto/state.json
+data/vibe/auto/journal.jsonl
+data/vibe/auto/confirmations.json
+data/vibe/auto/checkpoints/
+data/vibe/auto/*.tmp
