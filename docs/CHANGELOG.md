@@ -1,6 +1,13 @@
 # drmAIcu — История изменений
 
 
+## v3.19.27 (draft, не релизнуто) — lane29 PRIVACY (issue #159, ветка `vibe/lane29-privacy-r099-df2011`) — §9.1 R-099 DONE
+
+- **R-099 (LOCAL-05) DONE** — приватный режим: глобальный toggle `privacy_mode` (envelope STORAGE_CONTRACT `data/privacy/state.json`, owner `privacy`, atomic write, fail-closed на unknown schema — no downgrade; CORRUPT/UNKNOWN читаются как ON); при ON любой внешний (non-loopback) вызов запрещён fail-closed ДО сети — failover cloud-hops вне цепочки и блокируются в run() (`skipped: privacy_blocked`, journal + OBS), MCP external отклоняется в `validate_mcp_url`, исходящие URL провайдеров — только loopback (`guarded_base_url`).
+- **Redaction (SEC-02) — всегда**, даже при OFF: `core/privacy.py` `redact()/redact_obj()` через `api/shared.redact_text` в точке исходящего запроса; журнал `data/privacy/journal.jsonl` уже redacted; секреты — только env/OS credential store.
+- **Файлы:** новые `core/privacy.py`, `api/routes_privacy.py` (`GET /api/privacy/status|journal` read-only + `POST /api/privacy/mode` mutating, origin-guard SEC-01, 400/409; регистрация в `api/__init__.py`), `src/components/layout/PrivacyBadge.tsx` + 1 строка в `Header.tsx` + `PrivacyStatus` в `src/types/index.ts`, `tests/test_privacy_mode.py` (18), `docs/PRIVACY.md`, `data/privacy/README.md`; append: `core/router/failover.py` (хуки), `core/mcp/transports.py` (хук), `.gitignore`, ROADMAP §9.1 R-099 → DONE + §13 LANE29-PRIVACY.
+- **Проверки:** pytest (test_privacy_mode + test_security_guard + failover/mcp/docs — зелёные локально), typecheck/build/test:frontend — зелёные. Версия НЕ повышена (релиз v3.19.27 — владелец волны).
+
 ## v3.19.27 Model (Текущая) — 29.11.2026 — roadmap triage: что делаем дальше (решения владельца)
 
 - **Волна 5 (решение «точно делаем»): R-082 intent-слой, R-084 диалог/barge-in/wake word, R-092 vibe-loop self-check.**

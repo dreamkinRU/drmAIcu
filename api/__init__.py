@@ -3,6 +3,7 @@ from .routes_agents import router as agents_router
 from .routes_failover import router as failover_router
 from .routes_mcp import router as mcp_router
 from .routes_patches import router as patches_router
+from .routes_privacy import router as privacy_router
 from .routes_project import router as project_router
 from .routes_providers import router as providers_router
 from .routes_router import router as router_router
@@ -16,7 +17,7 @@ from .routes_updates import router as updates_router
 from .routes_vibe import router as vibe_router
 from .routes_voice import router as voice_router
 
-ALL_ROUTERS = (agents_router, failover_router, mcp_router, patches_router, project_router, providers_router, router_router, sandbox_router, screen_auto_router, screen_router, skills_marketplace_router, skills_router, system_router, updates_router, vibe_router, voice_router)
+ALL_ROUTERS = (agents_router, failover_router, mcp_router, patches_router, privacy_router, project_router, providers_router, router_router, sandbox_router, screen_auto_router, screen_router, skills_marketplace_router, skills_router, system_router, updates_router, vibe_router, voice_router)
 
 
 
