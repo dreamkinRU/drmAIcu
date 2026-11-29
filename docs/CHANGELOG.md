@@ -1,5 +1,9 @@
 # drmAIcu — История изменений
 
+## v3.19.30 (draft, lane38 DOMAINS-B) — волна 7 — issue #180 — §9.2 R-119/R-122/R-123 DONE
+
+- **R-119 MEM**: локальная память агента (data/memory/memory.jsonl, REST /api/memory/{list,search,remember,forget}); **R-122 VIBE**: пресеты цикла (/api/vibe/presets, UI); **R-123 OBS**: алерты по метрикам (/api/obs/alerts).
+
 ## v3.19.30 (draft, lane34 ROUTER-UNIFIED) — волна 7 — issue #176 — §9.1 R-096 DONE
 
 - **R-096 DONE**: единый Inference Router — `route()` + envelope sse-v1, kinds judge/fast, глобальный no-cloud toggle (settings.json), REST `/api/router/route/default`, `/api/router/envelope`, UI-чип.

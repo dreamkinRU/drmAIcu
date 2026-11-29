@@ -137,3 +137,11 @@ data/privacy/journal.jsonl
 data/privacy/*.tmp
 # === RAG runtime (lane31 RAG-DOCS, §9.1 R-115, issue #161): embeddings-индекс docs/ в data/rag/ — не коммитить ===
 data/rag/
+
+# === lane38 (волна 7): memory/obs-alerts/vibe-presets state — только README в git ===
+data/memory/memory.jsonl
+data/memory/*.tmp
+data/obs/alerts.json
+data/obs/alerts.json.tmp
+data/vibe/presets.json
+data/vibe/presets.json.tmp

@@ -277,11 +277,11 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 |---|---|---|
 | R-117 | LOCAL | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
 | R-118 | ROUTE | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
-| R-119 | MEM | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-119 | MEM | DONE — волна 7 (lane38, issue #180) |
 | R-120 | SKILL | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
 | R-121 | MCP | Стандартизированный инструментальный слой (клиент + сервер) |
-| R-122 | VIBE | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
-| R-123 | OBS | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-122 | VIBE | DONE — волна 7 (lane38, issue #180) |
+| R-123 | OBS | DONE — волна 7 (lane38, issue #180) |
 | R-124 | VOICE | Голосовой интерфейс (push-to-talk в первую очередь, wake word позже) |
 | R-125 | DESK | Понимание экрана и управление ПК |
 | R-126 | AUTONOMY | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
@@ -478,6 +478,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | RELEASE-3.19.27 | 29.11.2026 | Roadmap triage: волна 5 = R-082/R-084/R-092 (решение 1), волна 6 = R-073, R-095, R-107..109, R-097..099, R-113/115, R-134..136; R-065 и backlog — позже; §9 покрытые закрыты COVERED, §9.3 вынесена в архив; релиз v3.19.27 |
 | RELEASE-3.19.28 | 29.11.2026 | Волны 5+6 (lane24–lane31, lane33; issue #154–#163 → PR #164–#171, CI green, merge в main): §8.4 R-082/R-084, §9.1 R-095/R-097/R-098/R-099/R-107/R-108/R-113/R-115, §9.2 R-127/R-131 DONE; в работе lane26 (R-092), lane32 (R-073); релиз v3.19.28 |
 | RELEASE-3.19.29 | 29.11.2026 | Хвост волн 5+6 (lane26, lane32; issue #156/#162 → PR #173/#172, CI green, merge в main): §8.6 R-092 DONE (self-check в песочнице), §8.2 R-073 DONE (llama.cpp провайдер); фикс flaky rag-теста; релиз v3.19.29 |
+| LANE38-DOMAINS-B | 29.11.2026 | Issue #180, ветка `vibe/lane38-domains-b-r119-r122-r123-df2011`: §9.2 R-119/R-122/R-123 → DONE — R-119 `core/memory/` (jsonl-память, remember/forget/search, REST /api/memory/*, gitignore state); R-122 `core/vibe/presets.py` (пресеты цикла, REST /api/vibe/presets, select в VibeTab); R-123 `core/alerts.py` (правила data/obs/alerts.json + check против метрик, REST /api/obs/alerts); `tests/test_lane38_domains.py` (3); CHANGELOG CRLF; версия НЕ повышена |
 | LANE34-ROUTER-UNIFIED | 29.11.2026 | Issue #176, ветка `vibe/lane34-router-unified-r096-df2011`: §9.1 R-096 OPEN→DONE — `core/router/matrix.py` (TASK_KINDS +judge/fast, caps fast→chat/judge→reasoning, `global_allow_cloud()` из settings.json с кэшем mtime, публичный `route()`), `core/router/envelope.py` (sse-v1), REST append `api/routes_router.py` (`GET /api/router/route/default`, `GET /api/router/envelope`), RouterTab чип no-cloud, `tests/test_router_unified.py` (6); CHANGELOG CRLF; версия НЕ повышена |
 | LANE26-VIBE-SELFCHECK | 29.11.2026 | Issue #156, ветка `vibe/lane26-vibe-selfcheck-r092-df2011` (draft PR): §8.6 R-092 OPEN→DONE — `core/vibe/selfcheck.py` (SelfCheck: preview → git worktree-копия → apply патча в песочнице → целевые pytest + typecheck фронта, verdict pass/fail с причинами, fail-closed, лимиты max_duration, метрики obs vibe.selfcheck.*), хук в `core/vibe/loop.py` (`get_vibe_loop` → `self_check=_default_self_check`; прямой VibeLoop() без self_check — обратная совместимость), `record_selfcheck` в run + journal, REST append `api/routes_vibe.py` (GET `/api/vibe/selfcheck/status`, mutating POST `/api/vibe/selfcheck/run`), UI VibeTab (кнопка «Self-check (песочница)» + чип verdict), `src/types/index.ts` (SelfCheck*), `tests/test_vibe_selfcheck.py` (10, инъекции worktree/launcher); CHANGELOG append (CRLF); версия НЕ повышена |
 | LANE32-LLAMACPP | 29.11.2026 | Issue #162, ветка `vibe/lane32-llamacpp-r073-df2011` (draft PR): §8.2 R-073 OPEN→DONE — `core/providers/llamacpp.py` (start/stop/status/hot-swap llama-server, health `/v1/models`, chat `/v1/chat/completions`, VRAM-claims через ResourceGovernor, n_gpu_layers auto, SSRF local-only, регистрация в model_registry provider=llamacpp kind=local), регистрация `core/providers_profile.py` (LOCAL_PROVIDER_IDS/PORT_TO_PROVIDER 8090/профиль openai-compatible), `core/router/matrix.py` LOCAL_PROVIDERS + sync порт 8090, `agent_engine.py` (клиент/candidates/openai-style), `tests/test_llamacpp_provider.py` (15, fake HTTP + мок Popen), `docs/LLAMACPP.md`, `src/types/index.ts`; CHANGELOG append (CRLF); версия НЕ повышена (релиз позже) |

@@ -279,3 +279,24 @@ async def vibe_selfcheck_run(request: Request):
         except Exception:
             pass
     return JSONResponse({'success': True, 'run_id': run_id, 'selfcheck': r}, status_code=200)
+
+
+# --- lane38 R-122 (VIBE): пресеты цикла (data/vibe/presets.json) ---
+
+@router.get('/presets')
+def vibe_presets_list(request: Request):
+    """R-122 read-only: пресеты vibe-цикла."""
+    from core.vibe.presets import load_presets
+    _cid(request)
+    return ok(**load_presets())
+
+
+@router.post('/presets')
+async def vibe_presets_save(request: Request):
+    """R-122 mutating: сохранить пресет {name, preset{mode, max_iterations, apply, council?}} (origin-guard)."""
+    from core.vibe.presets import save_preset
+    _cid(request)
+    body = await _json(request)
+    r = save_preset(body.get('name', ''), body.get('preset'))
+    return JSONResponse({'success': bool(r.get('success')), 'name': r.get('name'), 'preset': r.get('preset'), 'error': r.get('error')},
+                        status_code=200 if r.get('success') else 400)

@@ -383,6 +383,25 @@ def s_security_audit(request: Request):
     return JSONResponse(audit_mutating_routes(request.app))
 
 
+# --- lane38 R-123 (OBS): алерты по метрикам ---
+
+@router.get('/api/obs/alerts')
+def s_obs_alerts(request: Request):
+    """R-123 read-only: активные алерты (правила data/obs/alerts.json против snapshot_metrics)."""
+    from core.alerts import check_alerts, load_rules
+    return JSONResponse({'success': True, 'rules': load_rules().get('rules') or [], **check_alerts()})
+
+
+@router.post('/api/obs/alerts')
+async def s_obs_alerts_set(request: Request):
+    """R-123 mutating: заменить правила алертов {rules: [...]}."""
+    from core.alerts import save_rules
+    body = await request.json()
+    r = save_rules(body.get('rules') if isinstance(body, dict) else None)
+    return JSONResponse({'success': bool(r.get('success')), 'rules': r.get('rules'), 'error': r.get('error')},
+                        status_code=200 if r.get('success') else 400)
+
+
 # --- OBS-01 (R-024): read-only эндпоинты наблюдаемости (core/obs.py) ---
 
 
