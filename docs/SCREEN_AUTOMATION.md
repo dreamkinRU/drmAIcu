@@ -71,3 +71,14 @@ Tab «🖱️ Авто» (TabId `auto`): `src/components/tabs/AutoTab.tsx` — �
 ## 8. Тесты
 
 `tests/test_screen_auto_gate.py`, `tests/test_screen_auto_automation.py`, `tests/test_screen_auto_api.py` (56) — моки input/UIA/capture/vision, без экрана и моделей; e2e REST через TestClient со slim-app (как main.py: local_origin_guard + ALL_ROUTERS); confirmation-flow прогоняется на настоящем `CapabilityGateway` (WRITE→confirmation_required→token→done, CRITICAL→token, single-use, autonomous_disabled, batch).
+
+## 9. UIA-аудит (R-085 · SCR-01 · lane18, issue #138)
+
+Аудит UIA/pywinauto на Windows: какие приложения доступны через UI Automation, а какие — нет; матрица «приложение → доступно» на реальной машине + рекомендации, где нужен vision-fallback.
+
+- `core/screen/uia_audit.py` — **read-only enumeration** UIA-дерева (`UIABackend.walk()`, никаких Invoke/SetValue — действий на экране нет, CRITICAL-gate не требуется): `probe_backends()` (comtypes/pywinauto/win32api/psutil, lazy), `list_top_windows()`, `audit_app()` → verdict `yes` (интерактивных ≥ `interactive_min` и без depth-limit) / `partial` (дерево раскрылось, интерактивных мало) / `no` (enumeration упал или дерево пустое); `vision_fallback = accessible != 'yes'`. `run_audit(targets?, max_apps?, max_depth?, max_nodes?)` → отчёт `data/screen/uia_audit.json` (atomic write, redaction SEC-02, .gitignore — машинно-генерируемый) + journal `kind=uia_audit` + OBS `screen.uia.audit.*`; `load_audit()`/`audit_status()` — чтение кэша. Без comtypes (не Windows) — `UIAUnavailable` → 503.
+- REST `api/routes_screen_auto.py`: read-only `GET /api/screen-auto/uia/audit` (probe + кэш + summary + recommendations); mutating (origin-guard SEC-01, запись локального отчёта): `POST /api/screen-auto/uia/audit/run` {targets?, max_apps?, max_depth?, max_nodes?}.
+- `core/screen/automation.py`: `UIABackend.walk(max_depth, max_nodes)` (BFS, read-only) + опциональная инъекция `client=` (тесты/аудит); `find()` без изменений.
+- Рекомендации (`report.recommendations`): для каждого `vision_fallback`-приложения — резолв target через vision-fallback (capture + VLM + `match_element`), CRITICAL — через gate (R-049); comtypes/pywinauto не установлены — `pip install comtypes pywinauto`.
+- UI: панель «UIA-аудит (R-085)» в `AutoTab.tsx` (probe-чипы comtypes/pywinauto/win32api, запуск аудита, таблица apps: accessible/узлы/интерактивные/vision-fallback, рекомендации).
+- Тесты: `tests/test_screen_uia_audit.py` (fake UIA-клиент: yes/partial/no, redaction, targets-фильтр, caps; e2e REST slim-app: 403 без Origin, 200 с отчётом, 503 uia_unavailable).

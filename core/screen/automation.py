@@ -235,15 +235,65 @@ class PyAutoGUIInput:
 
 
 class UIABackend:
-    """UIA-first (Windows): comtypes UIAutomationClient, обход дерева с лимитом глубины/узлов."""
+    """UIA-first (Windows): comtypes UIAutomationClient, обход дерева с лимитом глубины/узлов.
+
+    client — опциональная инъекция UIA-клиента (тесты/аудит R-085); по умолчанию comtypes UIAutomationClient."""
 
     name = 'uia'
 
-    def __init__(self, max_depth=6, max_nodes=200):
-        import comtypes.client
-        self._client = comtypes.client.CreateObject('UIAutomationClient')
+    def __init__(self, max_depth=6, max_nodes=200, client=None):
+        if client is None:
+            import comtypes.client
+            client = comtypes.client.CreateObject('UIAutomationClient')
+        self._client = client
         self._max_depth = max_depth
         self._max_nodes = max_nodes
+
+    @staticmethod
+    def _el_info(el, depth):
+        """Read-only атрибуты элемента UIA: {'name','automation_id','class_name','control_type','rect','depth'}."""
+        info = {'depth': int(depth), 'name': '', 'automation_id': '', 'class_name': '',
+                'control_type': None, 'rect': None, 'process_id': None}
+        for field, attr in (('name', 'CurrentName'), ('automation_id', 'CurrentAutomationId'),
+                            ('class_name', 'CurrentClassName')):
+            try:
+                info[field] = str(getattr(el, attr) or '')
+            except Exception:
+                pass
+        try:
+            info['control_type'] = int(el.CurrentControlType)
+        except Exception:
+            pass
+        try:
+            info['process_id'] = int(el.CurrentProcessId)
+        except Exception:
+            pass
+        try:
+            rect = el.CurrentBoundingRectangle
+            info['rect'] = {'left': int(rect.left), 'top': int(rect.top),
+                            'right': int(rect.right), 'bottom': int(rect.bottom)}
+        except Exception:
+            pass
+        return info
+
+    def walk(self, max_depth=None, max_nodes=None):
+        """BFS read-only обход UIA-дерева (enumeration только, без Invoke): yield _el_info(el, depth)."""
+        TREE_SCOPE_CHILDREN = 2
+        max_depth = self._max_depth if max_depth is None else int(max_depth)
+        max_nodes = self._max_nodes if max_nodes is None else int(max_nodes)
+        root = self._client.GetRootElement()
+        queue = [(root, 0)]
+        visited = 0
+        while queue and visited < max_nodes:
+            el, depth = queue.pop(0)
+            visited += 1
+            yield self._el_info(el, depth)
+            if depth < max_depth:
+                try:
+                    for child in el.FindAll(TREE_SCOPE_CHILDREN, self._client.CreateTrueCondition()):
+                        queue.append((child, depth + 1))
+                except Exception:
+                    pass
 
     def find(self, target):
         """-> {'x', 'y', 'name', 'automation_id'} центр первого совпадения по Name/AutomationId или None."""

@@ -1350,6 +1350,172 @@ export interface ScreenAutoCapabilitiesResponse {
   capabilities: ScreenAutoCapability[];
 }
 
+// lane18 SCREEN-UIA (issue #138): R-086 vision-индекс экрана (core/screen/index.py) + R-085 UIA-audit (core/screen/uia_audit.py)
+export interface ScreenIndexElement {
+  label: string;
+  role: string;
+  bbox: number[] | null;
+  bbox_abs: number[] | null;
+  text: string;
+  state: string;
+}
+
+export interface ScreenIndexShotMeta {
+  width: number;
+  height: number;
+  at: string;
+  backend?: string;
+  bytes?: number;
+  cache_path?: string | null;
+}
+
+export interface ScreenIndexDocument {
+  schema_version: number;
+  kind: string;
+  at: string;
+  monitor: number;
+  shot: ScreenIndexShotMeta | null;
+  model: string | null;
+  tier: string | null;
+  vram_mb: number | null;
+  vram_usage: number | null;
+  router: Record<string, unknown>;
+  elapsed_ms: number;
+  summary: string;
+  active_window: string;
+  notable_states: string[];
+  elements: ScreenIndexElement[];
+  prompt_chars: number;
+}
+
+export interface ScreenIndexStatusResponse {
+  success: boolean;
+  correlation_id: string;
+  index: {
+    index_dir: string;
+    available: boolean;
+    entries: number;
+    dir_bytes: number;
+    latest: {
+      at: string;
+      model: string | null;
+      tier: string | null;
+      vram_mb: number | null;
+      vram_usage: number | null;
+      elapsed_ms: number;
+      elements: number;
+      summary: string;
+      active_window: string;
+      shot: ScreenIndexShotMeta | null;
+    } | null;
+    resources_now: { ram?: unknown; vram?: { supported: boolean; used_gb: number | null; total_gb: number | null } };
+    vram_usage_now: number | null;
+    router: Record<string, unknown>;
+    limits: Record<string, number>;
+  };
+}
+
+export interface ScreenIndexLatestResponse {
+  success: boolean;
+  correlation_id: string;
+  document?: ScreenIndexDocument;
+  code?: string;
+}
+
+export interface ScreenIndexQueryMatch {
+  source: string;
+  at: string | null;
+  kind: 'summary' | 'element';
+  label: string;
+  role?: string;
+  text?: string;
+  state?: string;
+  bbox?: number[] | null;
+  bbox_abs?: number[] | null;
+  active_window?: string;
+  score: number;
+  model?: string | null;
+}
+
+export interface ScreenIndexQueryResponse {
+  success: boolean;
+  correlation_id: string;
+  query: string;
+  matches: ScreenIndexQueryMatch[];
+  scanned_docs: number;
+}
+
+export interface ScreenIndexRefreshResponse {
+  success: boolean;
+  correlation_id: string;
+  document?: ScreenIndexDocument;
+  stored?: string;
+  code?: string;
+  error?: string;
+}
+
+export interface ScreenUiaAuditBackendProbe {
+  platform: string;
+  comtypes: boolean;
+  pywinauto: boolean;
+  win32api: boolean;
+  psutil: boolean;
+}
+
+export interface ScreenUiaAuditApp {
+  process: string;
+  pid: number | null;
+  title: string;
+  class_name: string;
+  accessible: 'yes' | 'partial' | 'no';
+  nodes_scanned: number;
+  depth_limited: boolean;
+  interactive: Record<string, number>;
+  interactive_total: number;
+  sample: { name: string; automation_id: string; control_type: string; rect: unknown }[];
+  vision_fallback: boolean;
+  error: string | null;
+}
+
+export interface ScreenUiaAuditReport {
+  schema_version: number;
+  kind: string;
+  generated_at: string;
+  platform: string;
+  backends: ScreenUiaAuditBackendProbe;
+  limits: Record<string, number>;
+  targets: string[];
+  apps: ScreenUiaAuditApp[];
+  summary: {
+    apps_total: number;
+    accessible_yes: number;
+    accessible_partial: number;
+    accessible_no: number;
+    vision_fallback_apps: string[];
+  };
+  recommendations: string[];
+  elapsed_ms: number;
+}
+
+export interface ScreenUiaAuditStatusResponse {
+  success: boolean;
+  correlation_id: string;
+  backends: ScreenUiaAuditBackendProbe;
+  report_available: boolean;
+  report_at: string | null;
+  summary: ScreenUiaAuditReport['summary'] | null;
+  report_path: string;
+  report: ScreenUiaAuditReport | null;
+}
+
+export interface ScreenUiaAuditRunResponse {
+  success: boolean;
+  correlation_id: string;
+  report?: ScreenUiaAuditReport;
+  code?: string;
+  error?: string;
+}
+
 export interface RouterResultResponse {
   success: boolean;
   result: {

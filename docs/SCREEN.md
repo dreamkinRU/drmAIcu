@@ -36,3 +36,13 @@ Captrue/describe/ocr — локальные операции чтения экр
 ## UI
 
 Вкладка «🖥 Экран» (Header → `screen`): статус backends + RAM/VRAM, кнопки «Скриншот» / «Описать (VLM)» (prompt + выбор модели/tier) / «OCR», просмотр скриншота, результат vision (текст + элементы с bbox), результат OCR (текст + боксы), метрики screen.* с targets, таблица моделей (installed), journal.
+
+## Vision-индекс экрана (lane18 SCREEN-UIA, R-086 / SCR-02, issue #138)
+
+Vision-контур + постоянная индексация экрана: скриншот (`capture`) → локальная VLM (`vision.describe`, CONTOUR_PROMPT: summary/active_window/elements с bbox 0..1 + text/state/notable_states) → нормализация (bbox_abs в px) → `data/screen/index/latest.json` + `entries/entry_<ts>_<id>.json` (atomic write, retention `index.max_entries`=50, redaction SEC-02, .gitignore). Query: нормализованный поиск по latest + истории (`index.history_scan`=5), score ≥ 0.5 (`gate.element_score` + text/state).
+
+- `core/screen/index.py` — `ScreenIndexer.refresh()/latest()/entries()/query()/status()`; module-level `refresh()/status()/latest()/query()` + `get_indexer()/reset_indexer()`. VRAM-aware: refresh под lock, снапшоты `vram_usage` (obs) + router matrix **read-only** (`guards.load_json_storage` на `data/router/matrix.json`, без записей — никаких get_matrix/register), tier — через `vision.pick_tier`.
+- REST `api/routes_screen.py`: read-only `GET /api/screen/index/status`, `GET /api/screen/index/latest` (404 `index_empty`), `GET /api/screen/index/query?q=&limit=` (400 `empty_query`); mutating (origin-guard): `POST /api/screen/index/refresh` {monitor?, model?} → 503 `capture_unavailable`/`vision_unavailable`.
+- UI: панель «Vision-индекс экрана (R-086)» в `ScreenTab.tsx` (status, «Обновить индекс (VLM)», query + matches с bbox_abs).
+- Метрики OBS: counter `screen.index.refresh` (result/tier), gauges `screen.index.last_ms` / `.elements.last` / `.vram_mb.last`; journal `kind=index`.
+- Тесты: `tests/test_screen_vision_index.py` (моки capture/vision/resources, без моделей и экрана; retention; VRAM-aware снапшоты; e2e REST slim-app).

@@ -6,6 +6,8 @@ import type {
   ScreenAutoJournalEntry,
   ScreenAutoMetricsResponse,
   ScreenAutoStatusResponse,
+  ScreenUiaAuditRunResponse,
+  ScreenUiaAuditStatusResponse,
 } from '../../types';
 
 async function getJson<T>(url: string): Promise<T | null> {
@@ -61,18 +63,23 @@ export default function AutoTab() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [result, setResult] = useState<ScreenAutoExecResponse | ScreenAutoGateCheckResponse | null>(null);
+  // R-085: UIA-аудит (core/screen/uia_audit.py) — матрица «приложение → доступно»
+  const [audit, setAudit] = useState<ScreenUiaAuditStatusResponse | null>(null);
+  const [auditBusy, setAuditBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [s, m, c, j] = await Promise.all([
+    const [s, m, c, j, ua] = await Promise.all([
       getJson<ScreenAutoStatusResponse>('/api/screen-auto/status'),
       getJson<ScreenAutoMetricsResponse>('/api/screen-auto/metrics?limit=50'),
       getJson<ScreenAutoCapabilitiesResponse>('/api/screen-auto/capabilities'),
       getJson<{ success: boolean; journal: ScreenAutoJournalEntry[] }>('/api/screen-auto/journal?limit=30'),
+      getJson<ScreenUiaAuditStatusResponse>('/api/screen-auto/uia/audit'),
     ]);
     if (s) setStatus(s);
     if (m) setMetrics(m);
     if (c) setCaps(c);
     if (j && j.success) setJournal(j.journal);
+    if (ua) setAudit(ua);
   }, []);
 
   useEffect(() => {
@@ -158,6 +165,23 @@ export default function AutoTab() {
     if (!r || !r.verdict) setNotice('Сервер недоступен');
     else setNotice(r.verdict.allowed ? `Gate: allowed (${r.verdict.reason})` : `Gate: BLOCKED (${r.verdict.reason})`);
     void refresh();
+  };
+
+  // R-085: запуск аудита UIA (read-only enumeration, отчёт → data/screen/uia_audit.json)
+  const runUiaAudit = async () => {
+    setAuditBusy(true);
+    setNotice(null);
+    try {
+      const r = await postJson<ScreenUiaAuditRunResponse>('/api/screen-auto/uia/audit/run', {});
+      if (r && r.success && r.report) {
+        setNotice(`UIA-аудит: приложений ${r.report.summary.apps_total}, доступно yes=${r.report.summary.accessible_yes} partial=${r.report.summary.accessible_partial} no=${r.report.summary.accessible_no}; vision-fallback: ${r.report.summary.vision_fallback_apps.length}`);
+      } else {
+        setNotice(r && !r.success ? `аудит не выполнен: ${r.error || r.code}` : 'сервер недоступен');
+      }
+      await refresh();
+    } finally {
+      setAuditBusy(false);
+    }
   };
 
   const runAbort = async () => {
@@ -260,6 +284,69 @@ export default function AutoTab() {
             ))}
           </div>
         </div>
+      </div>
+
+      {/* R-085: UIA-аудит (SCR-01) — какие приложения доступны через UI Automation, где нужен vision-fallback */}
+      <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-2">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="text-sm font-bold">UIA-аудит (R-085 · SCR-01) — приложение → доступно</div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {audit && (['comtypes', 'pywinauto', 'win32api'] as const).map(k => (
+              <span key={k}>{chip(audit.backends[k], k)}</span>
+            ))}
+            <button
+              onClick={() => void runUiaAudit()}
+              disabled={auditBusy}
+              title="Read-only enumeration UIA-дерева (без действий на экране) → data/screen/uia_audit.json"
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-600/80 hover:bg-violet-500 text-white disabled:opacity-50"
+            >
+              {auditBusy ? '…' : 'Запустить аудит UIA'}
+            </button>
+          </div>
+        </div>
+        {audit?.report && (
+          <div className="text-[11px] text-gray-400 font-mono">
+            отчёт {audit.report_at} · apps {audit.summary?.apps_total} (yes {audit.summary?.accessible_yes} / partial {audit.summary?.accessible_partial} / no {audit.summary?.accessible_no}) · {audit.report_path}
+          </div>
+        )}
+        {audit?.report && audit.report.apps.length > 0 && (
+          <div className="overflow-auto max-h-56">
+            <table className="w-full text-[11px] font-mono text-gray-300">
+              <thead>
+                <tr className="text-gray-500 text-left">
+                  <th className="pr-2">приложение</th>
+                  <th className="pr-2">доступно</th>
+                  <th className="pr-2">узлов</th>
+                  <th className="pr-2">интерактивных</th>
+                  <th className="pr-2">vision-fallback</th>
+                </tr>
+              </thead>
+              <tbody>
+                {audit.report.apps.map((a, i) => (
+                  <tr key={i} className="border-t border-gray-800">
+                    <td className="pr-2" title={`${a.process} (pid ${a.pid ?? '?'}) class ${a.class_name}${a.error ? ' · ' + a.error : ''}`}>
+                      {a.title || a.process || '?'}
+                    </td>
+                    <td className="pr-2">
+                      <span className={a.accessible === 'yes' ? 'text-emerald-300' : a.accessible === 'partial' ? 'text-amber-300' : 'text-red-300'}>
+                        {a.accessible}
+                      </span>
+                    </td>
+                    <td className="pr-2">{a.nodes_scanned}{a.depth_limited ? ' (depth-limit)' : ''}</td>
+                    <td className="pr-2">{a.interactive_total} {Object.entries(a.interactive).map(([k, v]) => `${k}:${v}`).join(' ')}</td>
+                    <td className="pr-2">{a.vision_fallback ? 'да' : 'нет'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {audit?.report && audit.report.recommendations.length > 0 && (
+          <ul className="text-[11px] text-amber-200/80 space-y-0.5 max-h-32 overflow-auto">
+            {audit.report.recommendations.map((r, i) => <li key={i}>• {r}</li>)}
+          </ul>
+        )}
+        {!audit?.report && <div className="text-[11px] text-gray-500">отчёта ещё нет — «Запустить аудит UIA» (на Windows с comtypes; иначе vision-fallback для всех target)</div>}
       </div>
     </div>
   );

@@ -4,7 +4,7 @@
 Read-only: GET /api/screen/status, /api/screen/models, /api/screen/metrics, /api/screen/journal,
 /api/screen/shots (метаданные кэша), /api/screen/shot (последний скриншот, image/png).
 Mutating (POST, guard: глобальный local_origin_guard в main.py + локальная проверка как в routes_system):
-/api/screen/capture, /api/screen/describe (vision), /api/screen/ocr. Все ответы — JSONResponse({'success': ...});
+/api/screen/capture, /api/screen/describe (vision), /api/screen/ocr. lane18 R-086: read-only /api/screen/index/{status,latest,query} + mutating POST /api/screen/index/refresh (vision-индекс экрана). Все ответы — JSONResponse({'success': ...});
 метрики RAM/VRAM и screen.* — в core/obs (OBS-01), correlation ID — из X-Correlation-ID.
 """
 import base64
@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse, Response
 
 from core import obs as _obs
 from core.screen import capture as _capture
+from core.screen import index as _index
 from core.screen import ocr as _ocr
 from core.screen import vision as _vision
 from core.screen import load_catalog, load_config, redacted_config, journal_read, installed_models
@@ -244,6 +245,76 @@ def s_screen_ocr(request: Request, payload: dict):
         'shot': ({'width': shot['width'], 'height': shot['height'], 'at': shot['at'],
                   'cache_path': shot['cache_path']} if shot else None),
     })
+
+
+# ---------------------------------------------------------------------------
+# Vision-index (lane18 SCREEN-UIA, issue #138): R-086 / SCR-02 — vision-контур экрана + индексация
+# (data/screen/index/, gitignored). Read-only: GET status/latest/query. Mutating (origin-guard):
+# POST /api/screen/index/refresh — скриншот + локальная VLM (VRAM-aware), без действий на экране.
+# ---------------------------------------------------------------------------
+
+
+@router.get('/api/screen/index/status')
+def s_screen_index_status(request: Request):
+    """R-086: read-only статус vision-индекса экрана (latest, entries, VRAM now, router snapshot read-only, limits)."""
+    cid = _cid(request)
+    _obs.emit('api.screen.index.status', 'read screen index status', correlation_id=cid, path='/api/screen/index/status')
+    return JSONResponse({'success': True, 'correlation_id': cid, 'index': _index.status()})
+
+
+@router.get('/api/screen/index/latest')
+def s_screen_index_latest(request: Request):
+    """R-086: read-only последний документ vision-индекса (элементы с bbox/text/state, summary) или 404 index_empty."""
+    cid = _cid(request)
+    doc = _index.latest()
+    if doc is None:
+        return JSONResponse({'success': False, 'code': 'index_empty', 'correlation_id': cid,
+                             'error': 'индекс пуст — POST /api/screen/index/refresh'}, status_code=404)
+    _obs.emit('api.screen.index.latest', 'read screen index latest', correlation_id=cid,
+              path='/api/screen/index/latest', elements=len(doc.get('elements') or []))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'document': doc})
+
+
+@router.get('/api/screen/index/query')
+def s_screen_index_query(request: Request, q: str = '', limit: int = 20):
+    """R-086: read-only поиск по vision-индексу экрана: ?q=...&limit= → matches (score ≥ 0.5, latest + история)."""
+    cid = _cid(request)
+    if not str(q or '').strip():
+        return JSONResponse({'success': False, 'code': 'empty_query', 'correlation_id': cid,
+                             'error': 'q обязателен'}, status_code=400)
+    try:
+        limit = max(1, min(int(limit), 50))
+    except (TypeError, ValueError):
+        limit = 20
+    result = _index.query(q, limit=limit)
+    _obs.emit('api.screen.index.query', 'query screen index', correlation_id=cid, path='/api/screen/index/query',
+              q=str(q)[:120], matches=len(result.get('matches') or []))
+    return JSONResponse({'success': True, 'correlation_id': cid,
+                         'query': result['query'], 'matches': result['matches'],
+                         'scanned_docs': result['scanned_docs']})
+
+
+@router.post('/api/screen/index/refresh')
+def s_screen_index_refresh(request: Request, payload: dict):
+    """R-086: скриншот → локальная VLM → запись vision-контура в data/screen/index/ (read-only по экрану, origin-guard). Body: {monitor?, model?}."""
+    cid = _cid(request)
+    rej = _guard(request)
+    if rej is not None:
+        return rej
+    payload = payload if isinstance(payload, dict) else {}
+    monitor = payload.get('monitor', 0)
+    model = payload.get('model') or None
+    result = _index.refresh(monitor=monitor, model=model)
+    if not result.get('success'):
+        code = result.get('code') or 'refresh_failed'
+        _obs.emit('api.screen.index.refresh', 'index refresh failed', level='error', correlation_id=cid, code=code)
+        return JSONResponse({'success': False, 'code': code, 'correlation_id': cid,
+                             'error': result.get('error')}, status_code=503)
+    doc = result['document']
+    _obs.emit('api.screen.index.refresh', 'index refreshed via api', correlation_id=cid,
+              model=doc.get('model'), elements=len(doc.get('elements') or []))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'document': doc, 'stored': result.get('stored')})
+
 
 
 # ---------------------------------------------------------------------------
