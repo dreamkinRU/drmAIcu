@@ -3275,3 +3275,44 @@ export interface DoctorReport {
   counts: Record<DoctorStatus, number>;
   checks: DoctorCheck[];
 }
+
+// lane32 LLAMACPP (R-073, issue #162) — llama.cpp провайдер (порт 8090)
+export interface LlamaCppHealth {
+  ok: boolean;
+  models: string[];
+  latency_ms?: number;
+  error?: string;
+}
+
+export interface LlamaCppStatus {
+  provider: 'llamacpp';
+  base_url: string;
+  port: number;
+  running: boolean;
+  pid: number | null;
+  model: string | null;
+  model_path: string | null;
+  claim_id: string | null;
+  started_at: number | null;
+  health: LlamaCppHealth;
+}
+
+export interface LlamaCppStartResult {
+  ok: boolean;
+  pid?: number;
+  model?: string;
+  port?: number;
+  n_gpu_layers?: number;
+  vram_gb?: number;
+  claim_id?: string | null;
+  hot_swap?: boolean;
+  restarted?: boolean;
+  previous_model?: string | null;
+}
+
+export interface LlamaCppChatResult {
+  ok: boolean;
+  content?: string;
+  model?: string;
+  usage?: Record<string, number>;
+}

@@ -466,7 +466,7 @@ class FailoverRouter:
         pinfo = pinfo if isinstance(pinfo, dict) else {}
         base = str(pinfo.get('base_url_default') or '')
         settings = _read_json(SETTINGS_PATH, {})
-        url_key = {'ollama': 'ollama_url', 'lmstudio': 'lmstudio_url', 'bionic': 'bionic_url', 'strata': 'strata_url'}.get(pid)
+        url_key = {'ollama': 'ollama_url', 'lmstudio': 'lmstudio_url', 'bionic': 'bionic_url', 'strata': 'strata_url', 'llamacpp': 'llamacpp_url'}.get(pid)  # lane32 R-073
         if isinstance(settings, dict) and url_key and settings.get(url_key):
             base = str(settings[url_key])
         if not base:

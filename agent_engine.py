@@ -156,7 +156,7 @@ class CapabilityGateway:
                 'type': 'object',
                 'required': ['provider'],
                 'properties': {
-                    'provider': {'type': 'string', 'enum': ['ollama', 'lmstudio', 'strata', 'bionic']},
+                    'provider': {'type': 'string', 'enum': ['ollama', 'lmstudio', 'strata', 'bionic', 'llamacpp']},  # lane32 R-073
                 },
             },
             description='Read-only список моделей локального провайдера'))
@@ -211,6 +211,7 @@ class CapabilityGateway:
             'lmstudio': cfg.get('lmstudio_url', 'http://localhost:1234/v1'),
             'strata': cfg.get('strata_url', 'http://127.0.0.1:47831/v1'),
             'bionic': cfg.get('bionic_url', 'http://localhost:1235/v1'),
+            'llamacpp': cfg.get('llamacpp_url', 'http://127.0.0.1:8090/v1'),  # lane32 R-073
         }
         statuses = {}
         for item in params.get('providers') or []:
@@ -254,6 +255,7 @@ class CapabilityGateway:
             'lmstudio': (cfg.get('lmstudio_url', 'http://localhost:1234/v1'), '/models'),
             'strata': (cfg.get('strata_url', 'http://127.0.0.1:47831/v1'), '/models'),
             'bionic': (cfg.get('bionic_url', 'http://localhost:1235/v1'), '/models'),
+            'llamacpp': (cfg.get('llamacpp_url', 'http://127.0.0.1:8090/v1'), '/models'),  # lane32 R-073
         }
         base, suffix = defaults[pid]
         ok, why = validate_url(base)
@@ -399,6 +401,7 @@ class AgentEngine:
             'bionic': True,
             'lmstudio': True,
             'strata': True,
+            'llamacpp': True,  # lane32 R-073
             'groq': bool(config.get('groq_api_key', '').strip()) and allow_cloud,
             'huggingface': bool(config.get('hf_api_key', '').strip()) and allow_cloud,
             'openrouter': bool(config.get('openrouter_api_key', '').strip()) and allow_cloud,
@@ -547,6 +550,13 @@ class AgentEngine:
                 timeout=120.0
             )
 
+        if self.providers.get('llamacpp'):  # lane32 R-073
+            self._clients['llamacpp'] = AsyncOpenAI(
+                base_url=self.config.get('llamacpp_url', 'http://127.0.0.1:8090/v1'),
+                api_key=self.config.get('llamacpp_api_key', 'llamacpp'),
+                timeout=120.0
+            )
+
         if self.providers['groq']:
             self._clients['groq'] = AsyncOpenAI(
                 base_url="https://api.groq.com/openai/v1",
@@ -591,6 +601,14 @@ class AgentEngine:
             candidates.append({"provider": "bionic", "model": "", "name": "Bionic: default"})
         if self.providers['strata']:
             candidates.append({"provider": "strata", "model": "", "name": "Strata: default"})
+        if self.providers.get('llamacpp'):  # lane32 R-073: только GGUF-модели из registry (без них сервер не запущен — не добавляем default)
+            try:
+                from core import model_registry
+                reg = model_registry.get_registry()
+                for m in [m for m in reg.list() if m.get('provider') == 'llamacpp']:
+                    candidates.append({"provider": "llamacpp", "model": m['model'], "name": "llama.cpp: %s" % m['model']})
+            except Exception:
+                pass
 
         if self.providers['groq']:
             candidates.extend([
@@ -917,11 +935,21 @@ class AgentEngine:
         if not client:
             raise Exception(f"Client {provider} not initialized")
 
+        if provider == 'llamacpp' and not model:  # lane32 R-073: llama-server отдаёт загруженную модель через /v1/models
+            model = await self._llamacpp_default_model(client)
         response = await asyncio.wait_for(
             client.chat.completions.create(model=model, messages=messages, temperature=0.3),
             timeout=timeout
         )
         return response.choices[0].message.content
+
+    async def _llamacpp_default_model(self, client) -> str:  # lane32 R-073
+        try:
+            resp = await asyncio.wait_for(client.models.list(), timeout=5.0)
+            rows = [m.id for m in (resp.data or []) if getattr(m, 'id', '') and 'embed' not in m.id.lower()]
+            return rows[0] if rows else ''
+        except Exception:
+            return ''
 
     async def _query_gemini(self, model: str, messages: List[Dict], timeout: float = 60.0) -> str:
         import aiohttp
@@ -974,7 +1002,7 @@ class AgentEngine:
 
         if provider == 'ollama':
             return await self._query_ollama(model, messages, timeout)
-        elif provider in ['groq', 'openrouter', 'together', 'bionic', 'lmstudio', 'strata']:
+        elif provider in ['groq', 'openrouter', 'together', 'bionic', 'lmstudio', 'strata', 'llamacpp']:  # lane32 R-073
             return await self._query_openai_style(provider, model, messages, timeout)
         elif provider == 'gemini':
             return await self._query_gemini(model, messages, timeout)

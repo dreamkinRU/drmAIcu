@@ -28,7 +28,7 @@ CAPABILITY_ID_RE = re.compile(r'^[a-z][a-z0-9_]*\.[a-z0-9_.]+$')
 LEVELS = ('read', 'write', 'critical')
 POLICY_BY_LEVEL = {'read': 'auto', 'write': 'confirm', 'critical': 'critical'}
 
-LOCAL_PROVIDERS = frozenset({'ollama', 'bionic', 'lmstudio', 'strata'})
+LOCAL_PROVIDERS = frozenset({'ollama', 'bionic', 'lmstudio', 'strata', 'llamacpp'})  # lane32 R-073
 CLOUD_PROVIDERS = frozenset({'groq', 'openrouter', 'together', 'huggingface', 'gemini'})
 
 CONFIRMATION_TTL_SECONDS = 900
