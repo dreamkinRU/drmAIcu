@@ -1,4 +1,4 @@
-import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult } from '../types';
+import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult } from '../types';
 
 // ============================================================================
 // Агенты
@@ -488,6 +488,24 @@ export async function postBackendLog(entry: LogEntry): Promise<void> {
 // ============================================================================
 // Документация (MD-файлы)
 // ============================================================================
+
+// R-168 (v3.19.23): динамический список всех MD-документов (корень + docs/) с бэкенда.
+// Пустой массив — сигнал использовать статичный fallback (mdFiles из constants).
+export async function listMdDocs(): Promise<MDFile[]> {
+  try {
+    const res = await fetch('/api/docs/list');
+    const data: { success?: boolean; docs?: Array<{ name?: unknown; title?: unknown; description?: unknown; deprecated?: unknown }> } = await res.json();
+    if (!data.success || !Array.isArray(data.docs)) return [];
+    return data.docs.map(d => ({
+      name: String(d.name || ''),
+      description: String(d.description || ''),
+      title: d.title ? String(d.title) : undefined,
+      deprecated: !!d.deprecated,
+    })).filter(d => d.name);
+  } catch {
+    return [];
+  }
+}
 
 export async function loadMDFile(name: string): Promise<{ content: string; error?: string }> {
   try {

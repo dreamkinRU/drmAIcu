@@ -140,9 +140,11 @@ export const initialTasks: Task[] = [
   { id: 4, text: 'Тестирование мульти-провайдеров', done: true, priority: 'low', category: 'general' },
 ];
 
-// Вся документация собрана в docs/ (в корне — только README.md).
+// Fallback-список для MD-таба (v3.19.23, R-168): реальный список грузится динамически
+// через GET /api/docs/list (все *.md из корня и docs/); этот статичный список — только
+// если API недоступен. Устаревший ROADMAP.md здесь не показываем: он deprecated
+// (актуальный план — docs/ROADMAP_CONSOLIDATED.md, архив — docs/ROADMAP_ARCHIVE.md).
 export const mdFiles: MDFile[] = [
-  { name: 'docs/ROADMAP.md', description: 'План развития — начать здесь' },
   { name: 'docs/HANDOFF.md', description: 'Правила передачи работы' },
   { name: 'README.md', description: 'Обзор проекта' },
   { name: 'docs/ARCHITECTURE.md', description: 'Архитектура системы' },

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import { MDFile } from '../../types';
+import { listMdDocs } from '../../services/api';
 import { mdFiles } from '../../utils/constants';
 
 // Явные стили заголовков (как на GitHub): чистая иерархия размеров и подчёркивания у h1/h2.
@@ -61,15 +62,24 @@ export default function MDTab({
 }: MDTabProps) {
   const [view, setView] = useState<ViewMode>('preview');
   const [fontPx, setFontPx] = useState<number>(loadFontPx);
+  // R-168 (v3.19.23): список документов грузим с бэкенда (GET /api/docs/list — все *.md из корня и docs/);
+  // статичный mdFiles — только fallback, если API недоступен.
+  const [docList, setDocList] = useState<MDFile[]>(mdFiles);
+
+  useEffect(() => {
+    let alive = true;
+    listMdDocs().then(docs => { if (alive && docs.length) setDocList(docs); });
+    return () => { alive = false; };
+  }, []);
 
   // По умолчанию открываем README.md, если ничего не выбрано.
   useEffect(() => {
     if (!selectedMDFile) {
-      const def = mdFiles.find(f => f.name === 'README.md') || mdFiles[0];
+      const def = docList.find(f => f.name === 'README.md') || docList[0];
       if (def) loadRealMDFile(def);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedMDFile]);
+  }, [selectedMDFile, docList]);
 
   // При смене файла — всегда возвращаемся в режим просмотра.
   useEffect(() => { setView('preview'); }, [selectedMDFile?.name]);
@@ -87,8 +97,8 @@ export default function MDTab({
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-2xl font-bold">📝 Документация</h2>
-          <p className="text-xs text-gray-500 mt-1" title="Слева — список документов с кратким описанием. Справа — выбранный документ. По умолчанию открыт README.md.">
-            ℹ️ Слева список документов, справа — текст. По умолчанию открыт README.md. Размер шрифта — кнопками A−/A+ или списком справа сверху; применяется и к предпросмотру, и к редактору.
+          <p className="text-xs text-gray-500 mt-1" title="Слева — все MD-документы проекта (корень + docs/, список загружается с диска через /api/docs/list) с названием и кратким описанием. Справа — выбранный документ. По умолчанию открыт README.md.">
+            ℹ️ Слева все MD-документы проекта (корень + docs/), справа — текст. По умолчанию открыт README.md. Размер шрифта — A−/A+ или списком сверху.
           </p>
         </div>
         <div className="flex items-center gap-2" title="Размер шрифта: применяется inline к области чтения, хранится в localStorage">
@@ -156,7 +166,7 @@ export default function MDTab({
       <div className="grid md:grid-cols-[260px_1fr] gap-4 items-start">
         {/* Левый список документов */}
         <div className="rounded-xl border border-gray-700 bg-gray-900/50 p-2 space-y-1 max-h-[70vh] overflow-y-auto">
-          {mdFiles.map(file => (
+          {docList.map(file => (
             <button
               key={file.name}
               onClick={() => loadRealMDFile(file)}
@@ -167,8 +177,13 @@ export default function MDTab({
                   : 'border-transparent hover:bg-gray-800/60'
               }`}
             >
-              <div className="font-bold text-white text-sm leading-tight truncate">{mdButtonLabel(file.name)}</div>
-              <div className="text-[11px] leading-snug text-gray-400 line-clamp-2">{file.description}</div>
+              <div className={`font-bold text-sm leading-tight truncate ${file.deprecated ? 'text-gray-500 line-through' : 'text-white'}`}>
+                {file.title || mdButtonLabel(file.name)}
+              </div>
+              <div className="text-[11px] leading-snug text-gray-400 line-clamp-2">
+                {file.deprecated && <span className="text-yellow-500/80">устарел — см. ROADMAP_CONSOLIDATED.md. </span>}
+                {file.description || mdButtonLabel(file.name)}
+              </div>
             </button>
           ))}
         </div>

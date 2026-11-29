@@ -1,7 +1,13 @@
 # drmAIcu — История изменений
 
 
-## v3.19.22 Model (Текущая) — 29.11.2026 — wave 3 (lane14–lane18), PR #139–#143
+## v3.19.23 Model (Текущая) — 29.11.2026 — локальный патч: MD-таб, динамический список документов (R-168)
+
+- **R-168 (DOC-03) DONE** — MD-таб: динамический список всех MD-документов (корень `*.md` + `docs/*.md`) через `GET /api/docs/list` (title из первого `# `, описание из первой непустой строки, README.md первым, `docs/ROADMAP.md` помечен deprecated); фронт — `listMdDocs()` в `src/services/api.ts`, MDTab грузит список через API со статичным fallback (`mdFiles`), `docs/ROADMAP.md` из fallback убран.
+- **Документация**: ссылки на устаревший `docs/ROADMAP.md` в HANDOFF.md / README.md / ARCHITECTURE.md / OPERATIONS.md заменены на `ROADMAP_CONSOLIDATED.md` (+ `ROADMAP_ARCHIVE.md`); сам `docs/ROADMAP.md` остаётся в репо (его читает AI-04 bootstrap).
+- **Проверка**: pytest (локально, без ollama/nicegui-модулей), `npm run typecheck`, `npm run build` — чисто; новый `tests/test_docs_list.py` для `/api/docs/list`.
+
+## v3.19.22 Model — 29.11.2026 — wave 3 (lane14–lane18), PR #139–#143
 
 **Lane14 SKILL-IMPORT (PR #141, issue #134): R-076 → DONE** — импорт skill-пакетов без доверия к коду: `core/skills/import_guard.py` (diff/rev/validate, подпись+hash в манифесте, injection fail closed); фиксы аудита R-067 в core/skills.
 **Lane15 MCP-SERVER (PR #140, issue #135): R-079 → DONE** — drmAIcu как MCP-сервер: `core/mcp/capability_export.py`, экспорт только READ (diagnostics/updates/repos); фикс stdio: ASCII-safe JSON-RPC (`ensure_ascii=True` + utf-8 reconfigure) — cp1252 Windows CI падал UnicodeEncodeError.

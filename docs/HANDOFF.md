@@ -1,8 +1,8 @@
 # HANDOFF — передача работы над drmAIcu (для нового исполнителя)
 
-**Обязательная первая точка входа:** [ROADMAP.md](ROADMAP.md) — единый актуальный план разработки для каждого AI-агента и человека. Сначала прочитать ROADMAP и выбрать следующий ID задачи, затем этот HANDOFF и профильные контракты. Обновлять ROADMAP после каждого рабочего инкремента. Исторические заметки ниже не заменяют актуальную очередь.
+**Обязательная первая точка входа:** [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md) (выполненные фазы — в [ROADMAP_ARCHIVE.md](ROADMAP_ARCHIVE.md)) — единый актуальный план разработки для каждого AI-агента и человека. Сначала прочитать ROADMAP_CONSOLIDATED и выбрать следующий ID задачи, затем этот HANDOFF и профильные контракты. Обновлять ROADMAP_CONSOLIDATED после каждого рабочего инкремента. Исторические заметки ниже не заменяют актуальную очередь.
 
-**Актуально для:** v.3.19.22 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
+**Актуально для:** v.3.19.23 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
 
 **Изменение политики (решение заказчика, 26.11.2026):** repos.sync — auto, Sync выполняется одной кнопкой без подтверждения WRITE (allowlist AUTO_CONFIRMED_CAPABILITIES в core/plugins/api.py); остальные WRITE — по-прежнему confirm.
 
@@ -15,6 +15,11 @@
 - **Файлы (R-165):** «Режим очистки» — интеллектуальный скан v2 (`POST /api/project/cleanup-v2/scan`): видит и runtime-зоны (__pycache__, *.pyc, *.tmp, .vite, data/** включая .backups и parked-файлы апдейтера); безопасное удаляется в `project_archive/cleanup-<stamp>/` (восстановимо), спорное — на review. Критические/важные/symlink не трогаются.
 - **Документация (R-166):** выполненные фазы вынесены из ROADMAP_CONSOLIDATED в [ROADMAP_ARCHIVE.md](ROADMAP_ARCHIVE.md); в ROADMAP_CONSOLIDATED остался актуальный план (§8–§9, R-065, §3.13).
 - **UI (R-167):** 3 варианта редизайна интерфейса изображениями — [UI_PROPOSALS.md](UI_PROPOSALS.md) + `docs/ui-proposals/*.svg`.
+
+## 0.2 v3.19.23 — локальный патч: MD-таб, динамический список документов (R-168)
+
+- **MD-таб (R-168):** список документов динамический — `GET /api/docs/list` отдаёт все `*.md` из корня и `docs/` (title из первого `# `, описание из первой непустой строки, README.md первым); фронт грузит его через `listMdDocs()` (`src/services/api.ts`), статичный `mdFiles` — только fallback. `docs/ROADMAP.md` в списке помечен «устарел» (актуальный план — ROADMAP_CONSOLIDATED.md, архив — ROADMAP_ARCHIVE.md) и убран из статичного списка.
+- **HANDOFF:** ссылки на старый `docs/ROADMAP.md` заменены на `ROADMAP_CONSOLIDATED.md` (+ упоминание `ROADMAP_ARCHIVE.md`); сам файл `docs/ROADMAP.md` остаётся в репо (его читает AI-04 bootstrap).
 
 ## 1. Что это за проект
 
@@ -59,7 +64,7 @@
 
 ## 6. Исторический роадмап (не активная очередь)
 
-Актуальные приоритеты, порядок этапов и критерии приёмки — только в [ROADMAP.md](ROADMAP.md). Ниже сохранены прежние этапы и решения заказчика для контекста; не начинать их по этому списку без сверки с ROADMAP.
+Актуальные приоритеты, порядок этапов и критерии приёмки — только в [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md). Ниже сохранены прежние этапы и решения заказчика для контекста; не начинать их по этому списку без сверки с ROADMAP_CONSOLIDATED.
 
 - **Этап 8**: структурированные действия AI Engine через Capability Gateway (AI запрашивает операции, WRITE — через подтверждения, PATCHMASTER — для правок кода).
 - **Этап 9**: аудит/приёмка спеки v1.0 (пройтись по docs/PLUGIN_API_CONTRACT.md и docs/PLUGIN_SYSTEM.md пункт в пункт).
@@ -88,7 +93,7 @@
 
 ## 9. Как продолжать работу (пошагово)
 
-1. Сначала прочитать docs/ROADMAP.md и выбрать следующий ID; затем этот файл + docs/ARCHITECTURE.md + docs/PLUGIN_API_CONTRACT.md + последние 10 записей docs/CHANGELOG.md. Сверить текущий HEAD, CI и статусы; после задачи обновить ROADMAP.
+1. Сначала прочитать docs/ROADMAP_CONSOLIDATED.md и выбрать следующий ID; затем этот файл + docs/ARCHITECTURE.md + docs/PLUGIN_API_CONTRACT.md + последние 10 записей docs/CHANGELOG.md. Сверить текущий HEAD, CI и статусы; после задачи обновить ROADMAP_CONSOLIDATED.
 2. `git fetch && git checkout main && git pull` → `git checkout -b vibe/<slug>-9018bf`.
 3. Изменения → pytest (`300+ passed`) → `npx tsc --noEmit` → `npm run build`.
 4. Обновить версию+доки по чек-листу §4 → commit (сообщение в стиле репо, по-русски) → push → PR (title/body через файлы) → отчёт заказчику с URL.

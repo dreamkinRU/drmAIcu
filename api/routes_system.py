@@ -205,6 +205,64 @@ def s_sys_resources():
         return JSONResponse(data)
 
 
+# --- R-168 (v3.19.23): динамический список MD-документов для вкладки MD ---
+# docs/ROADMAP.md остаётся в репо (нужен bootstrap/тестам), но в UI помечен deprecated:
+# актуальный план — docs/ROADMAP_CONSOLIDATED.md, выполненное — docs/ROADMAP_ARCHIVE.md.
+_MD_LIST_DEPRECATED = {'docs/ROADMAP.md'}
+
+
+def _md_meta(path):
+    """(title, description) из файла: title — первый '# ', description — первая непустая строка."""
+    title = ''
+    description = ''
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            lines = f.read(8192).splitlines()
+    except Exception:
+        lines = []
+    seen_h1 = False
+    for ln in lines:
+        s = ln.strip()
+        if not seen_h1:
+            if s.startswith('# '):
+                title = s[2:].strip()
+                seen_h1 = True
+            elif s and not description:
+                description = s
+            continue
+        if s and not s.startswith('#'):
+            description = s
+            break
+    return title, description[:160]
+
+
+@router.get('/api/docs/list')
+def s_docs_list():
+    """R-168: список всех MD-документов (корень *.md + docs/*.md) для вкладки MD.
+
+    Read-only. Сортировка: README.md первым, затем корневые, затем docs/ (по алфавиту).
+    Каждый элемент: {name, title, description, deprecated}."""
+    names = []
+    try:
+        names.extend(f for f in os.listdir(BASE)
+                     if f.lower().endswith('.md') and os.path.isfile(os.path.join(BASE, f)))
+    except Exception:
+        pass
+    docs_dir = os.path.join(BASE, 'docs')
+    try:
+        names.extend('docs/' + f for f in os.listdir(docs_dir)
+                     if f.lower().endswith('.md') and os.path.isfile(os.path.join(docs_dir, f)))
+    except Exception:
+        pass
+    names.sort(key=lambda n: (0 if n == 'README.md' else (1 if not n.startswith('docs/') else 2), n.lower()))
+    out = []
+    for name in names:
+        title, descr = _md_meta(os.path.join(BASE, name))
+        out.append({'name': name, 'title': title, 'description': descr,
+                    'deprecated': name in _MD_LIST_DEPRECATED})
+    return JSONResponse({'success': True, 'docs': out, 'count': len(out)})
+
+
 @router.get('/api/md/{name:path}')
 def s_md_get(name):
     if not is_doc_rel(name):

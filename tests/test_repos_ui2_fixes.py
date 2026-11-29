@@ -190,3 +190,15 @@ def test_md_tab_buttons_compact():
     src = _read(MD_TAB)
     assert 'px-3 py-1 text-xs font-semibold' in src, 'кнопки Просмотр/Редактор должны быть ниже (py-1)'
     assert 'px-4 py-2 rounded-lg bg-emerald-500' not in src, 'кнопка «Сохранить» должна стать ниже'
+
+
+def test_md_tab_dynamic_docs_list_v3_19_23():
+    # v3.19.23 (R-168): MD-таб грузит список документов через GET /api/docs/list (listMdDocs),
+    # статичный mdFiles — только fallback; docs/ROADMAP.md убран из статичного списка (deprecated в API)
+    src = _read(MD_TAB)
+    assert 'listMdDocs' in src, 'MDTab должен вызывать listMdDocs()'
+    assert 'docList' in src, 'MDTab должен рендерить docList (динамический список)'
+    api = _read(API_SERVICE)
+    assert "'/api/docs/list'" in api, 'api.ts: listMdDocs() должен ходить в /api/docs/list'
+    consts = _read(os.path.join(ROOT, 'src', 'utils', 'constants.ts'))
+    assert 'docs/ROADMAP.md' not in consts, 'статичный fallback не должен содержать docs/ROADMAP.md'

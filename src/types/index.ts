@@ -77,6 +77,8 @@ export interface Task {
 export interface MDFile {
   name: string;
   description: string;
+  title?: string;
+  deprecated?: boolean;
 }
 
 export interface OllamaModel {

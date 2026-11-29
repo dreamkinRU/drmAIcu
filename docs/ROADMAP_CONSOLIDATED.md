@@ -10,7 +10,7 @@
 - **Приоритеты:** P0 (риски данных/безопасности) / P1 (ядро) / P2 (поддержка/UX) / P3 (улучшения). При расхождении источников берётся наивысший.
 - **Конфликты источников:** если 2+ источника согласны — берётся их формулировка; если большинства нет — все варианты приводятся дословно как альтернативы (см. §12).
 - Фазы B–E даны без дат (статус PROPOSED); порядок фаз фиксирован, кварталы — ориентир, не обещание.
-- **Выполненные фазы (A–E: R-001..R-064 + R-162) вынесены в [`docs/ROADMAP_ARCHIVE.md`](ROADMAP_ARCHIVE.md)** (ревью v3.19.21, R-166): здесь остался актуальный план — §8–§9, открытый R-065 и новые волны (§3.13). §13 (история релизов) — append-only, на месте.
+- **Выполненные фазы (A–E: R-001..R-064 + R-162) вынесены в [`docs/ROADMAP_ARCHIVE.md`](ROADMAP_ARCHIVE.md)** (ревью v3.19.21, R-166): здесь остался актуальный план — §8–§9, открытый R-065 и новые волны (§3.14). §13 (история релизов) — append-only, на месте.
 
 ## 1. Vision, целевое состояние и архитектурные принципы
 
@@ -101,6 +101,12 @@
 | R-165 | FILE-CLN-02 | Файлы: интеллектуальный режим очистки v2 — скан runtime-зон (__pycache__, *.tmp, data/**), safe-delete → project_archive/cleanup-<stamp>/ (восстановимо), review для спорного | P1 | DONE | v3.19.21, `POST /api/project/cleanup-v2/{scan,apply}` |
 | R-166 | DOC-02 | Review документации: вынос выполненного в `docs/ROADMAP_ARCHIVE.md`, обновление HANDOFF/ARCHITECTURE/USER_GUIDE | P2 | DONE | v3.19.21 |
 | R-167 | UI-PROP-01 | Proposal редизайна интерфейса изображениями (3 варианта) | P3 | DONE | v3.19.21, `docs/UI_PROPOSALS.md` + `docs/ui-proposals/*.svg` |
+
+### 3.14 Docs UI (v3.19.23) — R-168
+
+| R-ID | Orig | Задача | P | Статус | Примечание |
+|---|---|---|---|---|---|
+| R-168 | DOC-03 | MD-таб: динамический список всех *.md (корень + docs/) через `GET /api/docs/list` (title из первого `# `, описание из первой непустой строки, README.md первым, fallback на статичный `mdFiles`); `docs/ROADMAP.md` — deprecated в UI; ссылки в HANDOFF/README/ARCHITECTURE/OPERATIONS на старый ROADMAP.md → ROADMAP_CONSOLIDATED.md (+ ROADMAP_ARCHIVE.md) | P2 | DONE | v3.19.23, `api/routes_system.py`, `src/services/api.ts`, `src/components/tabs/MDTab.tsx`, `src/utils/constants.ts`, `tests/test_docs_list.py` |
 
 ## 4. Phase B — Voice + Skills + MCP Foundation — R-033..R-045 — ЗАВЕРШЕНА (архив)
 
@@ -482,6 +488,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 
 | LANE17-LOCAL-CORE | 29.11.2026 | Issue #137, ветка `vibe/lane17-local-core-*` (draft PR): §8.2 R-069..R-072 DONE — `core/providers_profile.py` (единый профиль локальных провайдеров, unification AI-02: `agent_engine.PROVIDER_PROTOCOL_META` оттуда), ADR-09 ACCEPTED + R-070 local-first (engine `_get_candidates` local-first, cloud только opt-in `allow_cloud`; matrix `lookup` `allow_cloud:false`; пометка в UI/логах), R-071 VRAM/resources (claims, приоритеты screen>voice>agents>router через ResourceGovernor, `unsupported ≠ 0` по OBS-01), R-072 `core/model_registry.py` (size/quant/last_used/purposes chat/vision/stt/tts/code, envelope STORAGE_CONTRACT §8.1, `data/models/` в .gitignore); REST `api/routes_providers.py` (`/api/providers/{policy,profiles,probe}`, `/api/models/registry/*`, `/api/models/resources/*`; SSRF-gap `/api/{bionic,ollama}/models` закрыт validate_url), UI ProvidersTab (LocalCorePanel + cloud opt-in toggle) + ModelsTab (редактор реестра + VRAM), `src/types/index.ts`, тесты `tests/test_providers_profile.py` + `tests/test_model_registry.py`; релиз — v3.19.22 (владелец релиза, lane17 вливается последней) |
 | RELEASE-3.19.22 | 29.11.2026 | Wave 3: R-069..R-072, R-076, R-079, R-080/R-081/R-083, R-085/R-086 DONE; ADR-09 ACCEPTED; аудиты R-066..R-068 закрыты; PR #139–#143 (lane14–lane18) смержены; релиз v3.19.22; далее §8.4 R-082/R-084, §8.5 R-087..R-089, §8.6 |
+| RELEASE-3.19.23 | 29.11.2026 | Локальный патч: R-168 DONE — MD-таб динамический список документов (`GET /api/docs/list`, все *.md из корня + docs/), `docs/ROADMAP.md` deprecated в UI, ссылки в HANDOFF/README/ARCHITECTURE/OPERATIONS → ROADMAP_CONSOLIDATED.md; релиз v3.19.23 |
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
 | R-диапазон | Секция | Оригинальные ID | Источник |
