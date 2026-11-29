@@ -1,8 +1,10 @@
 import {
   McpExportInfo,
+  McpHealthRow,
   McpMetrics,
   McpPermissionRow,
   McpServerInfo,
+  McpServerUpsert,
   McpToolInfo,
 } from '../types';
 
@@ -133,6 +135,80 @@ export async function approveCapabilityConfirmation(cid: string): Promise<Record
       body: JSON.stringify({ approve: true }),
     });
     return (await j<Record<string, unknown>>(res)) ?? { success: false, error: 'no response' };
+  } catch {
+    return { success: false, error: 'network error' };
+  }
+}
+
+
+export async function fetchMcpHealthAll(): Promise<Record<string, McpHealthRow> | null> {
+  try {
+    const res = await fetch('/api/mcp/health');
+    const data = await j<{ success: boolean; servers: Record<string, McpHealthRow> }>(res);
+    return data?.success && data.servers ? data.servers : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertMcpServer(payload: McpServerUpsert): Promise<{ success: boolean; error?: string; code?: string; server?: unknown; start?: { state?: string } }> {
+  try {
+    const res = await fetch('/api/mcp/servers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return (await j(res)) ?? { success: false, error: 'no response' };
+  } catch {
+    return { success: false, error: 'network error' };
+  }
+}
+
+export async function deleteMcpServer(id: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await fetch(`/api/mcp/servers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    return (await j<{ success: boolean; error?: string }>(res)) ?? { success: false, error: 'no response' };
+  } catch {
+    return { success: false, error: 'network error' };
+  }
+}
+
+export async function restartMcpServer(id: string): Promise<{ success: boolean; state?: string; error?: string }> {
+  try {
+    const res = await fetch(`/api/mcp/servers/${encodeURIComponent(id)}/restart`, { method: 'POST' });
+    return (await j(res)) ?? { success: false, error: 'no response' };
+  } catch {
+    return { success: false, error: 'network error' };
+  }
+}
+
+export async function fetchMcpSecretKeys(id: string): Promise<string[] | null> {
+  try {
+    const res = await fetch(`/api/mcp/servers/${encodeURIComponent(id)}/secrets`);
+    const data = await j<{ success: boolean; keys: string[] }>(res);
+    return data?.success && Array.isArray(data.keys) ? data.keys : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveMcpSecrets(id: string, secrets: Record<string, string>): Promise<{ success: boolean; keys?: string[]; error?: string }> {
+  try {
+    const res = await fetch(`/api/mcp/servers/${encodeURIComponent(id)}/secrets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secrets }),
+    });
+    return (await j(res)) ?? { success: false, error: 'no response' };
+  } catch {
+    return { success: false, error: 'network error' };
+  }
+}
+
+export async function deleteMcpSecret(id: string, key: string): Promise<{ success: boolean; keys?: string[]; error?: string }> {
+  try {
+    const res = await fetch(`/api/mcp/servers/${encodeURIComponent(id)}/secrets/${encodeURIComponent(key)}`, { method: 'DELETE' });
+    return (await j(res)) ?? { success: false, error: 'no response' };
   } catch {
     return { success: false, error: 'network error' };
   }

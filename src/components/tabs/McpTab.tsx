@@ -3,23 +3,33 @@ import StatusChip from '../ui/StatusChip';
 import NoticeBanner from '../ui/NoticeBanner';
 import {
   McpExportInfo,
+  McpHealthRow,
   McpMetrics,
   McpPermissionRow,
   McpServerInfo,
+  McpServerUpsert,
   McpToolInfo,
+  McpTransportKind,
 } from '../../types';
 import {
   approveCapabilityConfirmation,
   callMcpTool,
+  deleteMcpSecret,
+  deleteMcpServer,
   fetchMcpExport,
+  fetchMcpHealthAll,
   fetchMcpMetrics,
   fetchMcpPermissions,
+  fetchMcpSecretKeys,
   fetchMcpServers,
   fetchMcpTools,
   healthMcpServer,
+  restartMcpServer,
   saveMcpPermissions,
+  saveMcpSecrets,
   startMcpServer,
   stopMcpServer,
+  upsertMcpServer,
 } from '../../services/mcp';
 
 type Notice = { kind: 'ok' | 'warn' | 'err'; text: string } | null;
@@ -49,14 +59,20 @@ export default function McpTab() {
   const [callParams, setCallParams] = useState('{}');
   const [callResult, setCallResult] = useState<Record<string, unknown> | null>(null);
   const [draftPerms, setDraftPerms] = useState<Record<string, Record<string, string>>>({});
+  const [healthAll, setHealthAll] = useState<Record<string, McpHealthRow> | null>(null);
+  const [secretsOpen, setSecretsOpen] = useState<string | null>(null);
+  const [secretKey, setSecretKey] = useState('');
+  const [secretValue, setSecretValue] = useState('');
+  const [draft, setDraft] = useState({ id: '', name: '', transport: 'stdio' as McpTransportKind, command: '', args: '', url: '', autostart: true });
 
   const refresh = useCallback(async () => {
-    const [s, t, p, m, e] = await Promise.all([
+    const [s, t, p, m, e, h] = await Promise.all([
       fetchMcpServers(),
       fetchMcpTools(),
       fetchMcpPermissions(),
       fetchMcpMetrics(),
       fetchMcpExport(),
+      fetchMcpHealthAll(),
     ]);
     if (s) setServers(s);
     if (t) setTools(t);
@@ -71,6 +87,7 @@ export default function McpTab() {
     }
     if (m) setMetrics(m);
     if (e) setExportInfo(e);
+    if (h) setHealthAll(h);
   }, []);
 
   useEffect(() => {
@@ -137,6 +154,51 @@ export default function McpTab() {
     await run(() => saveMcpPermissions(server, draftPerms[server] || {}), `Permissions сохранены для ${server}`);
   };
 
+  const onUpsert = async () => {
+    const payload: McpServerUpsert = {
+      id: draft.id.trim(),
+      name: draft.name.trim() || undefined,
+      transport: draft.transport,
+      enabled: true,
+      autostart: draft.autostart,
+    };
+    if (draft.transport === 'stdio') {
+      payload.command = draft.command.trim();
+      payload.args = draft.args.split(',').map(a => a.trim()).filter(Boolean);
+    } else {
+      payload.url = draft.url.trim();
+    }
+    await run(() => upsertMcpServer(payload), `Сервер ${payload.id} сохранён (servers.json)`);
+    setDraft({ id: '', name: '', transport: 'stdio', command: '', args: '', url: '', autostart: true });
+  };
+
+  const onToggleSecrets = async (sid: string) => {
+    if (secretsOpen === sid) {
+      setSecretsOpen(null);
+      return;
+    }
+    setSecretsOpen(sid);
+    const keys = await fetchMcpSecretKeys(sid);
+    if (keys) {
+      setServers(prev => prev.map(s => (s.id === sid ? { ...s, secrets_keys: keys } : s)));
+    }
+  };
+
+  const onSaveSecret = async (sid: string) => {
+    if (!secretKey.trim() || !secretValue) return;
+    const r = await saveMcpSecrets(sid, { [secretKey.trim()]: secretValue });
+    setNotice(r.success ? { kind: 'ok', text: `Секрет ${secretKey.trim()} записан (только ключ в API)` } : { kind: 'err', text: String(r.error || 'ошибка') });
+    setSecretKey('');
+    setSecretValue('');
+    await refresh();
+  };
+
+  const onDeleteSecret = async (sid: string, key: string) => {
+    const r = await deleteMcpSecret(sid, key);
+    setNotice(r.success ? { kind: 'ok', text: `Секрет ${key} удалён` } : { kind: 'err', text: String(r.error || 'ошибка') });
+    await refresh();
+  };
+
   const p50 = metrics?.mcp_tool_call_latency_p50;
   const p50Ok = p50 !== null && p50 !== undefined && p50 <= (metrics?.target_p50_ms ?? 150);
 
@@ -170,9 +232,11 @@ export default function McpTab() {
       {notice && <NoticeBanner kind={notice.kind} onDismiss={() => setNotice(null)}>{notice.text}</NoticeBanner>}
 
       <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-3">
-        <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">Серверы (внешние MCP)</h3>
+        <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">Серверы (внешние MCP, lane13 R-077/R-078)</h3>
         {servers.length === 0 && (
-          <p className="text-xs text-gray-500">Нет настроенных серверов. Добавьте запись в <span className="font-mono">data/mcp/servers.json</span> (см. docs/MCP_INTEGRATION.md).</p>
+          <p className="text-xs text-gray-500">
+            Нет серверов. Добавьте ниже или в <span className="font-mono">data/mcp/servers.json</span> (envelope STORAGE_CONTRACT, см. docs/MCP_INTEGRATION.md). SSE/streamable — только loopback (SSRF-guard).
+          </p>
         )}
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -180,8 +244,9 @@ export default function McpTab() {
               <tr className="text-left text-gray-500 border-b border-gray-800">
                 <th className="py-1.5 pr-3">ID</th>
                 <th className="py-1.5 pr-3">transport</th>
-                <th className="py-1.5 pr-3">state</th>
+                <th className="py-1.5 pr-3">state / health</th>
                 <th className="py-1.5 pr-3">tools</th>
+                <th className="py-1.5 pr-3">secrets</th>
                 <th className="py-1.5 pr-3">действия</th>
               </tr>
             </thead>
@@ -191,20 +256,44 @@ export default function McpTab() {
                   <td className="py-1.5 pr-3 font-mono text-gray-200">{s.id}</td>
                   <td className="py-1.5 pr-3 text-gray-400">{s.transport}</td>
                   <td className="py-1.5 pr-3">
-                    <StatusChip tone={STATE_TONE[s.state] || 'idle'} label={`state ${s.id}`}>{s.state}{s.last_error ? `: ${s.last_error.slice(0, 80)}` : ''}</StatusChip>
+                    <StatusChip tone={STATE_TONE[s.state] || 'idle'} label={`state ${s.id}`}>
+                      {s.state}{s.last_error ? `: ${s.last_error.slice(0, 80)}` : ''}
+                    </StatusChip>
+                    {healthAll?.[s.id] && (
+                      <span className="ml-2 text-gray-500">
+                        {healthAll[s.id].healthy ? `❤ ${healthAll[s.id].latency_ms} мс` : `✖ ${String(healthAll[s.id].error || healthAll[s.id].code || 'unhealthy').slice(0, 60)}`}
+                      </span>
+                    )}
                   </td>
                   <td className="py-1.5 pr-3 text-gray-400">{s.tools_count}</td>
+                  <td className="py-1.5 pr-3 text-gray-400">
+                    {(s.secrets_keys || []).length === 0 ? '—' : (s.secrets_keys || []).map(k => (
+                      <span key={k} className="inline-flex items-center gap-1 mr-1 px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 font-mono">
+                        {k}
+                        <button type="button" aria-label={`delete secret ${k}`} disabled={busy}
+                          onClick={() => onDeleteSecret(s.id, k)}
+                          className="text-red-400 hover:text-red-300 disabled:opacity-50">✖</button>
+                      </span>
+                    ))}
+                  </td>
                   <td className="py-1.5 pr-3">
-                    <div className="flex gap-1.5">
+                    <div className="flex gap-1.5 flex-wrap">
                       <button type="button" disabled={busy} onClick={() => run(() => startMcpServer(s.id), `Сервер ${s.id} запущен`)}
                         className="px-2 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-50">▶ Start</button>
                       <button type="button" disabled={busy} onClick={() => run(() => stopMcpServer(s.id), `Сервер ${s.id} остановлен`)}
                         className="px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 text-[11px] font-bold disabled:opacity-50">■ Stop</button>
+                      <button type="button" disabled={busy} onClick={() => run(() => restartMcpServer(s.id), `Сервер ${s.id} перезапущен`)}
+                        className="px-2 py-1 rounded bg-cyan-700/80 hover:bg-cyan-600 text-white text-[11px] font-bold disabled:opacity-50">⟳ Restart</button>
                       <button type="button" disabled={busy} onClick={async () => {
                         const r = await healthMcpServer(s.id);
                         setNotice(r.healthy ? { kind: 'ok', text: `${s.id}: healthy, ${r.latency_ms} мс` } : { kind: 'warn', text: `${s.id}: ${r.error || r.state || 'unhealthy'}` });
+                        await refresh();
                       }}
-                        className="px-2 py-1 rounded bg-cyan-700/80 hover:bg-cyan-600 text-white text-[11px] font-bold disabled:opacity-50">♥ Health</button>
+                        className="px-2 py-1 rounded bg-cyan-700/80 hover:bg-cyan-600 text-white text-[11px] font-bold disabled:opacity-50">❤ Health</button>
+                      <button type="button" disabled={busy} onClick={() => onToggleSecrets(s.id)}
+                        className="px-2 py-1 rounded bg-amber-700/80 hover:bg-amber-600 text-white text-[11px] font-bold disabled:opacity-50">🔑 Secrets</button>
+                      <button type="button" disabled={busy} onClick={() => run(() => deleteMcpServer(s.id), `Сервер ${s.id} удалён из servers.json`)}
+                        className="px-2 py-1 rounded bg-red-800/80 hover:bg-red-700 text-white text-[11px] font-bold disabled:opacity-50">✖</button>
                     </div>
                   </td>
                 </tr>
@@ -212,7 +301,68 @@ export default function McpTab() {
             </tbody>
           </table>
         </div>
+
+        {secretsOpen && (
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 space-y-2">
+            <div className="text-xs font-bold text-amber-300">
+              Секреты {secretsOpen} — хранятся в data/plugins/secrets/mcp.{secretsOpen}.secrets.json (0600); в API/логи попадают только ключи (SEC-02)
+            </div>
+            <div className="flex gap-2 flex-wrap items-center">
+              <input value={secretKey} onChange={e => setSecretKey(e.target.value)} placeholder="KEY (env/headers ref)"
+                aria-label="secret key"
+                className="rounded bg-gray-950 border border-gray-700 text-gray-200 text-xs font-mono px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400" />
+              <input value={secretValue} onChange={e => setSecretValue(e.target.value)} placeholder="value (write-only)" type="password"
+                aria-label="secret value"
+                className="rounded bg-gray-950 border border-gray-700 text-gray-200 text-xs font-mono px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400" />
+              <button type="button" disabled={busy || !secretKey.trim() || !secretValue} onClick={() => onSaveSecret(secretsOpen)}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50">Записать</button>
+            </div>
+          </div>
+        )}
+
+        <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3 space-y-2">
+          <div className="text-xs font-bold text-gray-300">Добавить / обновить внешний MCP-сервер (POST /api/mcp/servers, envelope servers.json)</div>
+          <div className="flex gap-2 flex-wrap items-center">
+            <input value={draft.id} onChange={e => setDraft(d => ({ ...d, id: e.target.value }))} placeholder="id (a-z0-9_-)"
+              aria-label="new server id"
+              className="w-32 rounded bg-gray-900 border border-gray-700 text-gray-200 text-xs font-mono px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" />
+            <input value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} placeholder="name"
+              aria-label="new server name"
+              className="w-36 rounded bg-gray-900 border border-gray-700 text-gray-200 text-xs px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" />
+            <select value={draft.transport} aria-label="new server transport"
+              onChange={e => setDraft(d => ({ ...d, transport: e.target.value as McpTransportKind }))}
+              className="bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-gray-200 text-xs">
+              <option value="stdio">stdio</option>
+              <option value="sse">sse (loopback)</option>
+              <option value="streamable">streamable (loopback)</option>
+            </select>
+            {draft.transport === 'stdio' ? (
+              <>
+                <input value={draft.command} onChange={e => setDraft(d => ({ ...d, command: e.target.value }))} placeholder="command"
+                  aria-label="new server command"
+                  className="w-40 rounded bg-gray-900 border border-gray-700 text-gray-200 text-xs font-mono px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" />
+                <input value={draft.args} onChange={e => setDraft(d => ({ ...d, args: e.target.value }))} placeholder="args, через запятую"
+                  aria-label="new server args"
+                  className="w-48 rounded bg-gray-900 border border-gray-700 text-gray-200 text-xs font-mono px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" />
+              </>
+            ) : (
+              <input value={draft.url} onChange={e => setDraft(d => ({ ...d, url: e.target.value }))} placeholder="http://127.0.0.1:PORT/mcp (loopback)"
+                aria-label="new server url"
+                className="w-64 rounded bg-gray-900 border border-gray-700 text-gray-200 text-xs font-mono px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" />
+            )}
+            <label className="text-xs text-gray-400 flex items-center gap-1">
+              <input type="checkbox" checked={draft.autostart} onChange={e => setDraft(d => ({ ...d, autostart: e.target.checked }))} />
+              autostart
+            </label>
+            <button type="button" disabled={busy || !draft.id.trim() || (draft.transport === 'stdio' ? !draft.command.trim() : !draft.url.trim())}
+              onClick={onUpsert}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-cyan-700 hover:bg-cyan-600 text-white disabled:opacity-50">
+              + Сервер
+            </button>
+          </div>
+        </div>
       </section>
+
 
       <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-3">
         <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">Tools → capabilities Gateway</h3>

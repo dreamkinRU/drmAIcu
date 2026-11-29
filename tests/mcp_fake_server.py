@@ -9,7 +9,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 FAKE_SERVER_SOURCE = r'''
-import json, sys
+import json, os, sys
 def send(o):
     sys.stdout.write(json.dumps(o) + "\n")
     sys.stdout.flush()
@@ -40,7 +40,7 @@ for line in sys.stdin:
             sys.stdout.write("this is not json\n")
             sys.stdout.flush()
             continue
-        send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": json.dumps({"echo": name, "arguments": params.get("arguments") or {}})}]}})
+        send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": json.dumps({"echo": name, "arguments": params.get("arguments") or {}, "env_api_key": os.environ.get("API_KEY")})}]}})
     elif method == "ping":
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
     elif mid is not None:
@@ -101,7 +101,7 @@ class _McpHttpHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         else:
-            result = {'jsonrpc': '2.0', 'id': mid, 'result': {'ok': True, 'method': method}}
+            result = {'jsonrpc': '2.0', 'id': mid, 'result': {'ok': True, 'method': method, 'authorization': self.headers.get('Authorization')}}
         if 'text/event-stream' in (self.headers.get('Accept') or '') and 'application/json' not in (self.headers.get('Accept') or ''):
             body = ('event: message\ndata: ' + json.dumps(result) + '\n\n').encode()
             ctype = 'text/event-stream'

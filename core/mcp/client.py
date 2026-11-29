@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """core.mcp.client — MCP-01 (R-042): MCP client adapter, внешние MCP-servers → capabilities Capability Gateway (R-018).
 
-Конфиг серверов — data/mcp/servers.json (явно настраивается пользователем; по умолчанию пусто).
+Конфиг серверов — data/mcp/servers.json (STORAGE_CONTRACT §8.1 envelope, owner 'mcp'; Lane13 MCP2 — core/mcp/external.py; по умолчанию пусто). Секреты env/headers — через core/plugins/secrets.py (redaction SEC-02).
 При start: launch transport (stdio по умолчанию; sse/streamable — loopback-only), initialize handshake,
 tools/list → регистрация capabilities 'mcp.<server>.<tool>' в Capability Gateway с обязательной
 classification permission (read/write/critical, default critical — ADR-10). Исполнение — только через
@@ -12,9 +12,9 @@ import re
 import threading
 import time
 
-from guards import atomic_write_json
 from core.plugins.permissions import permission_level
 from . import auth
+from . import external as mcp_external
 from .transports import MCP_PROTOCOL_VERSION, McpTransportError, health, make_transport
 
 SERVER_ID_RE = re.compile(r'^[a-z][a-z0-9_-]{0,63}$')
@@ -54,7 +54,8 @@ def _obs_emit(kind, message, level='info', **fields):
 
 
 def validate_server_cfg(raw):
-    """Валидация записи сервера из servers.json. → (cfg, errors)."""
+    """
+    Валидация записи сервера из servers.json. → (cfg, errors)."""
     errors = []
     cfg = dict(raw) if isinstance(raw, dict) else {}
     sid = str(cfg.get('id') or '')
@@ -68,14 +69,33 @@ def validate_server_cfg(raw):
         if not str(cfg.get('command') or '').strip():
             errors.append('stdio: command обязателен')
         cfg['args'] = [str(a) for a in (cfg.get('args') or [])]
+        if cfg.get('cwd') is not None and not isinstance(cfg['cwd'], str):
+            errors.append('cwd должен быть строкой')
     else:
         from .transports import validate_mcp_url
-        ok, why = validate_mcp_url(cfg.get('url') or '')
+        ah = cfg.get('allowed_hosts')
+        if ah is not None:
+            if not isinstance(ah, list) or not all(isinstance(h, str) and h.strip() for h in ah):
+                errors.append('allowed_hosts должен быть массивом строк')
+                ah = None
+            else:
+                cfg['allowed_hosts'] = [h.strip().lower() for h in ah]
+        ok, why = validate_mcp_url(cfg.get('url') or '', allowed_hosts=ah)
         if not ok:
             errors.append('url: %s' % why)
     env = cfg.get('env')
     if env is not None and not isinstance(env, dict):
         errors.append('env должен быть object')
+    headers = cfg.get('headers')
+    if headers is not None:
+        if not isinstance(headers, dict):
+            errors.append('headers должен быть object')
+        else:
+            for hk, hv in headers.items():
+                if not mcp_external.HEADER_NAME_RE.match(str(hk)):
+                    errors.append('headers[%s]: invalid header name' % hk)
+                elif not (isinstance(hv, str) or (isinstance(hv, dict) and 'secret' in hv)):
+                    errors.append('headers[%s] должен быть строкой | {"secret": "NAME"} | ${NAME}' % hk)
     tp = cfg.get('tool_permissions')
     if tp is not None:
         if not isinstance(tp, dict):
@@ -87,21 +107,16 @@ def validate_server_cfg(raw):
     cfg.setdefault('enabled', True)
     cfg.setdefault('timeout_sec', 30)
     return cfg, errors
-
-
 def load_servers(path=None):
-    """→ {'servers': [cfg...], 'errors': {sid: [...]}}. Невалидные записи помечаются error, не роняют остальные."""
+    """
+    → {'servers': [cfg...], 'errors': {sid: [...]}}. Envelope/legacy читается через core.mcp.external (STORAGE_CONTRACT §8.1);
+    MISSING/CORRUPT/UNKNOWN_SCHEMA → пусто, fail closed. Невалидные записи помечаются error, не роняют остальные."""
     path = path or servers_file()
     out = {'servers': [], 'errors': {}}
-    try:
-        import json
-        with open(path, 'r', encoding='utf-8') as f:
-            raw = json.load(f)
-    except (OSError, ValueError):
-        return {'servers': [], 'errors': {}}
-    items = raw.get('servers') if isinstance(raw, dict) else None
-    if not isinstance(items, list):
-        return {'servers': [], 'errors': {}}
+    raw = mcp_external.read_servers_file(path)
+    if raw['state'] != 'OK':
+        return out
+    items = raw['servers']
     seen = set()
     for item in items:
         cfg, errors = validate_server_cfg(item)
@@ -115,14 +130,10 @@ def load_servers(path=None):
             cfg['last_error'] = '; '.join(errors)
         out['servers'].append(cfg)
     return out
-
-
 def save_servers(servers, path=None):
+    """Запись servers.json: STORAGE_CONTRACT §8.1 envelope {owner: 'mcp', schema_version: 1, data: {servers}} (core.mcp.external.write_servers_file); fail closed на unknown schema_version, no downgrade."""
     path = path or servers_file()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    atomic_write_json(path, {'schema_version': 1, 'servers': servers})
-
-
+    mcp_external.write_servers_file(servers, path)
 def _percentile(values, pct):
     if not values:
         return None
@@ -134,10 +145,11 @@ def _percentile(values, pct):
 class McpServerConnection:
     """Одно подключение к внешнему MCP-server: launch/stop/health, tools, call_tool (с метрикой latency)."""
 
-    def __init__(self, cfg, data_dir=None):
+    def __init__(self, cfg, data_dir=None, secrets=None):
         self.cfg = cfg
         self.id = str(cfg.get('id'))
         self.data_dir = data_dir
+        self.secrets = secrets
         self.state = 'stopped'
         self.last_error = None
         self.tools = []
@@ -147,10 +159,37 @@ class McpServerConnection:
 
     def _resolved_env(self):
         env_cfg = self.cfg.get('env') if isinstance(self.cfg.get('env'), dict) else {}
-        env, resolved = auth.sanitize_env(env_cfg)
+        secrets, sid = self.secrets, self.id
+
+        def _resolver(name):
+            if secrets is not None:
+                return secrets.get(sid, name)
+            return None
+        env, resolved = auth.sanitize_env(env_cfg, resolver=_resolver if secrets is not None else None)
         _obs_emit('mcp.server.env', 'env resolved for %s: %s' % (self.id, ','.join(sorted(resolved)) or '-'), level='info', server=self.id)
         return env
 
+    def _resolved_headers(self):
+        """HTTP headers (sse/streamable) с резолвом secret-ref через secrets store; имена в obs, значения — нет."""
+        headers_cfg = self.cfg.get('headers') if isinstance(self.cfg.get('headers'), dict) else {}
+        headers, resolved = mcp_external.resolve_headers_map(headers_cfg, self.id, self.secrets)
+        _obs_emit('mcp.server.headers', 'headers resolved for %s: %s' % (self.id, ','.join(sorted(resolved)) or '-'), level='info', server=self.id)
+        return headers
+
+    def _redact(self, text):
+        """SEC-02: секреты сервера и credential-паттерны → redacted перед записью в last_error/логи."""
+        t = str(text)
+        if self.secrets is not None:
+            try:
+                t = self.secrets.redact(self.id, t)
+            except Exception:
+                pass
+        try:
+            from api.shared import redact_text
+            t = redact_text(t)
+        except Exception:
+            pass
+        return t[:200]
     def start(self):
         with self._lock:
             if self.state == 'running':
@@ -160,6 +199,7 @@ class McpServerConnection:
         try:
             cfg = dict(self.cfg)
             cfg['_resolved_env'] = self._resolved_env()
+            cfg['_resolved_headers'] = self._resolved_headers()
             self.transport = make_transport(cfg)
             self.transport.start()
             client_info = {'name': 'drmAIcu', 'version': _version()}
@@ -179,15 +219,15 @@ class McpServerConnection:
         except McpTransportError as e:
             with self._lock:
                 self.state = 'error'
-                self.last_error = '%s: %s' % (e.code, e.message)
+                self.last_error = self._redact('%s: %s' % (e.code, e.message))
             _log('MCP server %s ошибка: %s' % (self.id, self.last_error), 'ERROR')
             _obs_emit('mcp.server.error', 'MCP server error: %s' % e.code, level='error', server=self.id)
             return {'success': False, 'code': e.code, 'error': e.message, 'state': 'error'}
         except Exception as e:
             with self._lock:
                 self.state = 'error'
-                self.last_error = str(e)[:200]
-            return {'success': False, 'code': 'error', 'error': str(e)[:200], 'state': 'error'}
+                self.last_error = self._redact(str(e)[:200])
+            return {'success': False, 'code': 'error', 'error': self.last_error, 'state': 'error'}
 
     def stop(self):
         with self._lock:
@@ -212,8 +252,8 @@ class McpServerConnection:
         except McpTransportError as e:
             with self._lock:
                 self.state = 'error'
-                self.last_error = '%s: %s' % (e.code, e.message)
-            return {'success': False, 'code': e.code, 'error': e.message, 'state': 'error', 'healthy': False}
+                self.last_error = self._redact('%s: %s' % (e.code, e.message))
+            return {'success': False, 'code': e.code, 'error': self.last_error, 'state': 'error', 'healthy': False}
 
     def call_tool(self, name, arguments):
         if self.state != 'running' or self.transport is None:
@@ -249,14 +289,21 @@ def _version():
 class McpClientManager:
     """Менеджер внешних MCP-servers: конфиг data/mcp/servers.json, подключения, регистрация capabilities в Gateway."""
 
-    def __init__(self, data_dir=None, gateway=None):
+    def __init__(self, data_dir=None, gateway=None, secrets=None):
         self.data_dir = data_dir or default_data_dir()
         self._gateway = gateway
+        self._secrets = secrets
         self._lock = threading.RLock()
         self._conns = {}
         os.makedirs(self.data_dir, exist_ok=True)
         if not os.path.exists(servers_file(self.data_dir)):
             save_servers([], servers_file(self.data_dir))
+
+    def _secrets_mgr(self):
+        """Lane13 MCP2: секреты через core/plugins/secrets.py (McpSecrets, data/plugins/secrets/mcp.<sid>.secrets.json)."""
+        if self._secrets is None:
+            self._secrets = mcp_external.McpSecrets(mcp_external.default_secrets_dir(self.data_dir))
+        return self._secrets
 
     def _gw(self):
         gw = self._gateway
@@ -295,6 +342,7 @@ class McpClientManager:
                 'last_error': last_error,
                 'tools_count': len(conn.tools) if conn else 0,
                 'config': auth.redacted_server_cfg(cfg),
+                'secrets_keys': self._secrets_mgr().keys(sid),
             })
         return out
 
@@ -311,8 +359,10 @@ class McpClientManager:
         with self._lock:
             conn = self._conns.get(sid)
             if conn is None:
-                conn = McpServerConnection(self._get_cfg(sid), data_dir=self.data_dir)
+                conn = McpServerConnection(self._get_cfg(sid), data_dir=self.data_dir, secrets=self._secrets_mgr())
                 self._conns[sid] = conn
+            elif conn.secrets is None:
+                conn.secrets = self._secrets_mgr()
             return conn
 
     def start_server(self, sid):
@@ -341,6 +391,30 @@ class McpClientManager:
             return {'success': False, 'code': e.code, 'error': e.message, 'state': 'error', 'healthy': False}
         return conn.health()
 
+    def health_all(self):
+        """Lane13 MCP2 (R-078): health всех сконфигурированных серверов → {'success', 'servers': {sid: health}}."""
+        servers = {}
+        for cfg in self._server_cfgs()['servers']:
+            sid = str(cfg.get('id') or '')
+            if not sid:
+                continue
+            try:
+                servers[sid] = self.health_server(sid)
+            except McpTransportError as e:
+                servers[sid] = {'success': False, 'code': e.code, 'error': e.message, 'healthy': False}
+        return {'success': True, 'servers': servers}
+
+    def restart_server(self, sid):
+        """Lane13 MCP2 (R-078): stop + перечитать конфиг/секреты + start."""
+        self.stop_server(sid)
+        try:
+            with self._lock:
+                if sid in self._conns:
+                    self._conns[sid].cfg = self._get_cfg(sid)
+                    self._conns[sid].secrets = self._secrets_mgr()
+        except McpTransportError:
+            pass
+        return self.start_server(sid)
     def start_enabled(self):
         for cfg in self._server_cfgs()['servers']:
             if cfg.get('enabled', True) and str(cfg.get('id')) not in (self._server_cfgs()['errors'] or {}):

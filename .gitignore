@@ -55,8 +55,9 @@ restart.flag
 # === Plugin System runtime (secrets, registry, journal) ===
 data/plugins/
 data/updater/
-# === MCP runtime (конфиги внешних MCP-серверов, могут содержать ссылки на секреты) ===
-data/mcp/
+# === MCP runtime (lane3 MCP + lane13 MCP2): конфиг внешних MCP-серверов (envelope, ссылки на секреты — не значения) не коммитить; в git только каталог data/mcp/README.md ===
+data/mcp/servers.json
+data/mcp/*.tmp
 .pytest_atomicio_tmp/
 
 # === Voice runtime (lane3 VOICE): модели/ключи/journal не коммитить (каталог — data/voice/models.json + README) ===

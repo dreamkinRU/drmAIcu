@@ -5,6 +5,7 @@
 - server.py — MCP server export: drmAIcu как MCP-server для внешних IDE (только READ на первом этапе).
 - transports.py — stdio + SSE + streamable HTTP; launch/stop/health; SSRF-gate (loopback-only для удалённых); malformed-ответы не роняют ядро.
 - auth.py — auth & permission bridging (единый формат identity, sync permissions MCP↔Gateway, изоляция секретов, redaction).
+- external.py — Lane13 MCP2 (R-077/R-078, issue #128): внешние MCP-серверы — servers.json (STORAGE_CONTRACT envelope), секреты через core/plugins/secrets.py, launch/stop/restart/health_all, SSRF-guard (validate_url + loopback + allowlist).
 
 Local-first: stdio — по умолчанию; SSE/streamable — только loopback; внешние MCP-servers — только явно настроенные пользователем в data/mcp/servers.json.
 """
