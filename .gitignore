@@ -87,7 +87,7 @@ data/router/config.json
 data/router/consent.json
 data/router/journal.jsonl
 data/router/keys/
-# === Vibe runtime (lane4 VIBE, issue #110, R-054..R-056): state/journal/confirmations — только README в git ===
+# === Vibe runtime (lane4 VIBE issue #110 R-054..R-056 + lane7 LOOPS issue #118 R-058): state/journal/confirmations/checkpoints — только README в git ===
 data/vibe/state.json
 data/vibe/journal.jsonl
 data/vibe/confirmations.json
@@ -100,3 +100,4 @@ data/sandbox/*.tmp
 # === Agents runtime (lane6 COUNCIL Phase D, issue #117, R-057/R-059): event bus JSONL — только README в git ===
 data/agents/events.jsonl
 data/agents/*.tmp
+data/vibe/checkpoints/

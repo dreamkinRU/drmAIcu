@@ -14,6 +14,9 @@ CRITICAL-targets (guards.is_critical_rel) → apply требует single-use co
 Checkpoint/resume обязателен: state (data/vibe/state.json, STORAGE_CONTRACT §8.1 envelope)
 сохраняется после каждого шага → kill -9 → resume. Все внешние вызовы (llm/router/skills/
 gateway/preview/test_apply/apply) — инъекцией; в тестах моки.
+R-058 (lane7 LOOPS issue #118): дополнительно per-run checkpoint (core/vibe/checkpoint.py →
+data/vibe/checkpoints/<run_id>.json, atomic write, fail closed на unknown schema_version) — resume
+читает последний checkpoint с диска и продолжает с последней контрольной точки, а не с начала.
 """
 import asyncio
 import json
@@ -26,6 +29,7 @@ from guards import is_critical_rel
 
 from . import (CONFIRMATION_CAPABILITY, CONFIRMATION_PLUGIN, MAX_RUNS, confirmation_manager,
                empty_state, journal_append, load_state, new_run_id, redact_obj, save_state)
+from . import checkpoint as _ckpt
 from .healing import Healer, heal
 from .orchestrator import Orchestrator, extract_patch_json
 
@@ -164,6 +168,10 @@ class VibeLoop:
         run['updated_at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
         with self._lock:
             self._save(data)
+            cerr = _ckpt.save_checkpoint(run['run_id'], run.get('step') or '', {'run': redact_obj(run)},
+                                         base_dir=self._base_dir)
+            if cerr:
+                raise RuntimeError(cerr)
         journal_append({'kind': 'vibe.step', 'run_id': run['run_id'], 'step': run.get('step'),
                         'status': run.get('status'), 'attempt': len(run.get('attempts') or [])},
                        base_dir=self._base_dir)
@@ -190,6 +198,17 @@ class VibeLoop:
         run = data['runs'].get(str(run_id or ''))
         return self._public(run) if run else None
 
+    def get_checkpoint(self, run_id):
+        """R-058: per-run checkpoint (data/vibe/checkpoints/<run_id>.json) или {'run_id', 'error'} при fail closed. Read-only."""
+        try:
+            return _ckpt.load_checkpoint(run_id, base_dir=self._base_dir)
+        except (RuntimeError, ValueError) as e:
+            return {'run_id': str(run_id or ''), 'error': str(e)}
+
+    def list_checkpoints(self, limit=200):
+        """R-058: список checkpoint-файлов (read-only)."""
+        return _ckpt.list_checkpoints(base_dir=self._base_dir, limit=limit)
+
     def metrics(self):
         data = self._load()
         c = data.get('counters') or {}
@@ -206,6 +225,7 @@ class VibeLoop:
         runs = list(data['runs'].values())
         active = [r['run_id'] for r in runs if r.get('status') == 'running']
         return {'runs_total': len(runs), 'active': active, 'max_runs': MAX_RUNS,
+                'checkpoints': len(self.list_checkpoints()),
                 'metrics': self.metrics(), 'modes': list(MODES)}
 
     @staticmethod
@@ -485,7 +505,7 @@ class VibeLoop:
             }
             data['runs'][run['run_id']] = run
             data['counters']['runs_total'] = int(data['counters'].get('runs_total') or 0) + 1
-            self._save(data)
+            self._checkpoint(data, run)
         journal_append({'kind': 'vibe.run', 'run_id': run['run_id'], 'mode': mode, 'request': text[:500]},
                        base_dir=self._base_dir)
         _obs.inc('vibe.runs')
@@ -543,7 +563,7 @@ class VibeLoop:
                     run['status'] = 'failed'
                     run['error'] = str(e)[:300]
                     run['finished_at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
-                    self._save(data)
+                    self._checkpoint(data, run)
             _obs.emit('vibe.run', 'run failed: %s' % str(e)[:200], level='error')
             return {'success': False, 'code': 'internal_error', 'error': str(e)[:300]}
 
@@ -562,21 +582,39 @@ class VibeLoop:
             pass
         return alts[:2]
 
-    def resume(self, run_id):
-        """Resume после kill -9: state.json — последний checkpoint; догenerация с сохранённого attempt."""
+    def resume(self, run_id, confirmation_token=None):
+        """R-058 resume после kill -9: per-run checkpoint (data/vibe/checkpoints/<run_id>.json); если run выпал
+        из state.json (eviction/потеря), восстанавливается из checkpoint. Продолжение с последней контрольной
+        точки (attempts сохранены), не с начала. CRITICAL apply по-прежнему требует свежий single-use token
+        (confirmation_token → apply_run; семантика Capability Gateway сохранена)."""
+        try:
+            cp = _ckpt.load_checkpoint(run_id, base_dir=self._base_dir)
+        except (RuntimeError, ValueError) as e:
+            return {'success': False, 'code': 'checkpoint_unreadable', 'error': str(e)}
         data = self._load()
         run = data['runs'].get(str(run_id or ''))
+        restored = False
+        if run is None and cp is not None:
+            cand = dict((cp.get('state') or {}).get('run') or {})
+            if cand.get('run_id') == str(run_id or ''):
+                run = cand
+                with self._lock:
+                    data['runs'][run['run_id']] = run
+                    self._save(data)
+                restored = True
         if run is None:
             return {'success': False, 'code': 'not_found', 'error': 'run not found: %s' % run_id}
         if run.get('status') not in ('running', 'failed', 'escalated'):
             return {'success': False, 'code': 'bad_status',
                     'error': 'cannot resume run in status %s' % run.get('status')}
+        from_step = run.get('step')
         with self._lock:
             run['status'] = 'running'
             run['step'] = 'resume'
             run['error'] = ''
-            self._save(data)
-        journal_append({'kind': 'vibe.resume', 'run_id': run['run_id'], 'from_step': run.get('step')},
+            self._checkpoint(data, run)
+        journal_append({'kind': 'vibe.resume', 'run_id': run['run_id'], 'from_step': from_step,
+                        'checkpoint_step': (cp or {}).get('step'), 'restored_from_checkpoint': restored},
                        base_dir=self._base_dir)
         text = run.get('request') or ''
         mi = int(run.get('max_iterations') or self.max_iterations)
@@ -598,9 +636,9 @@ class VibeLoop:
                     run['status'] = 'escalated' if res['escalated'] else 'failed'
                     run['error'] = ('escalated on resume after %d attempts' % res['attempts'])[:500]
                 run['finished_at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
-                self._save(data)
+                self._checkpoint(data, run)
             if res['ok'] and run.get('apply_requested') and not run.get('applied'):
-                return self.apply_run(run['run_id'])
+                return self.apply_run(run['run_id'], confirmation_token=confirmation_token)
             return {'success': res['ok'], 'run': self._public(run), 'attempts': res['attempts']}
         except Exception as e:
             return {'success': False, 'code': 'internal_error', 'error': str(e)[:300]}
@@ -616,7 +654,7 @@ class VibeLoop:
             run['status'] = 'cancelled'
             run['finished_at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
             data['counters']['cancelled'] = int(data['counters'].get('cancelled') or 0) + 1
-            self._save(data)
+            self._checkpoint(data, run)
         journal_append({'kind': 'vibe.cancel', 'run_id': run['run_id']}, base_dir=self._base_dir)
         _obs.inc('vibe.cancelled')
         return {'success': True, 'run': self._public(run)}
@@ -636,7 +674,7 @@ class VibeLoop:
         with self._lock:
             run['status'] = 'running'
             run['step'] = 'heal'
-            self._save(data)
+            self._checkpoint(data, run)
         text = run.get('request') or ''
         mi = int(run.get('max_iterations') or self.max_iterations)
         healer = Healer(max_retries=mi, alternate_models=self._alternates(run.get('route') or {}))
@@ -659,7 +697,7 @@ class VibeLoop:
                 if res['escalated']:
                     data['counters']['escalations'] = int(data['counters'].get('escalations') or 0) + 1
             run['finished_at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
-            self._save(data)
+            self._checkpoint(data, run)
         _obs.inc('vibe.heal_retries', max(0, res['attempts'] - 1))
         return {'success': res['ok'], 'run': self._public(run), 'escalated': res['escalated'], 'attempts': res['attempts']}
 

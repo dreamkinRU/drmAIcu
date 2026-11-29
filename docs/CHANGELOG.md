@@ -769,7 +769,6 @@
 
 
 ## Lane5 SANDBOX (issue #116, R-060/R-061) — draft, без bump версии (релиз v3.19.19 — владелец lane5)
-
 **Lane5 SANDBOX (R-060/R-061) — DONE** — OS-sandbox сторонних Python-плагинов и MCP-servers:
 - **R-060 SANDBOX-01 (Windows, P1)**: `core/sandbox/windows.py` — AppContainer (`CreateAppContainerToken` + `CreateProcessWithTokenW`, без internetClient при deny-сети) / restricted token (`DISABLE_MAX_PRIVILEGES`);
 - **R-061 SANDBOX-02 (Linux, P2)**: `core/sandbox/linux.py` — namespaces (`unshare` user/mount/pid/uts/ipc + net при deny-сети) + seccomp BPF denylist через `prctl(PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP)`;
@@ -788,3 +787,10 @@
 - **Файлы**: новые `core/agents/{__init__,events,provenance,council}.py`, `data/agents/README.md` (runtime `events.jsonl`/`*.tmp` — в `.gitignore`), `docs/AGENTS_COUNCIL.md`, `tests/test_agents_{events,council,api,ui}.py` (моки LLM / deterministic fixtures, EventBus на tmp_path, e2e REST slim без nicegui, origin-guard 403, journal council-раундов).
 - **Доки**: `docs/ROADMAP_CONSOLIDATED.md` §6 R-057/R-059 PROPOSED→DONE (lane6, issue #117) + §13 append LANE6-COUNCIL; этот CHANGELOG append (CRLF). `version.py`/`package.json` НЕ тронуты — bump версии делает владелец релиза (v3.19.19 после merge lane5/lane7).
 - **Проверка**: `python -m pytest tests -q` (новые test_agents_*: 22+), `npm run typecheck`, `npm run build`; CI зелёный (pytest ubuntu+windows + typecheck/build).
+## v3.19.19-dev (в работе, lane7 LOOPS Phase D, issue #118, draft PR) — 28.11.2026
+**Lane7 LOOPS (R-058 AGENT-02) → DONE (draft)** — checkpoint/resume для long-running agent loops: kill -9 → resume продолжает с последней контрольной точки, а не с начала:
+- **R-058 DONE**: `core/vibe/checkpoint.py` — `save_checkpoint(run_id, step, state)` / `load_checkpoint(run_id) -> dict | None` / `list_checkpoints()`; per-run checkpoint-файлы `data/vibe/checkpoints/<run_id>.json` (в `.gitignore`): STORAGE_CONTRACT §8.1 envelope `{owner, schema_version, data}`, atomic write (tmp O_EXCL|O_NOFOLLOW → fsync → os.replace → fsync dir), fail closed на unknown schema_version (no downgrade), path traversal в run_id → отказ.
+- `core/vibe/loop.py` — checkpoint после каждого шага (state.json + per-run checkpoint); `resume()` читает последний checkpoint с диска и восстанавливает run даже при потере state.json; `POST /api/vibe/runs/{id}/resume` принимает опциональный `confirmation_token` (CRITICAL apply по-прежнему требует свежий single-use token — семантика Capability Gateway сохранена).
+- REST `api/routes_vibe.py`: read-only `GET /api/vibe/checkpoints`, run detail + `checkpoint`; UI `src/components/tabs/VibeTab.tsx` — статус run, кнопка Resume, ckpt-чип в деталях run.
+- Тесты `tests/test_vibe_checkpoint.py` (16): kill -9 → resume (эмуляция падения: checkpoint на диске → новый «процесс» → resume, в т.ч. с потерянным state.json), checkpoint после каждого шага, atomic write (fsync, tmp не остаётся), envelope fail closed, CRITICAL resume со свежим token, e2e REST. Full suite: 868 passed, 3 skipped.
+- Docs: ROADMAP_CONSOLIDATED §6 R-058 → DONE + §13 LANE7-LOOPS; `docs/VIBE.md` §5/§6/§9; `data/vibe/README.md`. Версия НЕ повышена (запрещённая зона lane7; релиз v3.19.19 — после merge lane6 council + lane8).
