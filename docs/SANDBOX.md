@@ -31,3 +31,7 @@ Lane5 SANDBOX (issue #116): **R-060 · SANDBOX-01** (Windows, P1) и **R-061 · 
 ## Тесты
 
 `tests/test_sandbox_core.py` (контракт verify_package/policy/check_runtime/prepare_worker_launch), `tests/test_sandbox_windows.py` (моки `sys.platform`/ctypes: AppContainer vs restricted token vs none, deny-сеть → без internetClient), `tests/test_sandbox_linux.py` (BPF-структура фильтра, namespaces, preexec-моки + платформенный смоук с skip если userns недоступен), `tests/test_sandbox_api.py` (e2e REST: read-only 200, mutating без Origin → 403, verify fail closed, check deny → violation + counter, policy/allow CRITICAL confirmation flow), `tests/test_sandbox_ui.py` (source-level контракты UI/docs). Запуск: `python -m pytest tests/test_sandbox_*.py -q`.
+
+## Связь со screen guardrails (lane23 SCREEN-GUARD, issue #148: R-088/R-089)
+
+OS-sandbox изолирует processes плагинов/MCP (выше), а `core/screen/guardrails.py` — guardrails самих экранных действий drmAIcu: whitelist/blacklist приложений и окон, запрет injection в системные окна (UAC/Credential UI/пароли), fail-closed «неизвестное приложение/окно → block», политика в `data/screen/guardrails.json` (gitignored), нарушения в OBS-01; наблюдаемый READ-режим «что видит агент» — `GET /api/screen/context` (read-only, redaction паролей). Подробно — [SCREEN_AUTOMATION.md §10](SCREEN_AUTOMATION.md).

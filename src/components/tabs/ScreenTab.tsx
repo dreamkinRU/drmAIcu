@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
   ScreenCaptureResponse,
+  ScreenContext,
+  ScreenContextResponse,
   ScreenDescribeResponse,
+  ScreenGuardrailsCheckResponse,
+  ScreenGuardrailsCheckVerdict,
+  ScreenGuardrailsPolicy,
+  ScreenGuardrailsPolicyResponse,
+  ScreenGuardrailsStatusResponse,
   ScreenIndexQueryMatch,
   ScreenIndexRefreshResponse,
   ScreenIndexStatusResponse,
@@ -73,15 +80,27 @@ export default function ScreenTab() {
   const [indexMatches, setIndexMatches] = useState<ScreenIndexQueryMatch[]>([]);
   const [indexScanned, setIndexScanned] = useState(0);
   const [indexBusy, setIndexBusy] = useState(false);
+  // R-088: guardrails (core/screen/guardrails.py, data/screen/guardrails.json)
+  const [guardrails, setGuardrails] = useState<ScreenGuardrailsStatusResponse | null>(null);
+  const [grBusy, setGrBusy] = useState(false);
+  const [grKind, setGrKind] = useState<'apps.whitelist' | 'apps.blacklist' | 'windows.whitelist' | 'windows.blacklist'>('apps.whitelist');
+  const [grValue, setGrValue] = useState('');
+  const [grAction, setGrAction] = useState('click');
+  const [grTarget, setGrTarget] = useState('');
+  const [grVerdict, setGrVerdict] = useState<ScreenGuardrailsCheckVerdict | null>(null);
+  // R-089: наблюдаемый READ-контекст экрана (GET /api/screen/context, read-only)
+  const [screenCtx, setScreenCtx] = useState<ScreenContext | null>(null);
+  const [ctxBusy, setCtxBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [s, m, mt, j, sh, ix] = await Promise.all([
+    const [s, m, mt, j, sh, ix, gr] = await Promise.all([
       getJson<ScreenStatusResponse>('/api/screen/status'),
       getJson<ScreenModelsResponse>('/api/screen/models'),
       getJson<ScreenMetricsResponse>('/api/screen/metrics?limit=50'),
       getJson<{ success: boolean; journal: ScreenJournalEntry[] }>('/api/screen/journal?limit=30'),
       getJson<ScreenShotsResponse>('/api/screen/shots'),
       getJson<ScreenIndexStatusResponse>('/api/screen/index/status'),
+      getJson<ScreenGuardrailsStatusResponse>('/api/screen-auto/guardrails'),
     ]);
     if (s) setStatus(s);
     if (m) setModels(m);
@@ -89,6 +108,7 @@ export default function ScreenTab() {
     if (j && j.success) setJournal(j.journal);
     if (sh) setShots(sh);
     if (ix) setIndexStatus(ix.index);
+    if (gr) setGuardrails(gr);
   }, []);
 
   useEffect(() => {
@@ -177,6 +197,54 @@ export default function ScreenTab() {
       }
     } finally {
       setIndexBusy(false);
+    }
+  };
+
+  // R-088: pre-check действия против guardrails (fail-closed; нарушения → OBS-01/journal)
+  const runGuardrailsCheck = async () => {
+    setGrBusy(true);
+    setNotice(null);
+    try {
+      const r = await postJson<ScreenGuardrailsCheckResponse>('/api/screen-auto/guardrails/check', {
+        action: grAction.trim() || undefined,
+        params: grTarget.trim() ? { target: grTarget.trim() } : {},
+      });
+      if (r && r.verdict) setGrVerdict(r.verdict);
+      await refresh();
+    } finally {
+      setGrBusy(false);
+    }
+  };
+
+  // R-088: добавить запись в whitelist/blacklist политики (mutating — origin-guard на бэкенде)
+  const addGuardrailEntry = async () => {
+    const value = grValue.trim();
+    if (!value || !guardrails) return;
+    setGrBusy(true);
+    setNotice(null);
+    try {
+      const policy = JSON.parse(JSON.stringify(guardrails.policy)) as ScreenGuardrailsPolicy;
+      const [group, list] = grKind.split('.') as ['apps' | 'windows', 'whitelist' | 'blacklist'];
+      if (!policy[group][list].includes(value)) policy[group][list].push(value);
+      const r = await postJson<ScreenGuardrailsPolicyResponse>('/api/screen-auto/guardrails/policy', { policy });
+      if (r && !r.success) setNotice(r.error || r.code || 'ошибка обновления политики');
+      await refresh();
+    } finally {
+      setGrBusy(false);
+      setGrValue('');
+    }
+  };
+
+  // R-089: READ-контекст экрана «что видит агент» (read-only, redaction паролей)
+  const runScreenContext = async () => {
+    setCtxBusy(true);
+    setNotice(null);
+    try {
+      const r = await getJson<ScreenContextResponse>('/api/screen/context?max_windows=12&max_depth=4&max_nodes=200');
+      if (r && r.success && r.context) setScreenCtx(r.context);
+      else if (r) setNotice(r.error || 'контекст недоступен (uia_unavailable)');
+    } finally {
+      setCtxBusy(false);
     }
   };
 
@@ -405,6 +473,133 @@ export default function ScreenTab() {
         {indexStatus?.latest?.summary && (
           <div className="text-[11px] text-gray-400">summary: {indexStatus.latest.summary}</div>
         )}
+      </div>
+
+      {/* R-088: guardrails экранных действий (core/screen/guardrails.py, data/screen/guardrails.json) */}
+      <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-3 space-y-2">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="text-xs font-semibold text-gray-400 uppercase">
+            Guardrails (R-088 · {guardrails?.policy_path ?? 'data/screen/guardrails.json'} · fail-closed)
+            {guardrails && (
+              <span className="ml-2 normal-case font-mono text-gray-500">
+                state={guardrails.state} · violations: {guardrails.violations.total}
+                {Object.entries(guardrails.violations.by_reason).map(([r, n]) => ` ${r}=${n}`).join('')}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="flex gap-1.5 flex-wrap">
+          {guardrails && <span>{chip(guardrails.policy.enabled, 'enabled')}</span>}
+          {guardrails && (
+            <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${guardrails.policy.unknown === 'block' ? 'bg-red-500/10 border-red-500/40 text-red-300' : 'bg-gray-800 border-gray-700 text-gray-300'}`}>
+              unknown={guardrails.policy.unknown}
+            </span>
+          )}
+          {guardrails && (
+            <>
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">apps wl={guardrails.policy.apps.whitelist.length} bl={guardrails.policy.apps.blacklist.length}</span>
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">windows wl={guardrails.policy.windows.whitelist.length} bl={guardrails.policy.windows.blacklist.length}</span>
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">system_windows.block={String(guardrails.policy.system_windows.block)}</span>
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-gray-800 border-gray-700 text-gray-300">sensitive.block={String(guardrails.policy.sensitive.block)}</span>
+            </>
+          )}
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <input
+            value={grAction}
+            onChange={(e) => setGrAction(e.target.value)}
+            className="w-28 bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-gray-100"
+            placeholder="action (click)"
+            title="действие screen.* для pre-check"
+          />
+          <input
+            value={grTarget}
+            onChange={(e) => setGrTarget(e.target.value)}
+            className="flex-1 bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-gray-100"
+            placeholder="target (напр. «Сохранить» или PasswordBox — будет заблокировано)"
+          />
+          <button
+            onClick={() => void runGuardrailsCheck()}
+            disabled={grBusy}
+            className="px-3 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white text-xs font-semibold disabled:opacity-50"
+          >
+            {grBusy ? '…' : '🛡 Проверить (R-088)'}
+          </button>
+        </div>
+        {grVerdict && (
+          <div className={`px-2 py-1.5 rounded-lg text-[11px] font-mono border ${grVerdict.allowed ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'bg-red-500/10 border-red-500/40 text-red-300'}`}>
+            {grVerdict.allowed ? 'ALLOWED' : 'BLOCKED'} · action={grVerdict.action ?? '—'} · reasons: {grVerdict.reasons.join(', ') || '—'}
+          </div>
+        )}
+        <div className="flex gap-2 flex-wrap">
+          <select
+            value={grKind}
+            onChange={(e) => setGrKind(e.target.value as typeof grKind)}
+            className="bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-gray-100"
+          >
+            <option value="apps.whitelist">apps.whitelist (process, напр. chrome.exe)</option>
+            <option value="apps.blacklist">apps.blacklist</option>
+            <option value="windows.whitelist">windows.whitelist (title)</option>
+            <option value="windows.blacklist">windows.blacklist</option>
+          </select>
+          <input
+            value={grValue}
+            onChange={(e) => setGrValue(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void addGuardrailEntry(); }}
+            className="flex-1 bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-gray-100"
+            placeholder="значение…"
+          />
+          <button
+            onClick={() => void addGuardrailEntry()}
+            disabled={grBusy || !grValue.trim()}
+            className="px-3 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-semibold disabled:opacity-50"
+          >
+            Добавить в политику
+          </button>
+        </div>
+      </div>
+
+      {/* R-089: наблюдаемый READ-режим — «что видит агент» (GET /api/screen/context, read-only, redaction паролей) */}
+      <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-3 space-y-2">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="text-xs font-semibold text-gray-400 uppercase">
+            🧿 Что видит агент (R-089 · GET /api/screen/context · read-only)
+            {screenCtx && (
+              <span className="ml-2 normal-case font-mono text-gray-500">
+                {screenCtx.at} · окон: {screenCtx.windows.length} · узлов: {screenCtx.tree.length} · {screenCtx.elapsed_ms} мс
+              </span>
+            )}
+          </div>
+          <button
+            onClick={() => void runScreenContext()}
+            disabled={ctxBusy}
+            title="Read-only snapshot: список окон + UIA-дерево активного окна (redaction паролей/SEC-02), correlation_id"
+            className="px-3 py-1.5 rounded-lg bg-teal-600/80 hover:bg-teal-500 text-white text-xs font-semibold disabled:opacity-50"
+          >
+            {ctxBusy ? '…' : '👁 Обновить контекст'}
+          </button>
+        </div>
+        {screenCtx && (
+          <>
+            <ul className="text-[11px] text-gray-300 space-y-0.5 max-h-32 overflow-auto font-mono">
+              {screenCtx.windows.map((w, i) => (
+                <li key={i}>
+                  {w.active ? '▶' : '·'} [{w.control_type}] «{w.title}» — {w.process}{w.pid ? ` (pid ${w.pid})` : ''}
+                </li>
+              ))}
+            </ul>
+            <ul className="text-[11px] text-gray-400 space-y-0.5 max-h-48 overflow-auto font-mono">
+              {screenCtx.tree.map((n, i) => (
+                <li key={i} style={{ paddingLeft: `${(n.depth - 1) * 12}px` }}>
+                  [{n.control_type_name || n.control_type}] {n.sensitive ? '***' : n.name || '(без имени)'}
+                  {n.automation_id && !n.sensitive ? ` #${n.automation_id}` : ''}
+                </li>
+              ))}
+              {screenCtx.tree_truncated && <li>… обрезано (max_nodes)</li>}
+            </ul>
+          </>
+        )}
+        {!screenCtx && <div className="text-xs text-gray-500">Нажмите «Обновить контекст» — read-only, без записи клавиш/кликов.</div>}
       </div>
     </div>
   );

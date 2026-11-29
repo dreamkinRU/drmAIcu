@@ -19,3 +19,7 @@
 
 - `uia_audit.json` — машинно-генерируемый отчёт аудита UIA (матрица «приложение → доступно», `POST /api/screen-auto/uia/audit/run`) — НЕ коммитится (.gitignore).
 - `index/` — vision-индекс экрана (`latest.json` + `entries/entry_<ts>_<id>.json`, retention `index.max_entries`): скриншот → локальная VLM → контур (элементы с bbox/text/state); `POST /api/screen/index/refresh`, query `GET /api/screen/index/query` — НЕ коммитится (.gitignore).
+
+## Runtime-файлы (lane23 SCREEN-GUARD, issue #148, R-088/R-089)
+
+- `guardrails.json` — политика guardrails экранных действий (whitelist/blacklist приложений/оков, запрет injection в UAC/Credential UI/пароли, envelope STORAGE_CONTRACT, fail-closed; REST `GET/POST /api/screen-auto/guardrails*`) — НЕ коммитится (.gitignore). READ-режим `GET /api/screen/context` данные не пишет (только journal counts + OBS `screen.context.*`).

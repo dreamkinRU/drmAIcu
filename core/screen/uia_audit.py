@@ -23,6 +23,7 @@ from core import obs as _obs
 from core import screen as _screen
 from core.screen import automation as _automation
 from core.screen import gate as _gate
+from core.screen import guardrails as _guardrails
 
 # UIA ControlType IDs (UIAutomationClient.h) — подмножество, остальное — str(int).
 CONTROL_TYPE_NAMES = {
@@ -302,6 +303,114 @@ def audit_status(base_dir=None):
         'summary': (report or {}).get('summary'),
         'report_path': os.path.relpath(_audit_path(base_dir), _base(base_dir)),
     }
+
+
+# ---------------------------------------------------------------------------
+# READ-контекст экрана (lane23 SCREEN-GUARD, issue #148): R-089 / SCR-05 — наблюдаемый READ-режим.
+# ---------------------------------------------------------------------------
+
+
+def _foreground_window_title():
+    """Best-effort заголовок активного окна (win32gui GetForegroundWindow); '' если недоступно."""
+    if sys.platform != 'win32':
+        return ''
+    try:
+        import win32gui
+        hwnd = win32gui.GetForegroundWindow()
+        return str(win32gui.GetWindowText(hwnd) or '')
+    except Exception:
+        return ''
+
+
+def read_context(base_dir=None, client_factory=None, max_windows=None, max_depth=None, max_nodes=None,
+                 include_tree=True, window=None, correlation_id=None):
+    """
+    R-089 READ-режим: read-only snapshot экрана для диалоговых запросов («что видит агент»):
+    список top-окон + UIA-дерево активного окна (или окна по фильтру `window`).
+
+    Только enumeration (GetRootElement/FindAll/Current*) — никаких Invoke/SetValue/Select и ввода.
+    Тексты redaction: sensitive-поля (пароли/Credential UI) → '***' (guardrails.redact_element),
+    SEC-02 секреты → redact_obj. В файлы не пишет (только journal counts + OBS `screen.context.*`).
+    -> context dict; без UIA → UIAUnavailable.
+    """
+    base = _base(base_dir)
+    cfg = (_screen.load_config(base).get('uia') or {})
+    max_windows = max(1, int(max_windows or cfg.get('max_apps', 12)))
+    max_depth = max(1, int(max_depth or 4))
+    max_nodes = max(1, int(max_nodes or cfg.get('max_nodes', 400)))
+    policy = _guardrails.load_policy(base)
+    probe = probe_backends()
+    t0 = time.perf_counter()
+    tree = []
+    truncated = False
+    with _LOCK:
+        factory = client_factory or _default_client_factory
+        try:
+            client = factory()
+        except UIAUnavailable:
+            _obs.inc('screen.context.runs', result='unavailable', platform=sys.platform)
+            raise
+        except Exception as e:
+            _obs.inc('screen.context.runs', result='unavailable', platform=sys.platform)
+            raise UIAUnavailable('UIA-клиент недоступен: %s' % str(e)[:200])
+        uia = _automation.UIABackend(max_depth=max_depth, max_nodes=max_nodes, client=client)
+        windows = list_top_windows(uia, max_apps=max_windows)
+        active_title = _foreground_window_title()
+        if not active_title and windows:
+            active_title = windows[0].get('title') or ''
+        for w in windows:
+            w['active'] = bool(active_title) and w.get('title') == active_title
+        if include_tree:
+            needle = _gate.normalize(window) if window else _gate.normalize(active_title)
+            root = client.GetRootElement()
+            cond = client.CreateTrueCondition()
+            target_el = None
+            for el in list(root.FindAll(2, cond)):
+                info = uia._el_info(el, 1)
+                hay = _gate.normalize(' '.join([info.get('name') or '', info.get('class_name') or '']))
+                if not needle or needle in hay:
+                    target_el = el
+                    if not window:
+                        break
+            if target_el is not None:
+                queue = [(target_el, 1)]
+                visited = 0
+                while queue and visited < max_nodes:
+                    el, depth = queue.pop(0)
+                    visited += 1
+                    node = _guardrails.redact_element(uia._el_info(el, depth), policy)
+                    node['control_type_name'] = _control_type_name(node.get('control_type'))
+                    tree.append(node)
+                    if depth < max_depth:
+                        try:
+                            for child in el.FindAll(2, cond):
+                                queue.append((child, depth + 1))
+                        except Exception:
+                            pass
+                truncated = visited >= max_nodes and bool(queue)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
+    ctx = {
+        'schema_version': 1, 'kind': 'screen-context', 'at': _ts(), 'platform': sys.platform,
+        'backends': probe,
+        'limits': {'max_windows': max_windows, 'max_depth': max_depth, 'max_nodes': max_nodes,
+                   'tree': bool(include_tree)},
+        'windows': _screen.redact_obj(windows),
+        'active_window': active_title,
+        'tree': _screen.redact_obj(tree),
+        'tree_truncated': truncated,
+        'read_only': True,
+        'elapsed_ms': elapsed_ms,
+    }
+    _screen.journal_append({'kind': 'screen_context', 'windows': len(windows), 'nodes': len(tree),
+                            'elapsed_ms': elapsed_ms}, base_dir=base)
+    _obs.inc('screen.context.runs', result='ok', platform=sys.platform)
+    _obs.gauge('screen.context.last_ms', elapsed_ms)
+    _obs.gauge('screen.context.nodes.last', len(tree))
+    _obs.emit('screen.context', 'read screen context: %d windows, %d nodes (%s ms)'
+              % (len(windows), len(tree), elapsed_ms),
+              platform=sys.platform, windows=len(windows), nodes=len(tree), elapsed_ms=elapsed_ms,
+              correlation_id=correlation_id or None)
+    return ctx
 
 
 _LOCK = threading.Lock()
