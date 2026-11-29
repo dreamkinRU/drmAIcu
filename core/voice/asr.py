@@ -7,6 +7,7 @@ confidence на medium -> повтор на large (hybrid). Cloud fallback — �
 (R-037, по умолчанию ВЫКЛ): validate_url (публичный URL, без loopback/private), ключ — из env/OS
 credential store и никогда не логируется, transcript проходит redaction, запись в journal.
 Метрики OBS-01: counters voice.asr.runs (tier/backend), gauges voice.asr.last_ms, события voice.asr.
+R-107 (lane27, issue #157): провайдер 'local:<tier>' — см. core/voice/asr_local.py (модели в data/voice/models/).
 Тяжёлый backend (faster_whisper) — lazy import; в тестах — инъекция backend_factory/cloud_client.
 """
 import gc
@@ -260,9 +261,12 @@ class ASRManager:
                 'model': str(cloud_cfg.get('provider') or 'cloud'), 'backend': 'cloud',
                 'confidence': (data or {}).get('confidence'), 'elapsed_ms': elapsed_ms, 'retries': 1}
 
-    def transcribe(self, audio_bytes, language='ru', tier=None, duration_sec=None, consent=None, local_only=False):
+    def transcribe(self, audio_bytes, language='ru', tier=None, duration_sec=None, consent=None, local_only=False,
+                   provider=None):
         """local_only=True (R-081 микрофонный канал): при ошибке локального ASR НЕ обращаться к cloud fallback —
-        аудио не покидает машину; вернуть local_asr_failed. Cloud — только явный opt-in вне канала (R-037)."""
+        аудио не покидает машину; вернуть local_asr_failed. Cloud — только явный opt-in вне канала (R-037).
+        provider='local:<tier>' (R-107, lane27): сначала локальная модель из data/voice/models/asr/ (asr_local);
+        при local_model_missing — fallback на текущий STT-провайдер этого manager, в ответе provider_fallback."""
         cfg = self._cfg()
         asr_cfg = cfg.get('asr') or {}
         if not audio_bytes:
@@ -271,6 +275,19 @@ class ASRManager:
         if duration_sec is not None and duration_sec > max_sec:
             return {'success': False, 'code': 'audio_too_long', 'error': 'audio длиннее max_audio_sec=%s' % max_sec}
         consent = consent if consent is not None else _store.get_consent(self._base_dir)
+        provider_fallback = None
+        if provider:
+            from . import asr_local as _asr_local
+            if _asr_local.parse_provider(provider) is None:
+                return {'success': False, 'code': 'unknown_provider', 'provider': str(provider),
+                        'error': 'неизвестный ASR-провайдер %r (ожидается local:<tier>, tier: %s)' % (provider, list(TIERS))}
+            lres = _asr_local.get_manager(base_dir=self._base_dir, resources_fn=self._resources_fn).transcribe(
+                audio_bytes, language=language, provider=provider, duration_sec=duration_sec)
+            if lres.get('success'):
+                return lres
+            if lres.get('code') != 'local_model_missing':
+                return lres
+            provider_fallback = 'local_model_missing'
         chosen = tier if tier in TIERS else pick_tier(tier, resources=self._resources_fn(), cfg=cfg)
         long_audio = duration_sec is not None and duration_sec > float(asr_cfg.get('long_audio_sec', 8))
         if long_audio and chosen != 'large':
@@ -305,6 +322,8 @@ class ASRManager:
                                        'language': language, 'text': text,
                                        'confidence': conf, 'elapsed_ms': elapsed_ms},
                                       base_dir=self._base_dir)
+                if provider_fallback is not None:
+                    result['provider_fallback'] = provider_fallback
                 return result
             except Exception as e:
                 last_error = e
@@ -313,10 +332,16 @@ class ASRManager:
         if local_only:
             _obs.emit('voice.asr', 'asr local-only: cloud fallback отключён (R-081)', level='warning',
                       tier=chosen, error=str(last_error)[:120])
-            return {'success': False, 'code': 'local_asr_failed', 'backend': 'local', 'local_only': True,
-                    'tier': chosen, 'model': TIERS[chosen]['model'],
-                    'error': 'локальный ASR недоступен, cloud fallback запрещён (local_only): %s' % str(last_error)[:200]}
-        return self._cloud_fallback(audio_bytes, language, cfg, consent, reason='local_error: %s' % str(last_error)[:120])
+            res = {'success': False, 'code': 'local_asr_failed', 'backend': 'local', 'local_only': True,
+                   'tier': chosen, 'model': TIERS[chosen]['model'],
+                   'error': 'локальный ASR недоступен, cloud fallback запрещён (local_only): %s' % str(last_error)[:200]}
+            if provider_fallback is not None:
+                res['provider_fallback'] = provider_fallback
+            return res
+        cf = self._cloud_fallback(audio_bytes, language, cfg, consent, reason='local_error: %s' % str(last_error)[:120])
+        if provider_fallback is not None:
+            cf['provider_fallback'] = provider_fallback
+        return cf
 
 
 _MANAGER = None
@@ -331,6 +356,6 @@ def get_manager():
         return _MANAGER
 
 
-def transcribe(audio_bytes, language='ru', tier=None, duration_sec=None, consent=None, local_only=False):
+def transcribe(audio_bytes, language='ru', tier=None, duration_sec=None, consent=None, local_only=False, provider=None):
     return get_manager().transcribe(audio_bytes, language=language, tier=tier,
-                                    duration_sec=duration_sec, consent=consent, local_only=local_only)
+                                    duration_sec=duration_sec, consent=consent, local_only=local_only, provider=provider)
