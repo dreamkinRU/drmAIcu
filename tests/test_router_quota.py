@@ -169,10 +169,20 @@ def test_state_contains_no_secrets(qenv):
     assert 'sk-test' not in raw and 'api_key' not in raw and 'password' not in raw
     data = json.loads(raw)
     st = data['data']['providers']['groq']
-    assert set(st.keys()) <= {'hour', 'day', 'headers', 'daily_cost_cap_usd'}
+    assert set(st.keys()) <= {'hour', 'day', 'headers', 'daily_cost_cap_usd', 'audit'}, 'lane19 R-090: + audit'
     assert set(st.get('headers', {}).keys()) <= {'limit_requests', 'remaining_requests', 'limit_tokens',
                                                  'remaining_tokens', 'reset_requests_epoch', 'reset_tokens_epoch',
                                                  'retry_after_sec', 'ts'}, 'в headers только rate-limit оценки, без секретов'
+    # lane19 R-090: record_error пишет аудит, но без секретов (headers не сохраняются raw, detail redacted)
+    q.record_error('groq', status_code=429, headers={'Retry-After': '30', 'Authorization': 'Bearer sk-test'},
+                   body={'error': {'message': 'Rate limit, api_key=sk-test'}}, source='test', now=T0)
+    raw2 = open(path, encoding='utf-8').read()
+    assert 'sk-test' not in raw2 and 'Bearer' not in raw2 and 'authorization' not in raw2.lower()
+    au = json.loads(raw2)['data']['providers']['groq']['audit']
+    assert au['last']['class'] == 'rate_limited' and au['last']['retry_after_sec'] == 30
+    assert au['day']['quota_events'] == 1 and au['sources'].get('test') == 1
+    assert set(au.keys()) <= {'total', 'by_class', 'sources', 'last', 'day', 'week'}
+    assert set(au['last'].keys()) <= {'ts', 'class', 'status_code', 'is_quota', 'retry_after_sec', 'source', 'detail'}
 
 
 # ---------------------------------------------------------------- metrics

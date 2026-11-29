@@ -2484,3 +2484,52 @@ export interface SandboxAllowResponse {
   code?: string;
   error?: string;
 }
+
+// lane19 QUOTA-AUDIT (R-090 / QUOTA-01, issue #144): аудит лимитов/ошибок провайдеров
+// (единый разбор 429/401/402/quota/rate-limit из HTTP-ответов; fail-closed: unknown != quota)
+export type QuotaErrorClass = 'quota_exhausted' | 'auth_failed' | 'rate_limited' | 'server_error' | 'unknown';
+
+export interface QuotaAuditWindow {
+  date?: string | null;
+  week?: string | null;
+  total: number;
+  quota_events: number;
+  by_class: Record<string, number>;
+}
+
+export interface QuotaAuditLast {
+  ts: number;
+  class: QuotaErrorClass;
+  status_code: number | null;
+  is_quota: boolean;
+  retry_after_sec: number | null;
+  source: string;
+  detail: string;
+}
+
+export interface ProviderQuotaAudit {
+  provider: string;
+  total: number;
+  by_class: Record<string, number>;
+  sources: Record<string, number>;
+  last: QuotaAuditLast | null;
+  day: QuotaAuditWindow;
+  week: QuotaAuditWindow;
+  load_error?: string;
+}
+
+export interface ProvidersQuotaAuditResponse {
+  success: boolean;
+  audit: ProviderQuotaAudit[];
+  generated_at?: string;
+  error?: string;
+}
+
+export interface ProviderProfileRowWithAudit extends ProviderProfileRow {
+  quota_audit?: ProviderQuotaAudit | null;
+}
+
+export interface ProvidersProfileSnapshotWithAudit extends ProvidersProfileSnapshot {
+  providers: ProviderProfileRowWithAudit[];
+  quota_audit?: ProviderQuotaAudit[];
+}
