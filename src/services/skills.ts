@@ -1,10 +1,13 @@
 import {
+  FileOp,
+  FileOpResult,
   MarketplaceActionResult,
   MarketplaceAuditEntry,
   MarketplaceIndex,
   MarketplaceSignResult,
   MarketplaceVerifyResult,
   SkillCapabilityInfo,
+  SkillContractInfo,
   SkillExecResult,
   SkillImportResult,
   SkillIndex,
@@ -243,4 +246,36 @@ export async function installMarketplacePackage(path: string): Promise<Marketpla
 
 export async function revokeMarketplacePackage(packageId: string, reason: string): Promise<MarketplaceActionResult> {
   return postMkt<MarketplaceActionResult>('revoke', { package_id: packageId, reason });
+}
+
+// === SKILL-02 contract v2 + SKILL-03 file skills (R-074/R-075, lane12, issue #127) ===
+
+export async function fetchSkillContract(): Promise<SkillContractInfo | null> {
+  try {
+    const res = await fetch('/api/skills/contract');
+    const data = await j<{ success: boolean; contract: SkillContractInfo }>(res);
+    return data?.success ? data.contract : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fileSkillOp(
+  op: FileOp,
+  params: Record<string, unknown>,
+  confirmationToken?: string,
+): Promise<FileOpResult> {
+  try {
+    const body: Record<string, unknown> = { ...params };
+    if (confirmationToken) body.confirmation_token = confirmationToken;
+    const res = await fetch(`/api/skills/files/${op}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await j<FileOpResult>(res);
+    return data ?? { success: false, error: `HTTP ${res.status}` };
+  } catch {
+    return { success: false, error: 'backend недоступен' };
+  }
 }

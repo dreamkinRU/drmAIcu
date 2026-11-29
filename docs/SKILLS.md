@@ -89,3 +89,39 @@ Runtime-артефакты gitignored: `data/skills/index.json`, `data/skills/.s
 - Вызовы capabilities — только через gateway с permission-политикой и single-use tokens (replay → `confirmation_invalid`).
 
 Тесты: `tests/test_skills_format.py`, `tests/test_skills_loader.py`, `tests/test_skills_api.py`, `tests/test_skills_index.py`, `tests/test_skills_ui.py`.
+
+## 7. Контракт v2 (SKILL-02 / R-074) и файловые скиллы (SKILL-03 / R-075) — lane12, issue #127
+
+**Контракт v2** (`core/skills/contract_v2.py`) — поверх формата v1.0 (ADR-11), обратная совместимость: v1-скиллы грузятся и исполняются как раньше (`format_version: "1.0"`, access резолвится из permission level gateway); v2 добавляет к frontmatter ключи `contract: "2.0"` и `access: READ|WRITE|CRITICAL` (skill-level default), а `capabilities` могут быть mapping-entries (block-список):
+
+```
+---
+name: file-ops
+version: 2.0.0
+contract: "2.0"
+access: READ
+capabilities:
+  - target: files.read
+  - target: files.write
+    access: WRITE
+  - target: files.delete
+    access: CRITICAL
+---
+```
+
+- Валидация при загрузке fail closed (`contract_v2.validate_contract`): невалидный v2-скилл → `valid: false` + `errors`, exec отклоняется; у каждой capability должен быть резолвимый access class; для `files.*` он обязан совпадать со встроенным (`FILE_CAPS`).
+- Регистрация в Gateway как capability: `<skill>.<cap>` → target, единый exec через `POST /api/skills/exec` (скилл = переиспользование существующего механизма, не второе исполнение). `GET /api/skills` и `GET /api/skills/capabilities` отдают `access` и `contract_version`; `GET /api/skills/contract` — описание контракта v2 (access-классы, files-capabilities).
+- Миграция: `contract_v2.migrate_v1_to_v2(meta)` → валидный v2-meta (`contract: "2.0"`, mapping-entries), round-trip через `models.dump_frontmatter`.
+
+**Файловые скиллы (R-075)** (`core/skills/fileskill.py`, reserved-namespace `files.*`): `files.read`/`files.list`/`files.search` (чтение/обзор/поиск — READ), `files.write` (WRITE), `files.delete` (CRITICAL) — строго в границах FILE-01:
+
+- пути только через safe_path-confinement (правила `patch_engine.safe_path`: запрет traversal/backslash/drive/NUL, realpath-containment внутри project base) — fail closed, никакого symlink-escape;
+- symlink/reparse point — категория `link`, action `keep` (FILE-01): не читается через, не является target atomic-записи, не удаляется через API, не обходится при обзоре/поиске;
+- critical/system-области (`guards.is_critical_rel`) = CRITICAL: запись в них поднимает класс до CRITICAL, удаление запрещено (`critical_forbidden` — только вручную);
+- секреты `data/plugins/secrets/` никогда не читаются/не ищутся (SEC-02);
+- WRITE/CRITICAL — только через single-use confirmation token gateway (R-018: TTL 15 мин, params-hash, replay → `confirmation_invalid`); без token → `confirmation_required` + pending confirmation; `expected_sha` для write — integrity (`sha_mismatch` → fail closed); запись атомарная (tmp O_EXCL|O_NOFOLLOW → fsync → os.replace);
+- REST: `POST /api/skills/files/{read,list,search,write,delete}` (mutating — origin-guard SEC-01); file-capability скилла исполняется и через `POST /api/skills/exec` (`<skill>.<cap>` с target `files.*`).
+
+**Marketplace (ADR-07)**: rev/validate обязателен для file-скиллов — локальные unsigned create/update/import пакетов с capabilities `files.*` отклоняются с code `marketplace_required` (fail closed); установка только через signed marketplace package (`sign` → `verify` → revocation → sandbox → install).
+
+Тесты: `tests/test_skills_contract_v2.py`, `tests/test_skills_fileskill.py`.

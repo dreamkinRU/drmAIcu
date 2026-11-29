@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  FileOp,
+  FileOpResult,
   MarketplaceActionResult,
   MarketplaceAuditEntry,
   MarketplaceIndex,
   MarketplaceSignResult,
   MarketplaceVerifyResult,
   SkillCapabilityInfo,
+  SkillContractInfo,
   SkillImportResult,
   SkillIndex,
   SkillInfo,
@@ -19,8 +22,10 @@ import {
   fetchMarketplace,
   fetchMarketplaceAudit,
   fetchSkillCapabilities,
+  fetchSkillContract,
   fetchSkillIndex,
   fetchSkills,
+  fileSkillOp,
   importSkillPackage,
   installMarketplacePackage,
   previewSkillDiff,
@@ -44,16 +49,18 @@ export function useSkills() {
   const [index, setIndex] = useState<SkillIndex | null>(null);
   const [mkt, setMkt] = useState<MarketplaceIndex | null>(null);
   const [mktAudit, setMktAudit] = useState<MarketplaceAuditEntry[]>([]);
+  const [contract, setContract] = useState<SkillContractInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const refresh = useCallback(async () => {
-    const [s, caps, idx, m, ma] = await Promise.all([
+    const [s, caps, idx, m, ma, ct] = await Promise.all([
       fetchSkills(),
       fetchSkillCapabilities(),
       fetchSkillIndex(),
       fetchMarketplace(),
       fetchMarketplaceAudit(),
+      fetchSkillContract(),
     ]);
     if (s) {
       setSkills(prev => (sameJson(s.skills, prev) ? prev : s.skills));
@@ -63,6 +70,7 @@ export function useSkills() {
     setIndex(prev => (idx && !sameJson(idx, prev) ? idx : prev));
     setMkt(prev => (m && !sameJson(m.marketplace, prev) ? m.marketplace : prev));
     setMktAudit(prev => (ma && !sameJson(ma, prev) ? ma : prev));
+    setContract(prev => (ct && !sameJson(ct, prev) ? ct : prev));
     setLoading(false);
   }, []);
 
@@ -151,10 +159,16 @@ export function useSkills() {
     return r;
   }, [notify, refresh]);
 
+  const fileOp = useCallback(async (op: FileOp, params: Record<string, unknown>, confirmationToken?: string): Promise<FileOpResult> => {
+    const r = await fileSkillOp(op, params, confirmationToken);
+    await refresh();
+    return r;
+  }, [refresh]);
+
   return {
-    skills, capabilities, metrics, index, mkt, mktAudit, loading, notice, setNotice,
+    skills, capabilities, metrics, index, mkt, mktAudit, contract, loading, notice, setNotice,
     refresh, create, update, validate, preview, rollback, remove, exec, importPkg,
-    mktSign, mktVerify, mktInstall, mktRevoke,
+    mktSign, mktVerify, mktInstall, mktRevoke, fileOp,
   };
 }
 

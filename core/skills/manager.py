@@ -23,8 +23,10 @@ from collections import deque
 
 from guards import atomic_write_json, is_link_or_reparse, load_json_storage, storage_envelope
 
-from .models import (CAPABILITY_ID_RE, RP_SKILL_ID, SkillCapability, SkillRecord, parse_frontmatter,
-                     validate_meta)
+from . import contract_v2
+from .contract_v2 import FILES_NAMESPACE, contract_version_of, normalize_access, validate_contract
+from .models import (CAPABILITY_ID_RE, RP_SKILL_ID, SKILL_FORMAT_VERSION, SkillCapability, SkillRecord,
+                     parse_frontmatter)
 from .schema import validate_params, validate_schema
 
 SKILL_MD = 'skill.md'
@@ -162,12 +164,19 @@ class SkillManager:
             else:
                 errors.extend(validate_schema(schema))
         if meta is not None:
-            errors.extend(validate_meta(meta, name))
+            errors.extend(validate_contract(meta, name))
+        skill_access = normalize_access(meta.get('access')) if isinstance(meta, dict) else None
         caps = []
         if isinstance(meta, dict) and isinstance(meta.get('capabilities'), list):
-            for t in meta['capabilities']:
-                if isinstance(t, str) and CAPABILITY_ID_RE.match(t):
-                    caps.append(SkillCapability(name=t.partition('.')[2], target=t))
+            for entry in meta['capabilities']:
+                if isinstance(entry, str) and CAPABILITY_ID_RE.match(entry):
+                    caps.append(SkillCapability(name=entry.partition('.')[2], target=entry,
+                                                access=skill_access or ''))
+                elif isinstance(entry, dict) and isinstance(entry.get('target'), str) \
+                        and CAPABILITY_ID_RE.match(entry['target']):
+                    acc = normalize_access(entry.get('access')) or skill_access or ''
+                    caps.append(SkillCapability(name=entry['target'].partition('.')[2],
+                                                target=entry['target'], access=acc))
         files = {}
         for rel in (SKILL_MD, TOOL_SCHEMA):
             fp = os.path.join(path, rel)
@@ -175,7 +184,9 @@ class SkillManager:
                 files[rel] = _sha256_file(fp)
         return SkillRecord(name=name, meta=meta if isinstance(meta, dict) else {}, instructions=body or '',
                            schema=schema, capabilities=caps, path=path, sig=sig, errors=errors,
-                           files=files, loaded_at=time.strftime('%Y-%m-%dT%H:%M:%S'))
+                           files=files, loaded_at=time.strftime('%Y-%m-%dT%H:%M:%S'),
+                           contract_version=contract_version_of(meta) if isinstance(meta, dict) else SKILL_FORMAT_VERSION,
+                           access=skill_access or '')
 
     def reload(self):
         """Полная перезагрузка: сканирует data/skills/, валидирует каждый каталог, обновляет cache."""
@@ -256,6 +267,14 @@ class SkillManager:
                                 break
                     except Exception:
                         pass
+                level = None
+                if permission:
+                    try:
+                        from core.plugins.permissions import permission_level
+                        level = permission_level(permission)
+                    except Exception:
+                        level = None
+                access = c.access or (level.upper() if level else None)
                 out.append({
                     'id': '%s.%s' % (rec.name, c.name),
                     'name': c.name,
@@ -263,6 +282,8 @@ class SkillManager:
                     'skill': rec.name,
                     'permission': permission,
                     'policy': policy,
+                    'access': access,
+                    'contract_version': rec.contract_version,
                     'schema': rec.schema,
                     'description': rec.meta.get('description', ''),
                     'source': 'skill:%s' % rec.name,
@@ -330,6 +351,16 @@ class SkillManager:
         if perr:
             return _done({'success': False, 'code': 'invalid_params', 'capability': cid,
                           'errors': perr, 'error': '; '.join(perr)})
+        if cap.target.startswith(FILES_NAMESPACE):
+            # R-075 (lane12 SKILL2): файловые скиллы — единый exec через FileSkillOps в границах FILE-01;
+            # WRITE/CRITICAL — только через single-use confirmation token gateway (R-018).
+            from .fileskill import FileSkillOps
+            mgr0 = _plugin_manager()
+            ops = FileSkillOps(self.base,
+                               confirmations=getattr(mgr0, 'confirmations', None) if mgr0 is not None else None)
+            return _done(ops.exec_capability(cap.target, params,
+                                             confirmation_token=confirmation_token,
+                                             declared_access=cap.access or None))
         mgr = _plugin_manager()
         if mgr is None:
             return _done({'success': False, 'code': 'gateway_unavailable',
@@ -360,7 +391,18 @@ class SkillManager:
 
     # ------------------------------------------------------------- CRUD .md-навыков (R-040)
 
-    def _validate_pair(self, name, content, schema_text):
+    @staticmethod
+    def _file_caps_blocked(meta):
+        """-> target первого capabilities-entry в reserved-namespace files.* | None (R-075)."""
+        if not isinstance(meta, dict) or not isinstance(meta.get('capabilities'), list):
+            return None
+        for entry in meta['capabilities']:
+            t = entry if isinstance(entry, str) else (entry.get('target') if isinstance(entry, dict) else None)
+            if isinstance(t, str) and t.startswith(FILES_NAMESPACE):
+                return t
+        return None
+
+    def _validate_pair(self, name, content, schema_text, allow_file_caps=True):
         errors = []
         if not isinstance(content, str) or not content.strip():
             errors.append('skill.md content is empty')
@@ -383,7 +425,12 @@ class SkillManager:
             else:
                 errors.extend(validate_schema(schema))
         if meta is not None:
-            errors.extend(validate_meta(meta, name))
+            errors.extend(validate_contract(meta, name))
+            if not allow_file_caps:
+                blocked = self._file_caps_blocked(meta)
+                if blocked:
+                    errors.append('file-skill capability %r requires a signed marketplace package '
+                                  '(rev/validate obligatory, R-075)' % blocked)
         return errors, meta, schema
 
     def _write_skill_files(self, path, content, schema_text):
@@ -428,7 +475,12 @@ class SkillManager:
             return {'success': False, 'code': 'invalid_name', 'error': str(e)}
         if os.path.exists(p) or is_link_or_reparse(p):
             return {'success': False, 'code': 'already_exists', 'error': 'skill already exists: %s' % name}
-        errors, _meta, _schema = self._validate_pair(name, content, schema_text)
+        errors, meta, _schema = self._validate_pair(name, content, schema_text, allow_file_caps=False)
+        blocked = self._file_caps_blocked(meta)
+        if blocked:
+            return {'success': False, 'code': 'marketplace_required',
+                    'error': 'file-skill capability %r: unsigned local create is forbidden — '
+                             'install via signed marketplace package (rev/validate, R-075)' % blocked}
         if errors:
             return {'success': False, 'code': 'invalid_skill', 'errors': errors}
         os.makedirs(p, exist_ok=True)
@@ -457,7 +509,12 @@ class SkillManager:
         cur_md, cur_schema = self.source(name)
         new_content = content if content is not None else cur_md
         new_schema = schema_text if schema_text is not None else cur_schema
-        errors, _meta, _schema = self._validate_pair(name, new_content, new_schema)
+        errors, meta, _schema = self._validate_pair(name, new_content, new_schema, allow_file_caps=False)
+        blocked = self._file_caps_blocked(meta)
+        if blocked:
+            return {'success': False, 'code': 'marketplace_required',
+                    'error': 'file-skill capability %r: unsigned local update is forbidden — '
+                             'install via signed marketplace package (rev/validate, R-075)' % blocked}
         if errors:
             return {'success': False, 'code': 'invalid_skill', 'errors': errors}
         rev = time.strftime('%Y%m%dT%H%M%S') + '-' + uuid.uuid4().hex[:8]
@@ -599,8 +656,12 @@ class SkillManager:
                 'index': {'schema_version': INDEX_SCHEMA_VERSION, 'owner': INDEX_OWNER,
                           'packages': packages or {}}}
 
-    def import_package(self, source, source_label=None):
+    def import_package(self, source, source_label=None, signed=False):
         """SKILL-04 (R-041): импорт локального пакета = diff rev/validate + sha256 в index.json.
+
+        R-075 (lane12 SKILL2): пакеты с file-skill capabilities (`files.*`) принимаются ТОЛЬКО как
+        signed marketplace package (signed=True из core/skills/marketplace после rev/validate) —
+        иначе fail closed `marketplace_required`.
 
         Injection отключен: пакет может содержать только skill.md + tool.schema.json (никакого кода,
         никаких symlink/reparse); публикация вне v1.0 не поддерживается (ADR-07) \u2014 только локальный индекс.
@@ -629,10 +690,16 @@ class SkillManager:
             schema_text = _read_text(os.path.join(src, TOOL_SCHEMA))
         except Exception as e:
             return {'success': False, 'code': 'invalid_package', 'error': 'package unreadable: %s' % e}
-        errors, meta, _schema = self._validate_pair(None, content, schema_text)
+        errors, meta, _schema = self._validate_pair(None, content, schema_text, allow_file_caps=signed)
         name = meta.get('name') if isinstance(meta, dict) else None
         if not isinstance(name, str) or not RP_SKILL_ID.match(name or ''):
             errors.append('package skill name is invalid: %r' % (name,))
+        blocked = self._file_caps_blocked(meta)
+        if blocked and not signed:
+            return {'success': False, 'code': 'marketplace_required',
+                    'error': 'file-skill capability %r in package %r: unsigned local import is forbidden — '
+                             'install via signed marketplace package (rev/validate obligatory, R-075)'
+                             % (blocked, name)}
         if errors:
             return {'success': False, 'code': 'invalid_skill', 'errors': errors}
         staging = os.path.join(self.skills_dir, '.staging', name)

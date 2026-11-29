@@ -786,6 +786,8 @@ export interface SkillCapabilityInfo {
   skill?: string;
   permission?: string | null;
   policy?: string | null;
+  access?: string | null;
+  contract_version?: string;
   schema?: Record<string, unknown> | null;
   description?: string;
   source?: string;
@@ -797,6 +799,8 @@ export interface SkillInfo {
   description: string;
   author: string;
   format_version?: string;
+  contract_version?: string;
+  access?: string | null;
   valid: boolean;
   errors: string[];
   capabilities: SkillCapabilityInfo[];
@@ -824,6 +828,30 @@ export interface SkillExecResult {
   target?: string;
   result?: unknown;
   confirmation?: PluginConfirmation;
+}
+
+// === SKILL-02 contract v2 + SKILL-03 file skills (R-074/R-075, lane12, issue #127) ===
+export interface SkillContractInfo {
+  contract_version: string;
+  v1_format_version: string;
+  access_classes: string[];
+  access_policy: Record<string, string>;
+  file_capabilities: Record<string, string>;
+  files_namespace: string;
+  backward_compatible: boolean;
+  note?: string;
+}
+
+export type FileOp = 'read' | 'list' | 'search' | 'write' | 'delete';
+
+export interface FileOpResult {
+  success: boolean;
+  code?: string;
+  error?: string;
+  access?: string;
+  capability?: string;
+  confirmation?: PluginConfirmation;
+  result?: Record<string, unknown>;
 }
 
 export interface SkillIndexEntry {
