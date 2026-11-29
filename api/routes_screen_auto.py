@@ -6,7 +6,7 @@ Read-only: GET /api/screen-auto/status, /api/screen-auto/capabilities, /api/scre
 Mutating (POST, guard: глобальный local_origin_guard в main.py + локальная проверка как в routes_voice):
 /api/screen-auto/action и /api/screen-auto/batch — ТОЛЬКО через Capability Gateway (R-018) как capabilities
 screen.* (WRITE → confirmation_required, CRITICAL screen.delete → confirmation token); /api/screen-auto/gate/check —
-VLM pre-check (R-049, без выполнения действия); /api/screen-auto/abort — fail-safe abort batch.
+VLM pre-check (R-049, без выполнения действия); /api/screen-auto/abort — fail-safe abort batch. lane18 R-085: read-only GET /api/screen-auto/uia/audit + mutating POST /api/screen-auto/uia/audit/run (аудит UIA, read-only enumeration).
 Все ответы — JSONResponse({'success': ...}); метрики screen.* — в core/obs (OBS-01), correlation ID — X-Correlation-ID.
 """
 from fastapi import APIRouter, Request
@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from core import obs as _obs
 from core.screen import automation as _automation
 from core.screen import gate as _gate_mod
+from core.screen import uia_audit as _uia_audit
 from .shared import GuardRejected, check_local_browser_request
 
 router = APIRouter()
@@ -222,6 +223,55 @@ def s_screen_auto_gate_check(payload: dict, request: Request = None):
     _obs.emit('api.screen-auto.gate.check', 'gate precheck via api', correlation_id=cid,
               action=step.get('action'), allowed=verdict.get('allowed'), reason=verdict.get('reason'))
     return JSONResponse({'success': True, 'verdict': verdict})
+
+
+# ---------------------------------------------------------------------------
+# UIA audit (lane18 SCREEN-UIA, issue #138): R-085 / SCR-01 — аудит UIA/pywinauto на Windows.
+# Read-only enumeration UIA-дерева (никаких действий на экране, CRITICAL-gate не требуется).
+# Read-only: GET /api/screen-auto/uia/audit (probe + кэшированный отчёт data/screen/uia_audit.json).
+# Mutating (запись отчёта в локальный файл, origin-guard SEC-01): POST /api/screen-auto/uia/audit/run.
+# ---------------------------------------------------------------------------
+
+
+@router.get('/api/screen-auto/uia/audit')
+def s_screen_auto_uia_audit(request: Request):
+    """R-085: read-only статус аудита UIA: probe backends (comtypes/pywinauto/win32api) + кэшированная матрица «приложение → доступно»."""
+    cid = _cid(request)
+    st = _uia_audit.audit_status()
+    _obs.emit('api.screen-auto.uia.audit', 'read uia audit status', correlation_id=cid,
+              path='/api/screen-auto/uia/audit', report_available=st.get('report_available'))
+    return JSONResponse({'success': True, 'correlation_id': cid,
+                         'backends': st.get('backends'), 'report_available': st.get('report_available'),
+                         'report_at': st.get('report_at'), 'summary': st.get('summary'),
+                         'report_path': st.get('report_path'),
+                         'report': _uia_audit.load_audit()})
+
+
+@router.post('/api/screen-auto/uia/audit/run')
+def s_screen_auto_uia_audit_run(payload: dict, request: Request = None):
+    """R-085: запуск аудита UIA на машине (read-only enumeration, запись data/screen/uia_audit.json). Body: {targets?, max_apps?, max_depth?, max_nodes?}."""
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    cid = _cid(request)
+    payload = payload if isinstance(payload, dict) else {}
+    targets = payload.get('targets')
+    if targets is not None and not isinstance(targets, list):
+        return JSONResponse({'success': False, 'code': 'invalid_params', 'correlation_id': cid,
+                             'error': 'targets должен быть массивом строк'}, status_code=400)
+    targets = [str(t) for t in (targets or []) if str(t).strip()][:20]
+    try:
+        report = _uia_audit.run_audit(targets=targets or None,
+                                      max_apps=payload.get('max_apps'),
+                                      max_depth=payload.get('max_depth'),
+                                      max_nodes=payload.get('max_nodes'))
+    except _uia_audit.UIAUnavailable as e:
+        _obs.emit('api.screen-auto.uia.audit.run', 'uia unavailable', level='error', correlation_id=cid, error=str(e)[:120])
+        return JSONResponse({'success': False, 'code': 'uia_unavailable', 'correlation_id': cid,
+                             'error': str(e)[:300]}, status_code=503)
+    _obs.emit('api.screen-auto.uia.audit.run', 'uia audit run via api', correlation_id=cid,
+              apps=report.get('summary', {}).get('apps_total'))
+    return JSONResponse({'success': True, 'correlation_id': cid, 'report': report})
 
 
 @router.post('/api/screen-auto/abort')

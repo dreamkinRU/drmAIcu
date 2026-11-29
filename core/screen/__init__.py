@@ -17,6 +17,8 @@ BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SCREEN_DIR = os.path.join(BASE, 'data', 'screen')
 SHOTS_DIR = os.path.join(SCREEN_DIR, 'shots')
 MODELS_DIR = os.path.join(SCREEN_DIR, 'models')
+INDEX_DIR = os.path.join(SCREEN_DIR, 'index')
+UIA_AUDIT_PATH = os.path.join(SCREEN_DIR, 'uia_audit.json')
 CONFIG_PATH = os.path.join(SCREEN_DIR, 'config.json')
 JOURNAL_PATH = os.path.join(SCREEN_DIR, 'journal.jsonl')
 CATALOG_PATH = os.path.join(SCREEN_DIR, 'models.json')
@@ -44,6 +46,19 @@ DEFAULT_CONFIG = {
         'langs': 'rus+eng',
         'min_conf': 0.0,
         'paddle_lang': 'ru',
+    },
+    'uia': {
+        'max_apps': 12,
+        'max_depth': 6,
+        'max_nodes': 400,
+        'interactive_min': 1,
+        'sample_max': 8,
+    },
+    'index': {
+        'max_entries': 50,
+        'max_elements': 200,
+        'query_limit_max': 50,
+        'history_scan': 5,
     },
 }
 

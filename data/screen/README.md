@@ -14,3 +14,8 @@
 - `shots/` — кэш скриншотов `shot_<ts>.png` (retention MAX_SHOTS=20).
 
 См. `docs/SCREEN.md` (архитектура, REST, метрики OBS) и `core/screen/`. В тестах модели не скачиваются — моки/fixtures (`tests/test_screen_*.py`).
+
+## Runtime-файлы (lane18 SCREEN-UIA, issue #138, R-085/R-086)
+
+- `uia_audit.json` — машинно-генерируемый отчёт аудита UIA (матрица «приложение → доступно», `POST /api/screen-auto/uia/audit/run`) — НЕ коммитится (.gitignore).
+- `index/` — vision-индекс экрана (`latest.json` + `entries/entry_<ts>_<id>.json`, retention `index.max_entries`): скриншот → локальная VLM → контур (элементы с bbox/text/state); `POST /api/screen/index/refresh`, query `GET /api/screen/index/query` — НЕ коммитится (.gitignore).

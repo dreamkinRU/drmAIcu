@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   ScreenCaptureResponse,
   ScreenDescribeResponse,
+  ScreenIndexQueryMatch,
+  ScreenIndexRefreshResponse,
+  ScreenIndexStatusResponse,
   ScreenJournalEntry,
   ScreenMetricsResponse,
   ScreenModelsResponse,
@@ -64,20 +67,28 @@ export default function ScreenTab() {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [fixing, setFixing] = useState(false);
+  // R-086: vision-индекс экрана (core/screen/index.py)
+  const [indexStatus, setIndexStatus] = useState<ScreenIndexStatusResponse['index'] | null>(null);
+  const [indexQuery, setIndexQuery] = useState('');
+  const [indexMatches, setIndexMatches] = useState<ScreenIndexQueryMatch[]>([]);
+  const [indexScanned, setIndexScanned] = useState(0);
+  const [indexBusy, setIndexBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [s, m, mt, j, sh] = await Promise.all([
+    const [s, m, mt, j, sh, ix] = await Promise.all([
       getJson<ScreenStatusResponse>('/api/screen/status'),
       getJson<ScreenModelsResponse>('/api/screen/models'),
       getJson<ScreenMetricsResponse>('/api/screen/metrics?limit=50'),
       getJson<{ success: boolean; journal: ScreenJournalEntry[] }>('/api/screen/journal?limit=30'),
       getJson<ScreenShotsResponse>('/api/screen/shots'),
+      getJson<ScreenIndexStatusResponse>('/api/screen/index/status'),
     ]);
     if (s) setStatus(s);
     if (m) setModels(m);
     if (mt) setMetrics(mt);
     if (j && j.success) setJournal(j.journal);
     if (sh) setShots(sh);
+    if (ix) setIndexStatus(ix.index);
   }, []);
 
   useEffect(() => {
@@ -137,6 +148,35 @@ export default function ScreenTab() {
       await refresh();
     } finally {
       setFixing(false);
+    }
+  };
+
+  // R-086: refresh vision-индекса (скриншот → локальная VLM → data/screen/index/)
+  const runIndexRefresh = async () => {
+    setIndexBusy(true);
+    setNotice(null);
+    try {
+      const r = await postJson<ScreenIndexRefreshResponse>('/api/screen/index/refresh', { monitor: 0 });
+      if (r && !r.success) setNotice(r.error || `индекс не обновлён (${r.code || 'ошибка'})`);
+      await refresh();
+    } finally {
+      setIndexBusy(false);
+    }
+  };
+
+  // R-086: query по vision-индексу
+  const runIndexQuery = async () => {
+    const q = indexQuery.trim();
+    if (!q) return;
+    setIndexBusy(true);
+    try {
+      const r = await getJson<import('../../types').ScreenIndexQueryResponse>(`/api/screen/index/query?q=${encodeURIComponent(q)}&limit=20`);
+      if (r && r.success) {
+        setIndexMatches(r.matches);
+        setIndexScanned(r.scanned_docs);
+      }
+    } finally {
+      setIndexBusy(false);
     }
   };
 
@@ -308,6 +348,63 @@ export default function ScreenTab() {
             {journal.length === 0 && <li>пусто</li>}
           </ul>
         </div>
+      </div>
+
+      {/* R-086: vision-индекс экрана (скриншот → локальная VLM → data/screen/index/) */}
+      <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-3 space-y-2">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="text-xs font-semibold text-gray-400 uppercase">
+            Vision-индекс экрана (R-086 · data/screen/index/)
+            {indexStatus && (
+              <span className="ml-2 normal-case font-mono text-gray-500 normal-case">
+                {indexStatus.available
+                  ? `latest ${indexStatus.latest?.at} · эл.: ${indexStatus.latest?.elements} · ${indexStatus.latest?.model ?? ''} (${indexStatus.latest?.tier ?? ''}) · entries: ${indexStatus.entries}`
+                  : 'индекс пуст'}
+              </span>
+            )}
+          </div>
+          <button
+            onClick={() => void runIndexRefresh()}
+            disabled={indexBusy}
+            title="Скриншот → локальная VLM (VRAM-aware) → структурированный контур в data/screen/index/"
+            className="px-3 py-1.5 rounded-lg bg-violet-600/80 hover:bg-violet-500 text-white text-xs font-semibold disabled:opacity-50"
+          >
+            {indexBusy ? '…' : 'Обновить индекс (VLM)'}
+          </button>
+        </div>
+        <div className="flex gap-2">
+          <input
+            value={indexQuery}
+            onChange={(e) => setIndexQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void runIndexQuery(); }}
+            className="flex-1 bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-gray-100"
+            placeholder="поиск по индексу экрана: например «Сохранить»…"
+          />
+          <button
+            onClick={() => void runIndexQuery()}
+            disabled={indexBusy || !indexQuery.trim()}
+            className="px-3 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-semibold disabled:opacity-50"
+          >
+            Найти
+          </button>
+        </div>
+        {indexMatches.length > 0 && (
+          <ul className="text-[11px] text-gray-300 space-y-0.5 max-h-40 overflow-auto font-mono">
+            {indexMatches.map((m, i) => (
+              <li key={i}>
+                {m.score.toFixed(2)} [{m.kind}{m.role ? '/' + m.role : ''}] {m.label}
+                {m.text ? ` — ${m.text}` : ''}{m.state ? ` (${m.state})` : ''}
+                {m.bbox_abs ? ` @ ${m.bbox_abs.join(',')}` : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+        {indexQuery.trim() && indexMatches.length === 0 && !indexBusy && (
+          <div className="text-[11px] text-gray-500">совпадений нет (scanned docs: {indexScanned})</div>
+        )}
+        {indexStatus?.latest?.summary && (
+          <div className="text-[11px] text-gray-400">summary: {indexStatus.latest.summary}</div>
+        )}
       </div>
     </div>
   );
