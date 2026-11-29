@@ -1,22 +1,12 @@
 # drmAIcu — История изменений
 
-## v3.19.30 (draft, lane38 DOMAINS-B) — волна 7 — issue #180 — §9.2 R-119/R-122/R-123 DONE
+## v3.19.30 Model — 29.11.2026 — волна 7 (lane34/lane36/lane37/lane38; issue #176/#178/#179/#180 → PR #182–#185, CI green, смержены в main)
 
-- **R-119 MEM**: локальная память агента (data/memory/memory.jsonl, REST /api/memory/{list,search,remember,forget}); **R-122 VIBE**: пресеты цикла (/api/vibe/presets, UI); **R-123 OBS**: алерты по метрикам (/api/obs/alerts).
-
-## v3.19.30 (draft, lane37 DOMAINS-A) — волна 7 — issue #179 — §9.2 R-117/R-118/R-120 DONE
-
-- **R-117**: единый health локальных движков (`/api/local/health`); **R-118**: политика роутинга (`data/router/policy.json`, `/api/router/policy`, хук в matrix); **R-120**: skill-раннер (`POST /api/skills/run`, redaction, WRITE — с token).
-
-## v3.19.30 (draft, lane36 VIBE-PIPELINE) — волна 7 — issue #178 — §9.1 R-111 DONE
-
-- **R-111 DONE**: pipeline — N вариантов от разных моделей → self-check каждого (verdict+reasons, R-092 песочница) → judge → winner; REST `POST /api/vibe/pipeline/run` (patch без автоприменения), VibeTab режим pipeline.
-
-
-## v3.19.30 (draft, lane34 ROUTER-UNIFIED) — волна 7 — issue #176 — §9.1 R-096 DONE
-
-- **R-096 DONE**: единый Inference Router — `route()` + envelope sse-v1, kinds judge/fast, глобальный no-cloud toggle (settings.json), REST `/api/router/route/default`, `/api/router/envelope`, UI-чип.
-
+- **§9.1 R-096 DONE (lane34, PR #182)**: единый Inference Router — `route()` + envelope sse-v1, kinds judge/fast, глобальный no-cloud toggle из settings.json, REST `/api/router/route/default`, `/api/router/envelope`, чип в RouterTab.
+- **§9.1 R-111 DONE (lane36, PR #183)**: vibe pipeline — N вариантов от разных моделей → self-check каждого (R-092 песочница) → judge → winner; REST `POST /api/vibe/pipeline/run` (patch без автоприменения), режим pipeline в VibeTab.
+- **§9.2 R-117/R-118/R-120 DONE (lane37, PR #184)**: единый health локальных движков (`/api/local/health` + чип), политика роутинга `data/router/policy.json` (`/api/router/policy`, хук в matrix), skill-раннер `POST /api/skills/run` (redaction, WRITE — с confirmation token) + кнопка Run в SkillsTab.
+- **§9.2 R-119/R-122/R-123 DONE (lane38, PR #185)**: долговременная память агента (jsonl, REST `/api/memory/*`); пресеты vibe-цикла (`/api/vibe/presets`, select в VibeTab); алерты по метрикам obs (`/api/obs/alerts`).
+- pytest (ключевые) green, typecheck/build/test:frontend чисто; релиз v3.19.30
 
 ## v3.19.29 Model — 29.11.2026 — хвост волн 5+6 (lane26 + lane32; issue #156/#162 → PR #173/#172, CI green, смержены в main)
 
