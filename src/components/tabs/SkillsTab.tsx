@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SkillsCtl } from '../../hooks/useSkills';
-import type { SkillExecResult, SkillInfo, SkillPreviewResult } from '../../types';
+import type { FileOpResult, SkillExecResult, SkillInfo, SkillPreviewResult } from '../../types';
 import { fetchSkillSource } from '../../services/skills';
 
 interface SkillsTabProps {
@@ -48,6 +48,11 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
   const [mktPath, setMktPath] = useState('');
   const [mktKeyId, setMktKeyId] = useState('local-dev');
   const [mktResult, setMktResult] = useState<Record<string, unknown> | null>(null);
+  const [filePath, setFilePath] = useState('');
+  const [filePattern, setFilePattern] = useState('');
+  const [fileContent, setFileContent] = useState('');
+  const [fileToken, setFileToken] = useState('');
+  const [fileResult, setFileResult] = useState<FileOpResult | null>(null);
 
   const skill: SkillInfo | null = useMemo(
     () => skills.find(s => s.name === selected) ?? null,
@@ -187,6 +192,19 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
       setMktResult(r as unknown as Record<string, unknown>);
     });
   }, [ctl, run]);
+
+  const onFileOp = useCallback((op: 'read' | 'list' | 'search' | 'write' | 'delete') => {
+    void run(async () => {
+      const params: Record<string, unknown> = { path: filePath.trim() };
+      if (op === 'search') params.pattern = filePattern;
+      if (op === 'write') params.content = fileContent;
+      const r = await ctl.fileOp(op, params, fileToken.trim() || undefined);
+      setFileResult(r);
+      if (!r.success && r.code === 'confirmation_required' && r.confirmation) {
+        setFileToken(r.confirmation.id);
+      }
+    });
+  }, [ctl, filePath, filePattern, fileContent, fileToken, run]);
 
   return (
     <div className="space-y-4">
@@ -352,6 +370,13 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
                     <span className="text-gray-500">→</span>
                     <span className="text-gray-300">{c.target}</span>
                     <span className="px-1.5 py-0.5 rounded border bg-blue-500/15 text-blue-300 border-blue-500/30">{levelBadge(c.permission)}</span>
+                    <span className={`px-1.5 py-0.5 rounded border ${
+                      c.access === 'CRITICAL'
+                        ? 'bg-red-500/15 text-red-300 border-red-500/40'
+                        : c.access === 'WRITE'
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                          : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    }`}>{c.access ?? '—'}</span>
                     <span className="text-gray-500">{c.policy ?? '—'}</span>
                     <span className={`ml-auto ${c.schema ? 'text-emerald-400' : 'text-amber-400'}`}>
                       {c.schema ? 'schema OK' : 'schema —'}
@@ -492,6 +517,37 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4 space-y-2">
+            <div className="text-sm font-bold text-white">📁 Файлы (FILE-01, SKILL-03/R-075)</div>
+            <p className="text-[11px] text-gray-500">
+              Чтение/поиск/обзор в границах проекта (safe_path, symlink/reparse — keep, секреты не читаются).
+              WRITE — только через single-use confirmation token; delete и системные области = CRITICAL.
+              {ctl.contract && (
+                <span> Контракт v{ctl.contract.contract_version}: {ctl.contract.access_classes.join('/')}</span>
+              )}
+            </p>
+            <div className="flex gap-2 flex-wrap">
+              <input className={`${inputCls} flex-1 min-w-52`} placeholder="путь (напр. notes/a.txt)" value={filePath} onChange={e => setFilePath(e.target.value)} aria-label="file path" />
+              <input className={`${inputCls} w-44`} placeholder="regex для search" value={filePattern} onChange={e => setFilePattern(e.target.value)} aria-label="search pattern" />
+            </div>
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" className={btnGhost} onClick={() => onFileOp('read')} disabled={busy || !filePath.trim()}>Read</button>
+              <button type="button" className={btnGhost} onClick={() => onFileOp('list')} disabled={busy}>List</button>
+              <button type="button" className={btnGhost} onClick={() => onFileOp('search')} disabled={busy || !filePattern.trim()}>Search</button>
+              <button type="button" className={btnPrimary} onClick={() => onFileOp('write')} disabled={busy || !filePath.trim()}>✎ Write</button>
+              <button type="button" className={btnDanger} onClick={() => onFileOp('delete')} disabled={busy || !filePath.trim()}>🗑 Delete</button>
+            </div>
+            <textarea className={`${inputCls} h-20`} placeholder="content для Write" value={fileContent} onChange={e => setFileContent(e.target.value)} aria-label="file content" />
+            <input className={`${inputCls} w-full`} placeholder="confirmation token (WRITE/CRITICAL — single-use, из confirmation_required)" value={fileToken} onChange={e => setFileToken(e.target.value)} aria-label="file confirmation token" />
+            {fileResult && (
+              <pre role="status" className={`max-h-48 overflow-auto rounded-lg border p-3 text-[11px] font-mono whitespace-pre-wrap ${
+                fileResult.success ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200' : 'border-red-500/40 bg-red-500/5 text-red-200'
+              }`}>
+                {JSON.stringify(fileResult, null, 2)}
+              </pre>
             )}
           </div>
         </div>

@@ -29,7 +29,11 @@ RP_VERSION = re.compile(r'^\d+\.\d+\.\d+$')
 # <namespace>.<cap>: namespace как plugin/skill id (допустим '-'), cap — как в agent gateway.
 CAPABILITY_ID_RE = re.compile(r'^[a-z][a-z0-9_-]*\.[a-z0-9_.]+$')
 
-FRONTMATTER_KEYS = ('name', 'version', 'description', 'author', 'capabilities')
+# SKILL-02 contract v2 (R-074, lane12, issue #127): доп. ключи contract/access; capabilities —
+# список строк (v1) И/ИЛИ mapping-entries {target, access} (v2, block-список).
+FRONTMATTER_KEYS = ('name', 'version', 'description', 'author', 'contract', 'access', 'capabilities')
+
+CAP_ENTRY_KEYS = ('target', 'access')
 
 MAX_DESCRIPTION_LEN = 2000
 MAX_AUTHOR_LEN = 200
@@ -93,6 +97,8 @@ def parse_frontmatter(text):
             continue
         if rest == '':
             vals = []
+            cur_map = None
+            allow_map = (key == 'capabilities')
             j = i + 1
             while j < n:
                 l2 = lines[j]
@@ -102,13 +108,26 @@ def parse_frontmatter(text):
                     continue
                 if s2 == '-':
                     vals.append('')
+                    cur_map = None
                     j += 1
                     continue
                 if s2.startswith('- '):
-                    vals.append(s2[2:].strip().strip('"\''))
+                    item = s2[2:].strip()
+                    m2 = _KV_RE.match(item) if allow_map else None
+                    if m2 and m2.group(1) in CAP_ENTRY_KEYS:
+                        cur_map = {m2.group(1): m2.group(2).strip().strip('"\'')}
+                        vals.append(cur_map)
+                    else:
+                        cur_map = None
+                        vals.append(item.strip('"\''))
                     j += 1
                     continue
                 if l2[0] in (' ', '\t'):
+                    m2 = _KV_RE.match(s2) if (allow_map and cur_map is not None) else None
+                    if m2 and m2.group(1) in CAP_ENTRY_KEYS and m2.group(1) not in cur_map:
+                        cur_map[m2.group(1)] = m2.group(2).strip().strip('"\'')
+                        j += 1
+                        continue
                     errors.append('frontmatter line %d: unexpected indentation in list: %r' % (j + 1, l2))
                     j += 1
                     continue
@@ -142,7 +161,16 @@ def dump_frontmatter(meta):
             else:
                 lines.append('%s:' % key)
                 for item in v:
-                    lines.append('  - %s' % item)
+                    if isinstance(item, dict):
+                        first = True
+                        for k2, v2 in item.items():
+                            if first:
+                                lines.append('  - %s: %s' % (k2, v2))
+                                first = False
+                            else:
+                                lines.append('    %s: %s' % (k2, v2))
+                    else:
+                        lines.append('  - %s' % item)
         else:
             lines.append('%s: %s' % (key, v))
     lines.append('---')
@@ -197,9 +225,11 @@ class SkillCapability:
     """Одна capability скилла: <skill>.<name> -> gateway target <plugin>.<cap>."""
     name: str
     target: str
+    access: str = ''
 
     def public(self, skill_name):
-        return {'id': '%s.%s' % (skill_name, self.name), 'name': self.name, 'target': self.target}
+        return {'id': '%s.%s' % (skill_name, self.name), 'name': self.name, 'target': self.target,
+                'access': self.access or None}
 
 
 @dataclass
@@ -214,6 +244,8 @@ class SkillRecord:
     errors: list = field(default_factory=list)
     files: dict = field(default_factory=dict)
     loaded_at: str = ''
+    contract_version: str = SKILL_FORMAT_VERSION
+    access: str = ''
 
     @property
     def valid(self):
@@ -226,6 +258,8 @@ class SkillRecord:
             'description': self.meta.get('description', '') if isinstance(self.meta, dict) else '',
             'author': self.meta.get('author', '') if isinstance(self.meta, dict) else '',
             'format_version': SKILL_FORMAT_VERSION,
+            'contract_version': self.contract_version,
+            'access': self.access or None,
             'valid': self.valid,
             'errors': list(self.errors),
             'capabilities': [c.public(self.name) for c in self.capabilities],

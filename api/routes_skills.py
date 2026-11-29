@@ -12,6 +12,7 @@ Mutating-запросы защищены глобальным local_origin_guard
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from core.skills import contract_v2
 from core.skills.manager import SKILL_MD, TOOL_SCHEMA, get_skill_manager
 from core.skills.models import SKILL_FORMAT_VERSION
 
@@ -58,6 +59,12 @@ def skills_index():
     return get_skill_manager().index()
 
 
+@router.get('/contract')
+def skills_contract():
+    """R-074 (lane12 SKILL2): описание контракта скилла v2 (access-классы, files.* capabilities). Read-only."""
+    return ok(contract=contract_v2.describe(), format_version=SKILL_FORMAT_VERSION)
+
+
 @router.get('/{name}')
 def skill_detail(name: str):
     rec = get_skill_manager().get(name)
@@ -97,6 +104,63 @@ async def skills_import(request: Request):
         return err('source required (local package directory)', 'invalid_source')
     r = get_skill_manager().import_package(source.strip())
     return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
+
+# --- файловые операции в границах FILE-01 (R-075, lane12 SKILL2) ---
+
+def _file_ops():
+    mgr = get_skill_manager()
+    pm = None
+    try:
+        from core.plugins import routes as _plugin_routes
+        pm = _plugin_routes.get_manager()
+    except Exception:
+        pm = None
+    from core.skills.fileskill import FileSkillOps
+    return FileSkillOps(mgr.base, confirmations=getattr(pm, 'confirmations', None) if pm is not None else None)
+
+
+def _file_result(r):
+    return JSONResponse(r, status_code=200 if r.get('success') else 400)
+
+
+@router.post('/files/read')
+async def skills_file_read(request: Request):
+    body = await _json(request)
+    params = {'path': body.get('path'), 'max_bytes': body.get('max_bytes')}
+    return _file_result(_file_ops().exec_capability('files.read', params))
+
+
+@router.post('/files/list')
+async def skills_file_list(request: Request):
+    body = await _json(request)
+    params = {'path': body.get('path', ''), 'max_entries': body.get('max_entries')}
+    return _file_result(_file_ops().exec_capability('files.list', params))
+
+
+@router.post('/files/search')
+async def skills_file_search(request: Request):
+    body = await _json(request)
+    params = {'pattern': body.get('pattern'), 'path': body.get('path', ''), 'max_results': body.get('max_results')}
+    return _file_result(_file_ops().exec_capability('files.search', params))
+
+
+@router.post('/files/write')
+async def skills_file_write(request: Request):
+    body = await _json(request)
+    params = {'path': body.get('path'), 'content': body.get('content'), 'expected_sha': body.get('expected_sha')}
+    r = _file_ops().exec_capability('files.write', params,
+                                    confirmation_token=body.get('confirmation_token') or None)
+    return _file_result(r)
+
+
+@router.post('/files/delete')
+async def skills_file_delete(request: Request):
+    body = await _json(request)
+    params = {'path': body.get('path')}
+    r = _file_ops().exec_capability('files.delete', params,
+                                    confirmation_token=body.get('confirmation_token') or None)
+    return _file_result(r)
 
 
 # --- CRUD редактора (R-040) ---

@@ -441,7 +441,9 @@ class Marketplace:
                              | getattr(os, 'O_NOFOLLOW', 0), 0o600)
                 with os.fdopen(fd, 'wb') as f:
                     f.write(files[rel])
-            r = mgr.import_package(staging, source_label=str(path))
+            # R-075 (lane12 SKILL2): signed=True — package прошёл rev/validate (подпись + revocation + sandbox),
+            # поэтому file-skill capabilities (files.*) допустимы; unsigned local import отклоняется manager'ом.
+            r = mgr.import_package(staging, source_label=str(path), signed=True)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
         if not r.get('success'):

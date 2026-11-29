@@ -40,6 +40,14 @@
 - **Тесты**: `tests/test_skills_marketplace.py` (21: sign/verify dir+zip, fail closed, sandbox-контракт, revocation, provenance/audit, e2e REST + origin-guard); локально `pytest` зелёный, `npm run typecheck` + `npm run build` зелёные.
 
 
+### Lane12 SKILL2 — issue #127, ветка `vibe/lane12-skill2-r074-r075-df2011`
+**Lane12 SKILL2 (R-074/R-075) — DONE** — контракт скилла v2 + файловые скиллы в границах FILE-01:
+- **R-074 SKILL-02 (contract v2)**: `core/skills/contract_v2.py` — ID, версия, класс доступа READ/WRITE/CRITICAL, schema-validated params; валидация при загрузке fail closed; миграция v1→v2 + обратная совместимость (v1 грузится как format 1.0, access резолвится из permission level gateway); регистрация в Gateway как capability — единый exec (`manager.exec_capability`), без второго механизма исполнения; `GET /api/skills/contract`; UI: access-бейдж в списке capabilities.
+- **R-075 SKILL-03 (file skills)**: `core/skills/fileskill.py` — `files.read/list/search` (чтение/обзор/поиск) и `files.write`/`files.delete` строго в границах FILE-01: safe_path-confinement (no symlink-escape, fail closed), symlink/reparse = keep (не читаются/не пишутся/не удаляются через API), critical/system = CRITICAL, секреты `data/plugins/secrets/` не читаются; WRITE — только через single-use confirmation token (TTL 15 мин, params-hash, R-018); delete = CRITICAL; `expected_sha` integrity; `POST /api/skills/files/*`; панель «Файлы (FILE-01)» в SkillsTab.
+- **Marketplace (ADR-07)**: rev/validate обязателен для file-скиллов — unsigned local create/update/import с `files.*` → `marketplace_required` (fail closed); signed install (подпись + revocation + sandbox) — ок.
+- **Файлы**: новые `core/skills/contract_v2.py`, `core/skills/fileskill.py`, `tests/test_skills_contract_v2.py`, `tests/test_skills_fileskill.py` (24); расширения `core/skills/{manager,models,marketplace}.py`, `api/routes_skills.py`, `src/types/index.ts`, `src/services/skills.ts`, `src/hooks/useSkills.ts`, `src/components/tabs/SkillsTab.tsx`, `docs/SKILLS.md` §7; ROADMAP_CONSOLIDATED §8.3 R-074/R-075 → DONE + §13 LANE12-SKILL2. **Версия НЕ повышена** — запрещённая зона lane12; релиз v3.19.20 после merge (владелец релиза).
+- **Проверка**: `python -m pytest tests/test_skills_contract_v2.py tests/test_skills_fileskill.py tests/test_skills_*.py -q` (81 passed), полный suite без регрессий, `npm run typecheck` + `npm run build` — зелёные; CI зелёный (pytest ubuntu+windows + typecheck/build).
+
 ## v.3.19.18 Model — 28.11.2026 — Phase C (lane4), PR #111–#115: SCREEN + ROUTER/FAILOVER + VIBE
 
 **Lane4 SCREEN-CAP (PR #111, issue #106): R-046/R-047 → DONE**
