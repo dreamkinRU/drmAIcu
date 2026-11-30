@@ -1,5 +1,12 @@
 # drmAIcu — История изменений
 
+## v4.1.1 — 30.11.2026 — footer-фиксы (CPU/Сеть в подвале) + dekod win32-консолей + flaky-тест
+
+- **UI-FOOTER-METRICS-FIX**: счетчики CPU/Сеть в подвале — win32 CPU: `wmic cpu get loadpercentage` первым, затем CIM (timeout 6s); `netstat -e`: колонки по 2+ пробелам (Bytes-группы вида "1 234 567" склеиваются) + fallback-строка Байты; фронт: carry-forward последних ненулевых cpu/netMbps; диск убран из подвала (кластер дисков остается в шапке)
+- **UI-NET-ENCODING-FIX**: счетчик Сеть на RU Windows — win32-subprocess без `text=True`, новый `_decode_console_bytes` (UTF-16 для wmic, cp866/cp1251 для netstat/powershell); тесты +3 с реальными байтами (cp866/UTF-16)
+- **CI-FLAKY-FIX**: починен flaky `test_unknown_schema_fail_closed_no_overwrite` (гонка `_save` в download-потоке vs перезапись state-файла в тесте)
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.1 — для доступа фиксов в автоапдейтеру консоли; бейджи 5 доков → 4.1.1 (R-175); full pytest 1690 passed/1 skipped; tsc/build/test:frontend green
+
 ## v4.1.0 — 30.11.2026 — волна 9 (v4.1+, §9.4) + UI shell «Бар B» (PR #214)
 
 - **UI-SHELL (PR #214, merge `c958108` + fix `047ecf5`)**: рельс «Бар B» 56↔240px (emerald/sky/fuchsia, RU Консоль/Агенты/Голос/Экран/Настройки, tooltip, бейджи, шестерёнка), шапка 32px (лого, таб, кластер дисков + sync-кнопка, колокольчик, чип версии, кнопка обновления), подвал 72px (метрики со спарклайнами, ряд статуса), i18n RU/EN + темы dark/light + редактор блоков (appearance-only); Updates variant 3 (KPI с датами МСК, шаги elapsed/ETA, единый журнал), фоновая проверка версий каждые 10 с + одноразовый toast, без автоприменения
