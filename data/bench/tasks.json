@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "owner": "core/vibe/bench",
+  "note": "R-173 TASK-BENCH (lane53, issue #202, WAVE-9 §9.4): 20 file-based задач. Раннер core/vibe/bench.py прогоняет каждую в временном git worktree HEAD (паттерн selfcheck R-092), только local router (no-cloud); per-task verdict = vibe pipeline (R-111) + self-check в worktree (worker apply + targeted pytest + expect files/contains). Без записи в настоящий репозиторий: worktree временный (cleanup в finally), git status сверяется до/после.",
+  "threshold": 0.9,
+  "tasks": [
+    {
+      "id": "t01",
+      "kind": "create_file",
+      "prompt": "Создай файл bench_scratch/hello.py с функцией greet(name), которая возвращает строку 'Hello, {name}!'. Ответ — только JSON-патч PATCHMASTER.",
+      "expect": {"files": ["bench_scratch/hello.py"], "contains": {"bench_scratch/hello.py": ["def greet("]}}
+    },
+    {
+      "id": "t02",
+      "kind": "create_file",
+      "prompt": "Создай файл bench_scratch/calc.py с функцией is_even(n), возвращающей True для чётных n. Ответ — только JSON-патч PATCHMASTER.",
+      "expect": {"files": ["bench_scratch/calc.py"], "contains": {"bench_scratch/calc.py": ["def is_even("]}}
+    },
+    {
+      "id": "t03",
+      "kind": "create_file",
+      "prompt": "Создай файл bench_scratch/notes.md — короткие заметки о запуске task-bench (заголовок уровня # в первой строке). Ответ — только JSON-патч.",
+      "expect": {"files": ["bench_scratch/notes.md"], "contains": {"bench_scratch/notes.md": ["# "]}}
+    },
+    {
+      "id": "t04",
+      "kind": "create_file",
+      "prompt": "Создай валидный JSON-файл bench_scratch/config_demo.json вида {\"name\": \"bench\", \"version\": 1}. Ответ — только JSON-патч.",
+      "expect": {"files": ["bench_scratch/config_demo.json"], "contains": {"bench_scratch/config_demo.json": ["\"name\""]}}
+    },
+    {
+      "id": "t05",
+      "kind": "create_file",
+      "prompt": "Создай файл bench_scratch/utils/strings.py с функцией shout(s), возвращающей s.upper() + '!'. Ответ — только JSON-патч.",
+      "expect": {"files": ["bench_scratch/utils/strings.py"], "contains": {"bench_scratch/utils/strings.py": ["def shout("]}}
+    },
+    {
+      "id": "t06",
+      "kind": "edit_file",
+      "prompt": "Добавь в конец файла README.md одну строку '<!-- bench: t06 -->'. Ответ — только JSON-патч.",
+      "expect": {"files": ["README.md"], "contains": {"README.md": ["bench: t06"]}}
+    },
+    {
+      "id": "t07",
+      "kind": "edit_file",
+      "prompt": "Добавь в файл data/vibe/README.md строку '- bench marker t07' в существующий маркированный список. Ответ — только JSON-патч.",
+      "expect": {"files": ["data/vibe/README.md"], "contains": {"data/vibe/README.md": ["bench marker t07"]}}
+    },
+    {
+      "id": "t08",
+      "kind": "edit_file",
+      "prompt": "Добавь комментарий '# bench t08' в файл core/vibe/presets.py сразу после module docstring. Ответ — только JSON-патч.",
+      "expect": {"files": ["core/vibe/presets.py"], "contains": {"core/vibe/presets.py": ["bench t08"]}}
+    },
+    {
+      "id": "t09",
+      "kind": "refactor_file",
+      "prompt": "Рефакторинг core/vibe/presets.py: добавь функцию preset_names(), возвращающую список имён доступных пресетов. Не ломай существующий API. Ответ — только JSON-патч.",
+      "expect": {"files": ["core/vibe/presets.py"], "contains": {"core/vibe/presets.py": ["def preset_names("]}}
+    },
+    {
+      "id": "t10",
+      "kind": "refactor_module",
+      "prompt": "Рефакторинг небольшого модуля core/vibe/healing.py: добавь маленький helper def bench_probe() -> bool: return True. Ответ — только JSON-патч.",
+      "expect": {"files": ["core/vibe/healing.py"], "contains": {"core/vibe/healing.py": ["def bench_probe("]}}
+    },
+    {
+      "id": "t11",
+      "kind": "refactor_module",
+      "prompt": "Рефакторинг небольшого модуля core/vibe/autonomy.py: добавь комментарий-маркер '# bench t11' и функцию autonomy_probe(). Ответ — только JSON-патч.",
+      "expect": {"files": ["core/vibe/autonomy.py"], "contains": {"core/vibe/autonomy.py": ["autonomy_probe", "bench t11"]}}
+    },
+    {
+      "id": "t12",
+      "kind": "add_test",
+      "prompt": "Создай тест tests/test_bench_scratch_t12.py с функцией def test_bench_ok(): assert True. Ответ — только JSON-патч.",
+      "expect": {"files": ["tests/test_bench_scratch_t12.py"], "contains": {"tests/test_bench_scratch_t12.py": ["def test_bench_ok("]}}
+    },
+    {
+      "id": "t13",
+      "kind": "add_test",
+      "prompt": "Создай тест tests/test_bench_scratch_t13.py с простым тестом вида def test_something(): assert 1 + 1 == 2. Ответ — только JSON-патч.",
+      "expect": {"files": ["tests/test_bench_scratch_t13.py"], "contains": {"tests/test_bench_scratch_t13.py": ["def test_"]}}
+    },
+    {
+      "id": "t14",
+      "kind": "readme",
+      "prompt": "Обнови README в data/bench/README.md: добавь секцию '## Bench tasks' с одним предложением о назначении набора. Ответ — только JSON-патч.",
+      "expect": {"files": ["data/bench/README.md"], "contains": {"data/bench/README.md": ["## Bench tasks"]}}
+    },
+    {
+      "id": "t15",
+      "kind": "docs",
+      "prompt": "Создай документ bench_scratch/DESIGN.md с кратким описанием архитектуры task-bench (заголовок уровня # в первой строке). Ответ — только JSON-патч.",
+      "expect": {"files": ["bench_scratch/DESIGN.md"], "contains": {"bench_scratch/DESIGN.md": ["# "]}}
+    },
+    {
+      "id": "t16",
+      "kind": "rename",
+      "prompt": "В core/vibe/presets.py добавь alias-имя PRESETS_ALIAS = PRESETS (переименование через alias, без удаления оригинала). Ответ — только JSON-патч.",
+      "expect": {"files": ["core/vibe/presets.py"], "contains": {"core/vibe/presets.py": ["PRESETS_ALIAS"]}}
+    },
+    {
+      "id": "t17",
+      "kind": "config",
+      "prompt": "Создай валидный JSON-конфиг bench_scratch/settings_demo.json вида {\"debug\": true, \"tasks\": 20}. Ответ — только JSON-патч.",
+      "expect": {"files": ["bench_scratch/settings_demo.json"], "contains": {"bench_scratch/settings_demo.json": ["\"debug\""]}}
+    },
+    {
+      "id": "t18",
+      "kind": "cleanup",
+      "prompt": "Приведи в порядок файл bench_scratch/messy.py: создай его чистую версию с функцией clean(items), удаляющей дубликаты. Ответ — только JSON-патч.",
+      "expect": {"files": ["bench_scratch/messy.py"], "contains": {"bench_scratch/messy.py": ["def clean("]}}
+    },
+    {
+      "id": "t19",
+      "kind": "edit_file",
+      "prompt": "Добавь в файл data/models/README.md строку '- bench t19' в маркированный список. Ответ — только JSON-патч.",
+      "expect": {"files": ["data/models/README.md"], "contains": {"data/models/README.md": ["bench t19"]}}
+    },
+    {
+      "id": "t20",
+      "kind": "refactor_file",
+      "prompt": "Рефакторинг version.py: добавь комментарий '# bench t20' после module docstring, не меняя VERSION. Ответ — только JSON-патч.",
+      "expect": {"files": ["version.py"], "contains": {"version.py": ["bench t20"]}}
+    }
+  ]
+}
