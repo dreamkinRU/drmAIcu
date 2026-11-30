@@ -360,7 +360,13 @@ def check_action(action=None, params=None, context=None, policy=None, base_dir=N
     verdict = check_target(action=action, target=target, window_title=window_title, process=process,
                            element=element, policy=policy, base_dir=base_dir, correlation_id=correlation_id)
     from core.screen import automation as _automation
-    if action and action not in _automation.ACTION_SPECS:
+    known = set(_automation.ACTION_SPECS)
+    try:
+        from core.screen import uia_actions as _uia_actions  # lane22 R-087 / lane55 R-176 action types
+        known |= set(_uia_actions.UIA_ACTION_SPECS)
+    except Exception:
+        pass
+    if action and action not in known:
         verdict['reasons'] = list(verdict['reasons']) + ['unknown_action']
         verdict['allowed'] = False
     return verdict
