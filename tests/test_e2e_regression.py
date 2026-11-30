@@ -285,8 +285,15 @@ def test_scenario_03_memory_write_read(env):
     r = c.get('/api/memory/list', params={'limit': 100})
     assert r.status_code == 200
     assert any(item['id'] == mid for item in r.json()['items'])
+    # R-178: forget — WRITE, single-use confirmation token (R-146): 200 confirmation_required -> token -> 200 applied
     r = c.post('/api/memory/forget', json={'id': mid}, headers=GOOD_ORIGIN)
-    assert r.status_code == 200 and r.json()['success'] is True
+    assert r.status_code == 200 and r.json()['status'] == 'confirmation_required'
+    conf = r.json()['confirmation']
+    r = c.post('/api/memory/forget', json={'id': mid, 'confirmation_token': conf['id']}, headers=GOOD_ORIGIN)
+    assert r.status_code == 200 and r.json()['success'] is True and r.json()['status'] == 'applied'
+    # повторное использование token -> 409 (single-use)
+    r = c.post('/api/memory/forget', json={'id': mid, 'confirmation_token': conf['id']}, headers=GOOD_ORIGIN)
+    assert r.status_code == 409
     r = c.get('/api/memory/search', params={'q': 'небо голубое', 'k': 5})
     assert all(h['id'] != mid for h in r.json()['results'])
 

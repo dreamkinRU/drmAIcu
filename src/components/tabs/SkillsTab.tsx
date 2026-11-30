@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SkillsCtl } from '../../hooks/useSkills';
-import type { FileOpResult, SkillExecResult, SkillImportPreviewResult, SkillInfo, SkillPreviewResult, SkillRunResponse, SkillVerifyResult } from '../../types';
+import type { FileOpResult, MemoryExportResponse, MemoryProfilesResponse, SkillExecResult, SkillImportPreviewResult, SkillInfo, SkillPreviewResult, SkillRunResponse, SkillVerifyResult } from '../../types';
 import { fetchSkillSource } from '../../services/skills';
+import { exportMemoryApi, fetchMemoryProfiles, forgetMemoryApi, importMemoryApi, saveMemoryProfile } from '../../services/api';
 
 interface SkillsTabProps {
   ctl: SkillsCtl;
@@ -55,6 +56,35 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
   const [fileContent, setFileContent] = useState('');
   const [fileToken, setFileToken] = useState('');
   const [fileResult, setFileResult] = useState<FileOpResult | null>(null);
+  // lane57 R-178 MEMORY-PERSONA: панель памяти (профили/export/import/TTL)
+  const [memProfiles, setMemProfiles] = useState<MemoryProfilesResponse | null>(null);
+  const [memSel, setMemSel] = useState('');
+  const [memName, setMemName] = useState('');
+  const [memPersona, setMemPersona] = useState('');
+  const [memToken, setMemToken] = useState('');
+  const [memImport, setMemImport] = useState('');
+  const [memForgetId, setMemForgetId] = useState('');
+  const [memExport, setMemExport] = useState<MemoryExportResponse | null>(null);
+
+  const loadMem = useCallback(async () => {
+    const r = await fetchMemoryProfiles();
+    if (r) {
+      setMemProfiles(r);
+      setMemSel(prev => prev || r.active_profile || r.default_profile);
+    }
+  }, []);
+
+  const withConfirm = useCallback(
+    async <T extends { status?: string; confirmation?: { id: string } }>(call: (token?: string) => Promise<T>): Promise<T> => {
+      const r1 = await call(undefined);
+      if (r1.status === 'confirmation_required' && r1.confirmation) {
+        setMemToken(r1.confirmation.id);
+        return await call(r1.confirmation.id);
+      }
+      return r1;
+    },
+    [],
+  );
 
   const skill: SkillInfo | null = useMemo(
     () => skills.find(s => s.name === selected) ?? null,
@@ -87,6 +117,10 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
     }
   }, [selected, capabilities, loadSource]);
 
+  useEffect(() => {
+    void loadMem();
+  }, [loadMem]);
+
   const run = useCallback(async (fn: () => Promise<void>) => {
     setBusy(true);
     try {
@@ -95,6 +129,85 @@ export default function SkillsTab({ ctl, addLog }: SkillsTabProps) {
       setBusy(false);
     }
   }, []);
+
+  const onMemCreate = useCallback(() => {
+    if (!memName.trim()) return;
+    void run(async () => {
+      const r = await withConfirm(t => saveMemoryProfile({ name: memName.trim(), persona: memPersona }, t));
+      setNotice({
+        kind: r.success && r.status === 'applied' ? 'ok' : 'err',
+        text: r.status === 'applied' ? `Профиль ${r.profile?.name ?? memName} создан` : r.error || r.code || 'ошибка профиля',
+      });
+      if (r.status === 'applied') {
+        setMemName('');
+        setMemPersona('');
+        await loadMem();
+      }
+    });
+  }, [memName, memPersona, withConfirm, run, loadMem, setNotice]);
+
+  const onMemApply = useCallback(() => {
+    if (!memSel) return;
+    void run(async () => {
+      const r = await withConfirm(t => saveMemoryProfile({ id: memSel, set_active: true }, t));
+      setNotice({
+        kind: r.status === 'applied' ? 'ok' : 'err',
+        text: r.status === 'applied' ? `Активный профиль: ${r.profile?.name ?? memSel}` : r.error || r.code || 'ошибка',
+      });
+      await loadMem();
+    });
+  }, [memSel, withConfirm, run, loadMem, setNotice]);
+
+  const onMemExport = useCallback(() => {
+    void run(async () => {
+      const r = await exportMemoryApi();
+      setMemExport(r);
+      if (r?.export) {
+        const blob = new Blob([JSON.stringify(r.export, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'drmaicu-memory-export.json';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }
+    });
+  }, [run]);
+
+  const onMemImport = useCallback(() => {
+    if (!memImport.trim()) return;
+    void run(async () => {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(memImport);
+      } catch {
+        setNotice({ kind: 'err', text: 'import: невалидный JSON' });
+        return;
+      }
+      const r = await withConfirm(t => importMemoryApi(payload, t));
+      setNotice({
+        kind: r.success && r.status === 'applied' ? 'ok' : 'err',
+        text: r.status === 'applied'
+          ? `Импорт: профилей ${r.imported_profiles ?? 0}, фактов ${r.imported_facts ?? 0}`
+          : r.error || r.code || 'импорт отклонён (fail-closed schema)',
+      });
+      if (r.status === 'applied') {
+        setMemImport('');
+        await loadMem();
+      }
+    });
+  }, [memImport, withConfirm, run, loadMem, setNotice]);
+
+  const onMemForget = useCallback((expired: boolean) => {
+    void run(async () => {
+      const body = expired ? { expired: true } : { id: memForgetId.trim() };
+      const r = await withConfirm(t => forgetMemoryApi(body, t));
+      setNotice({
+        kind: r.success ? 'ok' : 'err',
+        text: r.success ? (expired ? `TTL-sweep: удалено ${r.removed ?? 0}` : `Факт ${memForgetId} удалён`) : r.error || r.code || 'forget не удался',
+      });
+      await loadMem();
+    });
+  }, [memForgetId, withConfirm, run, loadMem, setNotice]);
 
   const onValidate = useCallback(() => {
     if (!selected) return;
@@ -639,6 +752,66 @@ const onCreate = useCallback(() => {
               }`}>
                 {JSON.stringify(fileResult, null, 2)}
               </pre>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4 space-y-2">
+            <div className="text-sm font-bold text-white">🧠 Память агента — профили (R-178)</div>
+            <p className="text-[11px] text-gray-500">
+              Профили (persona/prefs/styles) привязываются к сессии и применяются к новым сессиям. Export — JSON с redaction секретов,
+              local-only (privacy_mode — без cloud). Import / забывание — WRITE через single-use confirmation token (TTL 15 мин).
+              TTL-expired факты не попадают в контекст.
+            </p>
+            <div className="flex gap-2 flex-wrap items-center">
+              <select className={`${inputCls} w-auto`} value={memSel} onChange={e => setMemSel(e.target.value)} aria-label="Профиль памяти">
+                {(memProfiles?.profiles ?? []).map(p => (
+                  <option key={p.id} value={p.id}>{p.name}{p.is_active ? ' (active)' : ''}</option>
+                ))}
+              </select>
+              <button type="button" className={btnPrimary} onClick={onMemApply} disabled={busy || !memSel}>
+                ✓ Применить к сессии
+              </button>
+              <button type="button" className={btnGhost} onClick={() => void loadMem()} disabled={busy}>
+                ⟳
+              </button>
+            </div>
+            <div className="flex gap-2 flex-wrap">
+              <input className={`${inputCls} w-44`} placeholder="новый профиль (name)" value={memName} onChange={e => setMemName(e.target.value)} aria-label="новый профиль" />
+              <input className={`${inputCls} flex-1 min-w-52`} placeholder="persona (системный фрагмент профиля)" value={memPersona} onChange={e => setMemPersona(e.target.value)} aria-label="persona" />
+              <button type="button" className={btnPrimary} onClick={onMemCreate} disabled={busy || !memName.trim()}>
+                + Создать
+              </button>
+            </div>
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" className={btnGhost} onClick={onMemExport} disabled={busy}>
+                ⇩ Export JSON
+              </button>
+              <input className={`${inputCls} w-40`} placeholder="confirmation token" value={memToken} onChange={e => setMemToken(e.target.value)} aria-label="memory confirmation token" />
+              <input className={`${inputCls} w-40`} placeholder="fact id для forget" value={memForgetId} onChange={e => setMemForgetId(e.target.value)} aria-label="fact id" />
+              <button type="button" className={btnDanger} onClick={() => onMemForget(false)} disabled={busy || !memForgetId.trim()}>
+                🗑 Forget факт
+              </button>
+              <button type="button" className={btnDanger} onClick={() => onMemForget(true)} disabled={busy}>
+                🗑 Забыть expired (TTL)
+              </button>
+            </div>
+            <textarea className={`${inputCls} h-20`} placeholder="import: JSON export (format drmaicu-memory-export v1)" value={memImport} onChange={e => setMemImport(e.target.value)} aria-label="memory import JSON" />
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" className={btnPrimary} onClick={onMemImport} disabled={busy || !memImport.trim()}>
+                ⇪ Import
+              </button>
+            </div>
+            {memExport && (
+              <pre role="status" className={`max-h-40 overflow-auto rounded-lg border p-3 text-[11px] font-mono whitespace-pre-wrap ${
+                memExport.success ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200' : 'border-red-500/40 bg-red-500/5 text-red-200'
+              }`}>
+                {JSON.stringify({ bytes: memExport.bytes, redacted: memExport.redacted, privacy_mode: memExport.privacy_mode, scope: memExport.scope, export: memExport.export }, null, 2)}
+              </pre>
+            )}
+            {memProfiles && (
+              <div className="text-[10px] text-gray-500 font-mono">
+                state: {memProfiles.state} · active_session: {memProfiles.active_session || '—'} · active_profile: {memProfiles.active_profile} · профилей: {memProfiles.profiles.length}
+              </div>
             )}
           </div>
         </div>
