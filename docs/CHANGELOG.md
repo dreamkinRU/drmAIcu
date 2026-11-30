@@ -1029,3 +1029,4 @@
 - lane46 R-126+R-136+R-147 AUTONOMY-SEC: `core/vibe/autonomy.py` + `GET /api/vibe/autonomy/status` (runs/лимиты/kill-switch, сценарии по mode, pending confirmations redacted); R-147 deny-by-default — append `classify_permission`/`is_known_permission` в `core/plugins/permissions.py` (unknown → CRITICAL), `unknown_permission_guard` в `guards.py`, `permission_policy_report` в `core/audit`, read-only `GET /api/security/permissions`; панель AutoTab; `tests/test_lane46_autonomy_sec.py` (4).
 - lane47 R-137..R-146 DOD-AUDIT: `docs/DOD_AUDIT.md` + `tests/test_dod_audit.py` (матрица LANE × 10 полей DoD).
 - ROADMAP_CONSOLIDATED §9.2: R-121/R-124/R-125/R-126/R-134/R-135/R-136/R-147/R-137..R-146 → DONE (волна 8) + строки §13 LANE43..LANE47 (append-only, ADR-15).
+- PR: draft #195 (ветка `vibe/lane43-47-domains-4h-df2011`, CI см. checks).
