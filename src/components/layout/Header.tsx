@@ -116,6 +116,17 @@ export default function Header(props: HeaderProps) {
               {version ? `v${version}` : '…'}
             </span>
           )}
+          <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
+            <button
+              type="button"
+              onClick={onIncomingUpdate}
+              disabled={incomingBusy || applyingPatch}
+              aria-label="Входящая синхронизация из GitHub"
+              className="w-6 h-6 rounded-md border border-emerald-400/60 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40 flex items-center justify-center"
+            >
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+            </button>
+          </Tooltip>
           {prefs.blocks.headerUpdate && updateAvailable && remoteVersion && (
             <button
               type="button"

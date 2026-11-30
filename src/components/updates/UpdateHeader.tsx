@@ -62,9 +62,6 @@ export default function UpdateHeader({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
-          <p className="text-sm text-gray-400 mt-1">
-            Автопроверка GitHub каждые 10 с без перезагрузки страницы · обновление применяется только по вашей команде.
-          </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {updateAvailable !== null && (
