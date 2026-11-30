@@ -4,7 +4,6 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-import httpx
 from pydantic import BaseModel, Field
 
 import mistralai.workflows as workflows
@@ -33,7 +32,8 @@ class MonitorOutput(BaseModel):
     digest: str
 
 
-def _client() -> httpx.AsyncClient:
+def _client():
+    import httpx  # локальный импорт: workflow-sandbox запрещает сетевые импорты на уровне модуля
     token = (os.environ.get("GITHUB_TOKEN") or "").strip()
     headers = {
         "Accept": "application/vnd.github+json",
@@ -45,7 +45,7 @@ def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(base_url=GITHUB_API, headers=headers, timeout=20.0, follow_redirects=True)
 
 
-async def _get(client: httpx.AsyncClient, path: str, params: Optional[dict] = None) -> Any:
+async def _get(client, path: str, params: Optional[dict] = None) -> Any:
     r = await client.get(path, params=params or {})
     if r.status_code == 403 and "rate limit" in r.text.lower():
         return {"__rate_limited__": True}
