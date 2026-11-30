@@ -3596,6 +3596,8 @@ export interface ObsSummaryResponse {
   alerts: { status: ObsSummaryStatus; active: Array<Record<string, unknown>>; checked?: number; [key: string]: unknown };
   quotas?: Record<string, unknown>;
   error?: string;
+}
+
 // lane57: R-178 MEMORY-PERSONA (issue #206) — профили памяти агента, export/import, TTL
 export interface MemoryProfile {
   id: string;
