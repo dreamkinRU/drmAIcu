@@ -20,6 +20,7 @@ export interface UiPrefs {
   theme: Theme;
   view: ViewMode;
   railCollapsed: boolean;
+  railWidth: number;
   blocks: UiBlocks;
 }
 
@@ -28,6 +29,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   theme: 'dark',
   view: 'comfort',
   railCollapsed: false,
+  railWidth: 240,
   blocks: {
     rail: true,
     headerDisks: true,
@@ -44,11 +46,15 @@ function loadPrefs(): UiPrefs {
     const raw = storage.get(STORAGE_KEYS.UI_PREFS);
     if (!raw) return { ...DEFAULT_PREFS, blocks: { ...DEFAULT_PREFS.blocks } };
     const parsed = JSON.parse(raw);
-    return {
+    const merged = {
       ...DEFAULT_PREFS,
       ...parsed,
       blocks: { ...DEFAULT_PREFS.blocks, ...(parsed.blocks || {}) },
     };
+    if (typeof merged.railWidth !== 'number' || !(merged.railWidth >= 56 && merged.railWidth <= 420)) {
+      merged.railWidth = DEFAULT_PREFS.railWidth;
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_PREFS, blocks: { ...DEFAULT_PREFS.blocks } };
   }
