@@ -75,6 +75,15 @@ def s_screen_status(request: Request):
     })
 
 
+@router.get('/api/screen/domain/status')
+def s_screen_domain_status(request: Request):
+    """lane45 R-125+R-135 (issue #192): единый read-only доменный статус computer-use — backends, активный VLM-tier, метаданные последнего screenshot (без пикселей), счётчики automation/gate, computer_use_success_rate, ресурсы."""
+    cid = _cid(request)
+    from core.screen.domain import screen_domain_status
+    _obs.emit('api.screen.domain_status', 'read screen domain status', correlation_id=cid, path='/api/screen/domain/status')
+    return JSONResponse({'success': True, 'correlation_id': cid, **screen_domain_status()})
+
+
 @router.get('/api/screen/models')
 def s_screen_models(request: Request):
     """Read-only: каталог моделей (data/screen/models.json) + флаги installed (файлы + /api/tags Ollama)."""

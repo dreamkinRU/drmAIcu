@@ -118,6 +118,28 @@ class PermissionManager:
         self._save()
 
 
+# lane46 R-147 (issue #194): deny-by-default для НОВЫХ/unknown permissions —
+# неизвестный permission трактуется как CRITICAL (нужен confirmation), а не как read.
+UNKNOWN_PERMISSION_DEFAULT_LEVEL = PermissionLevel.CRITICAL.value
+
+
+def is_known_permission(permission):
+    """True — permission классифицируется встроенной схемой; False — unknown (deny-by-default)."""
+    try:
+        permission_level(permission)
+        return True
+    except ValueError:
+        return False
+
+
+def classify_permission(permission):
+    """Как permission_level, но не бросает ValueError: unknown -> CRITICAL (deny-by-default)."""
+    try:
+        return permission_level(permission)
+    except ValueError:
+        return UNKNOWN_PERMISSION_DEFAULT_LEVEL
+
+
 def sandbox_allowlist(manifest_permissions):
     """Allowlist сети/файлов плагина из задекларированных permissions: `sandbox.net.<host>`, `sandbox.fs.<path>`.
 

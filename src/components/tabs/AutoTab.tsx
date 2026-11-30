@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import DomainStatusPanel from '../ui/DomainStatusPanel';
 import type {
   ScreenAutoCapabilitiesResponse,
   ScreenAutoExecResponse,
@@ -197,6 +198,7 @@ export default function AutoTab() {
 
   return (
     <div className="space-y-6">
+      <DomainStatusPanel title="Домен AUTONOMY+SEC (R-126/R-136/R-147) — runs/лимиты/kill-switch, security-политика" url="/api/vibe/autonomy/status" />
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h2 className="text-2xl font-bold">🖱️ OS-автоматизация (SCREEN-03/04)</h2>
         <div className="flex items-center gap-2 flex-wrap">
