@@ -464,7 +464,7 @@ export default function App() {
         )}
 
         <div hidden={activeTab !== 'updates'}>
-          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} />
+          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} lastVersionCheckAt={versionWatch.lastCheckAt} />
         </div>
 
         {activeTab === 'tasks' && (
@@ -593,7 +593,6 @@ export default function App() {
         logs={logs}
         selectedModel={selectedModel}
         patchStats={patchStats}
-        updateAvailable={versionWatch.updateAvailable}
         agentsActive={activeAgentsCount}
         agentsTotal={agents.length}
         ollamaStatus={ollamaStatus}

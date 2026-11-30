@@ -167,6 +167,15 @@ export function formatDurationSec(sec: number | null | undefined): string {
   return m > 0 ? `${m}:${String(s).padStart(2, '0')} мин` : `${s} с`;
 }
 
+export function checkCountdown(lastCheckAt: number | null, now: number, intervalMs: number): { pct: number; secsLeft: number | null } {
+  if (lastCheckAt === null || !Number.isFinite(lastCheckAt) || intervalMs <= 0) return { pct: 0, secsLeft: null };
+  const elapsed = Math.max(0, now - lastCheckAt);
+  return {
+    pct: Math.min(100, (elapsed / intervalMs) * 100),
+    secsLeft: Math.max(0, Math.ceil((intervalMs - elapsed) / 1000)),
+  };
+}
+
 export interface StepTiming {
   durationSec: number | null;
   elapsedSec: number | null;

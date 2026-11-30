@@ -11,7 +11,6 @@ interface FooterProps {
   logs: LogEntry[];
   selectedModel: string;
   patchStats: { pending?: number } | null;
-  updateAvailable: boolean;
   agentsActive: number;
   agentsTotal: number;
   ollamaStatus: 'checking' | 'online' | 'offline';
@@ -79,7 +78,7 @@ function ServiceDot({ ok, label, tooltip }: { ok: boolean | null; label: string;
 }
 
 export default function Footer(props: FooterProps) {
-  const { setActiveTab, restarting, onRestart, logs, selectedModel, patchStats, updateAvailable, agentsActive, agentsTotal, ollamaStatus } = props;
+  const { setActiveTab, restarting, onRestart, logs, selectedModel, patchStats, agentsActive, agentsTotal, ollamaStatus } = props;
   const prefs = usePrefs();
   const { data, history } = useSystemResources();
 
@@ -147,7 +146,6 @@ export default function Footer(props: FooterProps) {
             <div className="flex items-center gap-3">
               <ServiceDot ok={ollamaStatus === 'online' ? true : ollamaStatus === 'offline' ? false : null} label="Ollama" tooltip={`Ollama: ${ollamaStatus}`} />
               <ServiceDot ok={(patchStats?.pending ?? 0) === 0} label={`Patches ${patchStats?.pending ?? 0}`} tooltip={`Patches: ${t('shell.actions')} ${patchStats?.pending ?? 0}`} />
-              <ServiceDot ok={!updateAvailable} label="Updates" tooltip={updateAvailable ? t('toast.newVersion') : t('shell.actual')} />
               <ServiceDot ok={agentsActive > 0} label={`${t('tab.agents')} ${agentsActive}/${agentsTotal}`} tooltip={`${t('tab.agents')}: ${agentsActive}/${agentsTotal}`} />
             </div>
             {selectedModel && (
