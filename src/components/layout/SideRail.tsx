@@ -99,13 +99,14 @@ export default function SideRail({ activeTab, setActiveTab, badges, onOpenSettin
           </button>
         </Tooltip>
       </div>
-      <nav className="flex-1 overflow-y-auto px-1.5 pb-2 space-y-3">
-        {navGroups.map(group => (
+      <nav className="flex-1 overflow-y-auto px-1.5 pb-2">
+        {navGroups.map((group, gi) => (
           <div key={group.key}>
+            {gi > 0 && <div className="border-t border-gray-800/80 mx-1 my-1.5" aria-hidden="true" />}
             {!collapsed && (
               <div className="px-2 pb-1 text-[9px] font-bold tracking-widest text-gray-500 uppercase">{t(group.key)}</div>
             )}
-            <div className="space-y-0.5">
+            <div className="space-y-0">
               {group.items.map(item => {
                 const label = t('tab.' + item.id);
                 const desc = t('desc.' + item.id);
@@ -116,7 +117,7 @@ export default function SideRail({ activeTab, setActiveTab, badges, onOpenSettin
                       type="button"
                       onClick={() => setActiveTab(item.id)}
                       aria-current={active ? 'page' : undefined}
-                      className={`w-full flex items-center gap-2 h-9 rounded-lg border-l-2 transition-colors ${
+                      className={`w-full flex items-center gap-2 h-8 rounded-md border-l-2 transition-colors ${
                         collapsed ? 'justify-center px-0' : 'px-2'
                       } ${
                         active
