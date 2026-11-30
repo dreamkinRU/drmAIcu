@@ -144,6 +144,13 @@ def _get_cpu_percent():
         prev['ts'], prev['total'], prev['idle'] = now, total, idle
         return pct
     except Exception:
+        try:
+            if hasattr(os, 'getloadavg'):
+                load = os.getloadavg()[0]
+                n = os.cpu_count() or 1
+                return round(max(0.0, min(100.0, load / n * 100.0)), 1)
+        except Exception:
+            pass
         return None
 
 
