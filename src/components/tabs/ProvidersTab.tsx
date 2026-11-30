@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy, ProviderQuotaAudit, ProvidersProfileSnapshotWithAudit } from '../../types';
+import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy, ProviderQuotaAudit, ProvidersProfileSnapshotWithAudit, QuotaSummaryResponse, QuotaResetResponse } from '../../types';
 
 interface ProvidersTabProps {
   providers: Provider[];
@@ -387,6 +387,7 @@ export default function ProvidersTab(props: ProvidersTabProps) {
         onRefresh={loadProtocols}
       />
       <LocalCorePanel />
+      <QuotaLedgerPanel />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <div className="lg:col-span-5 space-y-3">
         <div className="flex items-center justify-between px-1 mb-2">
@@ -1050,6 +1051,131 @@ function LocalCorePanel() {
               приоритеты: {Object.entries(snap.resources.consumer_priority).sort((a, b) => a[1] - b[1]).map(([k]) => k).join(' > ')}
               {snap.resources.governor && <> · ResourceGovernor: до {snap.resources.governor.max_concurrent_calls} вызовов, {snap.resources.governor.worker_count} воркеров</>}
             </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// lane48 R-171 QUOTA-LEDGER (issue #197, Wave 9 §9.4): панель SQLite-леджера квот (data/quota/ledger.db).
+// GET /api/quota/summary (read-only) — usage по окнам minute/day/week + day-limit hard-stop из settings.json;
+// POST /api/quota/reset — mutating: origin-guard + single-use confirmation token (сначала 409 confirmation_required,
+// затем повтор POST с confirmation_token). Fail-closed: status UNAVAILABLE показываем, не падаем.
+function QuotaLedgerPanel() {
+  const [sum, setSum] = useState<QuotaSummaryResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch('/api/quota/summary');
+      const j = await r.json();
+      if (j?.success) setSum(j as QuotaSummaryResponse);
+    } catch { /* панель остаётся пустой */ }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 15000);
+    return () => clearInterval(id);
+  }, [load]);
+
+  const resetLedger = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const post = (body: unknown) => fetch('/api/quota/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      let r = await post({});
+      let j: QuotaResetResponse | null = await r.json().catch(() => null);
+      if (r.status === 409 && j?.confirmation_id) {
+        r = await post({ confirmation_token: j.confirmation_id });
+        j = await r.json().catch(() => null);
+      }
+      setMsg(j?.success
+        ? `reset: удалено usage=${j.reset?.deleted_usage ?? 0}, cooldowns=${j.reset?.deleted_cooldowns ?? 0}`
+        : '⚠ ' + (j?.error || j?.code || ('HTTP ' + r.status)));
+      await load();
+    } catch (e: any) {
+      setMsg('⚠ ' + String(e?.message || e));
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(''), 6000);
+    }
+  };
+
+  const fmtTs = (ts?: number | null) => {
+    if (!ts) return '—';
+    try { return new Date(ts * 1000).toISOString().replace('T', ' ').slice(0, 19) + 'Z'; } catch { return String(ts); }
+  };
+
+  return (
+    <div className="rounded-xl border border-cyan-800/60 bg-gray-900/50 mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
+          <span>🧾</span>
+          <span>R-171 QUOTA-LEDGER (SQLite data/quota/ledger.db)</span>
+          <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${sum?.status === 'OK' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10' : 'border-red-500/60 text-red-300 bg-red-500/15'}`}
+            title="GET /api/quota/summary — read-only; при corrupt БД status=UNAVAILABLE (fail-closed)">
+            {sum?.status ?? '…'}
+          </span>
+        </div>
+        <button type="button" onClick={resetLedger} disabled={busy}
+          title="POST /api/quota/reset — WRITE: origin-guard + single-use confirmation token (TTL 15 мин, params-hash)"
+          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
+          ⟲ Сбросить ledger
+        </button>
+      </div>
+      {msg && <div className="px-4 pb-2 text-[11px] text-cyan-300 font-mono">{msg}</div>}
+      <div className="px-4 pb-4 overflow-x-auto">
+        {sum && sum.providers.length > 0 ? (
+          <table className="w-full text-[11px] font-mono">
+            <thead>
+              <tr className="text-gray-500 text-left">
+                <th className="pr-3 py-1">provider</th>
+                <th className="pr-3 py-1">day tokens</th>
+                <th className="pr-3 py-1">day requests</th>
+                <th className="pr-3 py-1">limit</th>
+                <th className="pr-3 py-1">status</th>
+                <th className="pr-3 py-1">cooldown</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sum.providers.map(p => (
+                <tr key={p.provider} className="border-t border-gray-800/70 text-gray-300">
+                  <td className="pr-3 py-1 text-white">{p.provider}</td>
+                  <td className="pr-3 py-1">{p.used_tokens_day}</td>
+                  <td className="pr-3 py-1">{p.used_requests_day}</td>
+                  <td className="pr-3 py-1 text-gray-400">
+                    {p.day_tokens_limit ?? '—'} tok / {p.day_requests_limit ?? '—'} req
+                  </td>
+                  <td className="pr-3 py-1">
+                    {p.hard_stopped
+                      ? <span className="px-1.5 py-0.5 rounded border border-red-500/60 text-red-300 bg-red-500/15">HARD-STOP {p.reason}</span>
+                      : <span className="px-1.5 py-0.5 rounded border border-emerald-500/40 text-emerald-300 bg-emerald-500/10">ok</span>}
+                  </td>
+                  <td className="pr-3 py-1 text-amber-300/90">
+                    {p.cooldown_active ? `до ${fmtTs(p.cooldown_until)}` : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="text-[11px] text-gray-500 font-mono">
+            {sum?.status === 'UNAVAILABLE' ? 'ledger UNAVAILABLE (corrupt БД, fail-closed) — ' + (sum.error || '') : 'нет записей usage'}
+          </div>
+        )}
+        {sum && sum.entries.length > 0 && (
+          <div className="mt-2 text-[11px] font-mono text-gray-500">
+            entries: {sum.entries.map(e => {
+              const day = e.windows?.day;
+              return `${e.provider}/${e.model || '*'}: day=${day ? day.used_tokens + 't/' + day.used_requests + 'r' : '—'}${e.cooldown_active ? ' cooldown' : ''}`;
+            }).join(' · ')}
           </div>
         )}
       </div>

@@ -314,6 +314,38 @@ def _quota_consume(provider, tokens, cost_usd=0.0):
     return None
 
 
+def _ledger_record_usage(hop, task, correlation_id=''):
+    """R-171 (lane48, issue #197): запись usage в quota-ledger (core/quota) после каждого успешного ответа.
+
+    Fail-open: ошибка ledger НЕ роняет failover-цепочку."""
+    try:
+        from core.quota import get_ledger
+        tokens = 0
+        usage = task.get('usage') if isinstance(task.get('usage'), dict) else None
+        if usage:
+            tokens = int(usage.get('total_tokens') or usage.get('tokens') or 0)
+        if not tokens:
+            tokens = int(task.get('tokens', 0) or 0)
+        get_ledger().record_usage(str(hop.get('provider', '')), str(hop.get('model', '')),
+                                  tokens=tokens, requests=1, correlation_id=correlation_id)
+    except Exception:
+        pass
+
+
+def _ledger_record_rate_limit(hop, rate_limit, trigger, correlation_id=''):
+    """R-171 (lane48, issue #197): 429/Retry-After -> счётчик + cooldown в quota-ledger. Fail-open."""
+    try:
+        from core.quota import get_ledger
+        ra = None
+        if isinstance(rate_limit, dict):
+            ra = rate_limit.get('retry_after_sec')
+        get_ledger().record_rate_limit(str(hop.get('provider', '')), str(hop.get('model', '')),
+                                       retry_after_sec=ra, reason=str(trigger or 'quota_429'),
+                                       correlation_id=correlation_id)
+    except Exception:
+        pass
+
+
 def _obs_emit(event, message, level='info', correlation_id='', **fields):
     try:
         from core import obs as _obs
@@ -646,10 +678,12 @@ class FailoverRouter:
                 journal_append({'kind': 'hop_ok', 'correlation_id': cid, 'hop': key, 'tier': hop.get('tier'),
                                 'latency_ms': latency_ms, 'attempt': used})
                 _quota_consume(hop.get('provider', ''), tokens=task.get('tokens', 0) or 0)
+                _ledger_record_usage(hop, task, correlation_id=cid)
                 return {'success': True, 'hop': dict(hop), 'result': result, 'attempts': attempts,
                         'hops_used': used, 'correlation_id': cid, 'chain_len': len(chain)}
             if switch:
                 self.breaker.trip(hop, trigger=trigger)
+                _ledger_record_rate_limit(hop, att.get('rate_limit'), trigger, correlation_id=cid)
                 _obs_inc('router.switches', provider=hop.get('provider', ''), tier=hop.get('tier', ''))
                 _obs_inc('router.breaker.trips', provider=hop.get('provider', ''))
                 if trigger in triggers.LOCAL_SWITCH_TRIGGERS:

@@ -3474,3 +3474,94 @@ export interface DomainStatusResponse {
   error?: string;
   [key: string]: unknown;
 }
+
+// lane48 R-171 QUOTA-LEDGER (issue #197, Wave 9 §9.4): SQLite-леджер data/quota/ledger.db —
+// usage(provider, model, window, used_tokens, used_requests, reset_at) + cooldowns (429/Retry-After);
+// REST GET /api/quota/summary, GET /api/quota/ledger, POST /api/quota/reset (origin-guard + single-use token)
+export interface QuotaLedgerRow {
+  provider: string;
+  model: string;
+  window: string; // 'minute' | 'day' | 'week'
+  used_tokens: number;
+  used_requests: number;
+  reset_at: number;
+  updated_at: number;
+}
+
+export interface QuotaLedgerCooldown {
+  provider: string;
+  model: string;
+  until_ts: number;
+  reason: string;
+  hits: number;
+  updated_at: number;
+}
+
+export interface QuotaLimits {
+  day_tokens: number | null;
+  day_requests: number | null;
+  per_provider: Record<string, { day_tokens?: number | null; day_requests?: number | null }>;
+}
+
+export interface QuotaSummaryWindow {
+  used_tokens: number;
+  used_requests: number;
+  reset_at: number;
+}
+
+export interface QuotaSummaryEntry {
+  provider: string;
+  model: string;
+  windows: Record<string, QuotaSummaryWindow>;
+  cooldown_until: number | null;
+  cooldown_active: boolean;
+  cooldown_reason: string;
+}
+
+export interface QuotaSummaryProvider {
+  provider: string;
+  used_tokens_day: number;
+  used_requests_day: number;
+  day_tokens_limit: number | null;
+  day_requests_limit: number | null;
+  remaining_day_tokens: number | null;
+  remaining_day_requests: number | null;
+  hard_stopped: boolean;
+  reason: string;
+  cooldown_until: number | null;
+  cooldown_active: boolean;
+}
+
+export interface QuotaSummaryResponse {
+  success: boolean;
+  status: 'OK' | 'UNAVAILABLE';
+  correlation_id?: string;
+  generated_at?: string;
+  limits: QuotaLimits;
+  entries: QuotaSummaryEntry[];
+  providers: QuotaSummaryProvider[];
+  cooldowns: QuotaLedgerCooldown[];
+  error?: string;
+}
+
+export interface QuotaLedgerResponse {
+  success: boolean;
+  status: 'OK' | 'UNAVAILABLE';
+  correlation_id?: string;
+  rows: QuotaLedgerRow[];
+  cooldowns: QuotaLedgerCooldown[];
+  count: number;
+  error?: string;
+}
+
+export interface QuotaResetResponse {
+  success: boolean;
+  code?: string; // confirmation_required | confirmation_invalid | unavailable
+  operation?: string;
+  confirmation_id?: string;
+  ttl_sec?: number;
+  params?: { provider: string; model: string };
+  reset?: { ok: boolean; provider: string; model: string; deleted_usage: number; deleted_cooldowns: number };
+  correlation_id?: string;
+  error?: string;
+}

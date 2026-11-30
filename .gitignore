@@ -104,6 +104,8 @@ data/router/keys/
 # === Router runtime (lane49 R-172 ROUTER-PROFILES, issue #198): policy.json (active_profile, пишется через POST /api/router/profile/select) + confirmations.json (single-use tokens) — не коммитим ===
 data/router/policy.json
 data/router/confirmations.json
+# === Quota ledger runtime (lane48 R-171 QUOTA-LEDGER, issue #197): ledger.db + confirmations.json — НЕ коммитим ===
+data/quota/
 # === Vibe runtime (lane4 VIBE issue #110 R-054..R-056 + lane7 LOOPS issue #118 R-058): state/journal/confirmations/checkpoints — только README в git ===
 data/vibe/state.json
 data/vibe/journal.jsonl

@@ -381,6 +381,7 @@ class CapabilityMatrix:
             models = list(self._models.values())
             vram_free = self._vram_free_gb
         quota = get_quota_tracker()
+        ledger_chk = {}  # R-171: кэш check() per provider на один _evaluate (hot path ≤ 5 мс, без I/O)
         scored = []
         skipped = []
         for m in models:
@@ -409,6 +410,22 @@ class CapabilityMatrix:
                 if rem.get('hard_stopped'):
                     skipped.append({'key': key, 'why': 'quota:' + str(rem.get('reason', ''))})
                     continue
+                # R-171 (lane48, issue #197): quota-ledger — day-limit hard-stop / cooldown после 429.
+                # Превышение day-лимита -> cloud пропускается, роутер уходит на local. Fail-open: UNAVAILABLE не блокирует.
+                try:
+                    from core.quota import get_ledger
+                    if m['provider'] not in ledger_chk:
+                        ledger_chk[m['provider']] = get_ledger().check(m['provider'])
+                    chk = ledger_chk[m['provider']]
+                    if chk.get('status') == 'OK':
+                        if chk.get('cooldown_active'):
+                            skipped.append({'key': key, 'why': 'ledger:cooldown', 'purposes': purposes})
+                            continue
+                        if chk.get('hard_stopped'):
+                            skipped.append({'key': key, 'why': 'ledger:' + str(chk.get('reason') or 'day_limit'), 'purposes': purposes})
+                            continue
+                except Exception:
+                    pass
             attempts = int(m.get('attempts', 0))
             successes = int(m.get('successes', 0))
             success_rate = (successes / attempts) if attempts else 0.5
@@ -612,6 +629,12 @@ def configure(data_dir=None):
         _data_dir = os.path.abspath(data_dir) if data_dir else None
         _matrix = None
         get_quota_tracker().configure(_data_dir)
+        try:
+            from core.quota import configure as _quota_ledger_configure, get_ledger as _get_quota_ledger
+            _quota_ledger_configure(_data_dir)
+            _get_quota_ledger()  # прогрев ledger view до первого lookup (hot path без I/O)
+        except Exception:
+            pass
         return default_data_dir()
 
 
@@ -636,6 +659,11 @@ def reset():
     with _matrix_lock:
         _matrix = None
     get_quota_tracker().reset()
+    try:
+        from core.quota import reset as _quota_ledger_reset
+        _quota_ledger_reset()
+    except Exception:
+        pass
 
 
 def lookup(task):
