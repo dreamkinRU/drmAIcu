@@ -1,5 +1,10 @@
 # drmAIcu — История изменений
 
+## v4.1.3 — 30.11.2026 — утверждённый UI shell: микроблок V1, дуга по рамке кнопки B1, динамический подвал
+
+- **UI-SHELL-APPROVED**: подвал — динамическая высота по блокам footerMetrics/footerStatus (`footerHeightPx`, 36px/ряд; TabLayout/тосты от той же высоты), сегменты метрик с подложкой без рамки; шапка — MicBadge перед PRIVACY OFF (широкий блок 120px, чёрный фон, белая/красная иконка, зелёный уровень с точкой; клик = полное выключение микрофона, stop() треков); зелёная sync-кнопка с прогресс-дугой по собственной рамке (emerald #34d399, 10с по часовой) при отсутствии обновлений; amber-пилюля с пилюльным контуром при наличии; полоска автопроверки Updates 3px→2px; UI-gate тесты +5
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.3 — автоапдейтер увидит 4.1.3 > 4.1.2; бейджи 5 доков → 4.1.3 (R-175); full pytest 1699 passed/1 skipped; tsc/build/test:frontend green
+
 ## v4.1.2 — 30.11.2026 — автопроверка версий реально опрашивает GitHub (ls-remote + fetch при сдвиге origin/main)
 
 - **UI-AUTOCHECK-REFRESH**: GET /api/updates/versions → `versions(refresh_remote=True)`; `UpdateManager.refresh_remote()` — throttled (min 8s) + busy-guard `git ls-remote` (timeout 8s), `fetch --no-tags` (timeout 30s) только при сдвиге remote-head; `_validate_official_remote`; never raises (офлайн → кэш); toast о новой версии + проверка при перезагрузке снова работают; тесты +4 (7/7 green)
