@@ -73,3 +73,118 @@ def test_lane43_47_test_files_exist():
     for n, pat in ((43, 'test_lane43'), (44, 'test_lane44'), (45, 'test_lane45'), (46, 'test_lane46'), (47, 'test_dod_audit')):
         hits = [f for f in os.listdir(ROOT / 'tests') if f.startswith(pat)]
         assert hits, 'нет tests/%s*' % pat
+
+
+import pytest
+from datetime import datetime
+
+_DATE_RE = re.compile(r'\d{2}\.\d{2}\.\d{4}')
+_REF_RE = re.compile(r'issue #\d+|PR #\d+|R-\d{3}|`vibe/', re.I)
+
+
+def _read_text(path):
+    path = Path(path)
+    assert path.is_file(), 'fail-closed: нет файла %s' % path
+    return io.open(path, encoding='utf-8', newline='').read()
+
+
+def _version():
+    m = re.search(r"^VERSION\s*=\s*['\"]([^'\"]+)['\"]", _read_text(ROOT / 'version.py'), re.M)
+    assert m, 'version.py: нет VERSION = \'x.y.z\''
+    return m.group(1).strip()
+
+
+def _sec13(text):
+    assert '## 13.' in text, 'ROADMAP_CONSOLIDATED.md: нет §13'
+    sec = text.split('## 13.', 1)[1]
+    nxt = re.search(r'^## ', sec, re.M)
+    return sec[:nxt.start()] if nxt else sec
+
+
+def _lane_rows(sec13):
+    return [ln for ln in sec13.split('\n') if ln.startswith('| LANE')]
+
+
+def _release_row(sec13, version):
+    tag = 'RELEASE-%s' % version
+    for ln in sec13.split('\n'):
+        if ln.startswith('|'):
+            cells = ln.split('|')
+            if len(cells) > 1 and cells[1].strip() == tag:
+                return ln
+    raise AssertionError('§13: нет записи %s для VERSION=%s из version.py' % (tag, version))
+
+
+def _check_lane_row(row):
+    cells = row.split('|')
+    assert len(cells) >= 4, 'LANE-строка без колонок: %s' % row[:80]
+    valid = []
+    for d in _DATE_RE.findall(cells[2]):
+        try:
+            datetime.strptime(d, '%d.%m.%Y')
+            valid.append(d)
+        except ValueError:
+            pass
+    assert valid, 'LANE-строка без валидной даты DD.MM.YYYY: %s' % row[:80]
+    assert _REF_RE.search(row), 'LANE-строка без issue/PR/R-ID: %s' % row[:80]
+
+
+def test_r180_release_record_matches_version():
+    version = _version()
+    row = _release_row(_sec13(_read_text(ROOT / 'docs' / 'ROADMAP_CONSOLIDATED.md')), version)
+    assert _DATE_RE.search(row.split('|')[2]), 'RELEASE-строка без даты: %s' % row[:80]
+
+
+def test_r180_lane_rows_have_date_and_ref():
+    rows = _lane_rows(_sec13(_read_text(ROOT / 'docs' / 'ROADMAP_CONSOLIDATED.md')))
+    assert len(rows) >= 30, '§13: мало LANE-строк (%d)' % len(rows)
+    for row in rows:
+        _check_lane_row(row)
+
+
+def test_r180_dod_audit_covers_all_lanes():
+    dod = _read_text(ROOT / 'docs' / 'DOD_AUDIT.md')
+    for row in _lane_rows(_sec13(_read_text(ROOT / 'docs' / 'ROADMAP_CONSOLIDATED.md'))):
+        name = row.split('|')[1].strip()
+        assert name in dod, 'DOD_AUDIT.md: нет lane %s из §13' % name
+
+
+def test_r180_negative_release_missing_fails(tmp_path):
+    version = _version()
+    sec13 = _sec13(_read_text(ROOT / 'docs' / 'ROADMAP_CONSOLIDATED.md'))
+    row = _release_row(sec13, version)
+    stripped = '\n'.join(ln for ln in sec13.split('\n') if ln != row)
+    tmp = tmp_path / 'ROADMAP_CONSOLIDATED.md'
+    tmp.write_text('## 13. Journal\n\n' + stripped + '\n', encoding='utf-8')
+    with pytest.raises(AssertionError):
+        _release_row(_sec13(_read_text(tmp)), version)
+
+
+def test_r180_negative_lane_row_without_date_fails(tmp_path):
+    sec13 = _sec13(_read_text(ROOT / 'docs' / 'ROADMAP_CONSOLIDATED.md'))
+    rows = _lane_rows(sec13)
+    assert rows
+    for bad_date in (' — ', ' 2026-11-30 ', ' 32.13.2026 '):
+        cells = rows[0].split('|')
+        cells[2] = bad_date
+        with pytest.raises(AssertionError):
+            _check_lane_row('|'.join(cells))
+    cells = rows[0].split('|')
+    cells[2] = ' — '
+    replaced = sec13.replace(rows[0], '|'.join(cells))
+    tmp = tmp_path / 'ROADMAP_CONSOLIDATED.md'
+    tmp.write_text('## 13. Journal\n\n' + replaced + '\n', encoding='utf-8')
+    with pytest.raises(AssertionError):
+        for row in _lane_rows(_sec13(_read_text(tmp))):
+            _check_lane_row(row)
+
+
+def test_r180_missing_docs_fail_not_skip(tmp_path):
+    with pytest.raises(AssertionError):
+        _read_text(tmp_path / 'ROADMAP_CONSOLIDATED.md')
+    with pytest.raises(AssertionError):
+        _read_text(tmp_path / 'DOD_AUDIT.md')
+    with pytest.raises(AssertionError):
+        _read_text(tmp_path / 'version.py')
+    with pytest.raises(AssertionError):
+        _sec13('# документ без раздела 13\n')
