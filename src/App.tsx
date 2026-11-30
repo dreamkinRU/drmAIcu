@@ -12,8 +12,12 @@ import { useOllama } from './hooks/useOllama';
 import { usePatches } from './hooks/usePatches';
 import { useProject } from './hooks/useProject';
 import Header from './components/layout/Header';
+import SideRail from './components/layout/SideRail';
+import SettingsModal from './components/layout/SettingsModal';
 import Footer from './components/layout/Footer';
 import TabLayout from './components/layout/TabLayout';
+import { useVersionWatch } from './hooks/useVersionWatch';
+import { t } from './i18n';
 import ConsoleTab from './components/tabs/ConsoleTab';
 import PanelTab from './components/tabs/PanelTab';
 import ProjectTab from './components/tabs/ProjectTab';
@@ -123,8 +127,12 @@ export default function App() {
   const [restarting, setRestarting] = useState(false);
   const [providerFilter, setProviderFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [newPatchPopup, setNewPatchPopup] = useState<any | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const seenPatchFilesRef = useRef<Set<string>>(new Set());
   const returnTabRef = useRef<TabId | null>(null);
+  const versionWatch = useVersionWatch(setActiveTab);
+  const activeAgentsCount = agents.filter(a => a.enabled).length;
+  const actionsCount = (patchStats?.pending || 0) + (versionWatch.updateAvailable ? 1 : 0);
 
   // === Эффекты ===
   useEffect(() => {
@@ -210,20 +218,27 @@ export default function App() {
     <div className="min-h-screen bg-gray-950 text-white flex flex-col text-base">
       <Header
         activeTab={activeTab}
-        agents={agents}
-        providers={providers}
-        patchStats={patchStats}
-        codeIssues={codeIssues}
-        completedTasks={completedTasks}
-        taskList={taskList}
-        projectStats={projectStats}
-        ollamaStatus={ollamaStatus}
-        ollamaModels={ollamaModels}
         version={appVersion}
-        onIncomingUpdate={() => { setActiveTab('updates'); setIncomingRequest(n => n + 1); }}
+        remoteVersion={versionWatch.remoteVersion}
+        updateAvailable={versionWatch.updateAvailable}
+        actionsCount={actionsCount}
         incomingBusy={incomingBusy}
         applyingPatch={applyingPatch}
         setActiveTab={setActiveTab}
+        onIncomingUpdate={() => { setActiveTab('updates'); setIncomingRequest(n => n + 1); }}
+      />
+
+      <div className="flex flex-1 min-h-0 w-full">
+      <SideRail
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        badges={{
+          agentsActive: activeAgentsCount,
+          agentsTotal: agents.length,
+          patchesPending: patchStats?.pending || 0,
+          updateAvailable: versionWatch.updateAvailable,
+        }}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <TabLayout activeTab={activeTab}>
@@ -449,7 +464,7 @@ export default function App() {
         )}
 
         <div hidden={activeTab !== 'updates'}>
-          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} />
+          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} />
         </div>
 
         {activeTab === 'tasks' && (
@@ -490,6 +505,27 @@ export default function App() {
           />
         )}
       </TabLayout>
+      </div>
+
+      {versionWatch.toastVersion && (
+        <div className="fixed bottom-24 right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-sm font-bold text-amber-300">⬇ {t('toast.newVersion')}: v{versionWatch.toastVersion}</div>
+            <button type="button" onClick={versionWatch.dismissToast} className="text-gray-500 hover:text-white text-sm leading-none">✕</button>
+          </div>
+          <p className="text-xs text-gray-400">GitHub origin/main · {t('shell.actual')}: v{appVersion ?? '…'}. Обновление применяется только по вашей команде.</p>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={versionWatch.dismissToast} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
+              {t('toast.close')}
+            </button>
+            <button type="button" onClick={versionWatch.openUpdates} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
+              {t('toast.openUpdates')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       {newPatchPopup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
@@ -552,9 +588,15 @@ export default function App() {
 
       <Footer
         setActiveTab={setActiveTab}
-        ollamaProcesses={ollamaProcesses}
         restarting={restarting}
         onRestart={handleRestart}
+        logs={logs}
+        selectedModel={selectedModel}
+        patchStats={patchStats}
+        updateAvailable={versionWatch.updateAvailable}
+        agentsActive={activeAgentsCount}
+        agentsTotal={agents.length}
+        ollamaStatus={ollamaStatus}
       />
     </div>
   );

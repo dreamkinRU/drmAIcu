@@ -706,11 +706,18 @@ export interface UpdateFrontendFacts {
   updated_at?: string | null;
 }
 
+export interface UpdateVersionDates {
+  running?: string | null;
+  installed?: string | null;
+  cached_remote?: string | null;
+}
+
 export interface UpdateVersions {
   running?: string;
   installed?: string | null;
   cached_remote?: string | null;
   frontend?: UpdateFrontendFacts;
+  dates?: UpdateVersionDates;
 }
 
 export interface UpdateJournalEvent {

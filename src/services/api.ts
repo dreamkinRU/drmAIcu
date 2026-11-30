@@ -1,4 +1,4 @@
-import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult } from '../types';
+import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult, UpdateVersions } from '../types';
 
 // ============================================================================
 // Агенты
@@ -690,11 +690,29 @@ export async function applyAllPendingApi(): Promise<{ success: boolean; results:
 // Система
 // ============================================================================
 
+export interface DiskUsage {
+  device: string;
+  mountpoint: string;
+  total_gb: number;
+  used_gb: number;
+  free_gb: number;
+  percent: number;
+}
+
+export interface NetUsage {
+  recv: number;
+  sent: number;
+}
+
 export interface SystemResources {
   ram_used_gb: number;
   ram_total_gb: number;
   vram_used_gb: number;
   vram_total_gb: number;
+  cpu_percent?: number | null;
+  disks?: DiskUsage[];
+  net?: NetUsage | null;
+  uptime_seconds?: number | null;
 }
 
 export async function fetchSystemResources(): Promise<SystemResources | null> {
@@ -702,6 +720,22 @@ export async function fetchSystemResources(): Promise<SystemResources | null> {
     const res = await fetch('/api/system/resources');
     if (!res.ok) return null;
     return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export interface UpdateVersionsPayload {
+  success: boolean;
+  versions?: UpdateVersions;
+}
+
+export async function fetchUpdateVersions(): Promise<UpdateVersions | null> {
+  try {
+    const res = await fetch('/api/updates/versions', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as UpdateVersionsPayload;
+    return data.versions ?? null;
   } catch {
     return null;
   }

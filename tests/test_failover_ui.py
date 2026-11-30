@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Lane4 FAILOVER (issue #109, R-052/R-053): UI-wiring и docs-контракты (source-level, как tests/test_skills_ui.py).
 
-FailoverTab.tsx + TabId 'failover' в types/index.ts + таб в App.tsx + кнопка в Header.tsx +
+FailoverTab.tsx + TabId 'failover' в types/index.ts + таб в App.tsx + кнопка в SideRail.tsx +
 роутер в api/__init__.py (ALL_ROUTERS) + seed data/router/ + .gitignore runtime + docs/FAILOVER.md +
 ROADMAP_CONSOLIDATED §5.2 R-052/R-053 DONE + §13 LANE4-FAILOVER + CHANGELOG append.
 Запуск: python -m pytest tests/test_failover_ui.py -q
@@ -32,8 +32,8 @@ def test_app_registers_failover_tab_and_type():
     assert "| 'failover'" in types
     for t in ('FailoverStatusResponse', 'FailoverExplainResponse', 'FailoverRunResponse', 'FailoverJournalEntry', 'FailoverTier'):
         assert t in types, f'types/index.ts: нет {t}'
-    header = _read('src/components/layout/Header.tsx')
-    assert "setActiveTab('failover')" in header
+    rail = _read('src/components/layout/SideRail.tsx')
+    assert "{ id: 'failover'" in rail
 
 
 def test_failover_router_in_all_routers():

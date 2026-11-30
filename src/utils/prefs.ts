@@ -1,0 +1,110 @@
+import { useSyncExternalStore } from 'react';
+import { storage, STORAGE_KEYS } from './storage';
+
+export type Lang = 'ru' | 'en';
+export type Theme = 'dark' | 'light';
+export type ViewMode = 'comfort' | 'compact';
+
+export interface UiBlocks {
+  rail: boolean;
+  headerDisks: boolean;
+  headerBell: boolean;
+  headerVersion: boolean;
+  headerUpdate: boolean;
+  footerMetrics: boolean;
+  footerStatus: boolean;
+}
+
+export interface UiPrefs {
+  language: Lang;
+  theme: Theme;
+  view: ViewMode;
+  railCollapsed: boolean;
+  blocks: UiBlocks;
+}
+
+export const DEFAULT_PREFS: UiPrefs = {
+  language: 'ru',
+  theme: 'dark',
+  view: 'comfort',
+  railCollapsed: false,
+  blocks: {
+    rail: true,
+    headerDisks: true,
+    headerBell: true,
+    headerVersion: true,
+    headerUpdate: true,
+    footerMetrics: true,
+    footerStatus: true,
+  },
+};
+
+function loadPrefs(): UiPrefs {
+  try {
+    const raw = storage.get(STORAGE_KEYS.UI_PREFS);
+    if (!raw) return { ...DEFAULT_PREFS, blocks: { ...DEFAULT_PREFS.blocks } };
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_PREFS,
+      ...parsed,
+      blocks: { ...DEFAULT_PREFS.blocks, ...(parsed.blocks || {}) },
+    };
+  } catch {
+    return { ...DEFAULT_PREFS, blocks: { ...DEFAULT_PREFS.blocks } };
+  }
+}
+
+let current = loadPrefs();
+const listeners = new Set<() => void>();
+
+function applyToDom(prefs: UiPrefs): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = prefs.theme;
+    document.documentElement.dataset.view = prefs.view;
+    document.documentElement.dataset.lang = prefs.language;
+  }
+}
+
+applyToDom(current);
+
+export function getPrefs(): UiPrefs {
+  return current;
+}
+
+export function subscribePrefs(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function updatePrefs(patch: Partial<Omit<UiPrefs, 'blocks'>> & { blocks?: Partial<UiBlocks> }): void {
+  current = {
+    ...current,
+    ...patch,
+    blocks: { ...current.blocks, ...(patch.blocks || {}) },
+  };
+  storage.set(STORAGE_KEYS.UI_PREFS, JSON.stringify(current));
+  applyToDom(current);
+  listeners.forEach(l => l());
+}
+
+export function usePrefs(): UiPrefs {
+  return useSyncExternalStore(subscribePrefs, getPrefs);
+}
+
+export function getSeenRemoteVersions(): string[] {
+  try {
+    const raw = storage.get(STORAGE_KEYS.SEEN_REMOTE_VERSIONS);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markRemoteVersionSeen(version: string): void {
+  const seen = getSeenRemoteVersions();
+  if (!seen.includes(version)) {
+    seen.push(version);
+    storage.set(STORAGE_KEYS.SEEN_REMOTE_VERSIONS, JSON.stringify(seen.slice(-50)));
+  }
+}

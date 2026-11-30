@@ -109,3 +109,87 @@ code {
   transform: translateY(-2px);
   box-shadow: 0 10px 30px rgba(16, 185, 129, 0.2);
 }
+
+/* ===== UI shell themes (foundation) ===== */
+:root {
+  --shell-bg: #030712;
+  --shell-panel: rgba(17, 24, 39, 0.95);
+  --shell-border: #1f2937;
+  --shell-text: #f9fafb;
+  --shell-muted: #6b7280;
+}
+
+[data-theme='light'] {
+  --shell-bg: #f3f4f6;
+  --shell-panel: rgba(255, 255, 255, 0.95);
+  --shell-border: #e5e7eb;
+  --shell-text: #111827;
+  --shell-muted: #6b7280;
+}
+
+[data-theme='light'] body {
+  background: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%);
+  color: var(--shell-text);
+}
+
+[data-theme='light'] .bg-gray-900\/95,
+[data-theme='light'] .bg-gray-900 {
+  background-color: var(--shell-panel) !important;
+}
+
+[data-theme='light'] .border-gray-800,
+[data-theme='light'] .border-gray-700 {
+  border-color: var(--shell-border) !important;
+}
+
+[data-theme='light'] .text-white,
+[data-theme='light'] .text-gray-100,
+[data-theme='light'] .text-gray-200 {
+  color: var(--shell-text) !important;
+}
+
+[data-theme='light'] .text-gray-400,
+[data-theme='light'] .text-gray-500,
+[data-theme='light'] .text-gray-600 {
+  color: var(--shell-muted) !important;
+}
+
+[data-theme='light'] .bg-gray-950,
+[data-theme='light'] .bg-gray-950\/60,
+[data-theme='light'] .bg-gray-950\/70 {
+  background-color: #ffffff !important;
+}
+
+[data-theme='light'] .bg-gray-800\/60,
+[data-theme='light'] .bg-gray-800\/50,
+[data-theme='light'] .bg-gray-800\/40,
+[data-theme='light'] .bg-gray-800 {
+  background-color: #f3f4f6 !important;
+}
+
+[data-theme='light'] .hover\:bg-gray-800\/60:hover,
+[data-theme='light'] .hover\:bg-gray-800:hover {
+  background-color: #e5e7eb !important;
+}
+
+/* Compact view density */
+[data-view='compact'] main {
+  padding-top: 0.75rem !important;
+  padding-bottom: 5.5rem !important;
+}
+
+[data-view='compact'] .space-y-5 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 0.75rem !important;
+}
+
+[data-view='compact'] .p-5 {
+  padding: 0.75rem !important;
+}
+
+[data-view='compact'] .p-4 {
+  padding: 0.625rem !important;
+}
+
+[data-view='compact'] .text-base {
+  font-size: 0.875rem !important;
+}
