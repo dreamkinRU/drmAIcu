@@ -4,6 +4,7 @@
 
 - **R-175 DOC-DRIFT-GATE DONE — PR #208 (lane50, issue #199, merge `8374f3c`, CI green 7/7):** `tests/test_docs_version_sync.py` — CI-gate дрейфа версий шапок 5 доков (README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES/HANDOFF) vs `version.py` (fail-closed, 10 тестов incl. negative).
 - **R-172 ROUTER-PROFILES DONE — PR #210 (lane49, issue #198, merge `3fe03c2`, CI green 7/7):** `core/router/profiles.py` — пресеты private/balanced/vibe_coding; `GET /api/router/profiles`; `POST /api/router/profile/select` (origin-guard + confirmation token, atomic `data/router/policy.json`, hot-reload по mtime); matrix soft-preference `local.coder`; UI-select в RouterTab; `tests/test_lane49_router_profiles.py` (10).
+- **R-171 QUOTA-LEDGER DONE — PR #218 (lane48, issue #197, merge `2763ca9`, CI green 7/7):** `core/quota/ledger.py` — SQLite ledger `data/quota/ledger.db` (usage по окнам minute/day/week, cooldown после 429, hard-stop по бюджету из settings, fail-closed corrupt БД); `GET /api/quota/summary|ledger` read-only, `POST /api/quota/reset` (origin-guard + single-use token); запись usage из router failover и `/api/task`(+stream meta); matrix skip `why=ledger:*`; CLI `drmaicu usage --csv`; панель в ProvidersTab; `tests/test_lane48_quota_ledger.py` (23).
 
 ## v4.0.1 — 30.11.2026 — owner decisions + lint-gate + актуализация документации (PR #186 merge; docs-only follow-up; HEAD `5c9bf2f`)
 

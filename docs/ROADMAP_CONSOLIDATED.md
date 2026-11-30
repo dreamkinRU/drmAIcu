@@ -334,7 +334,7 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 
 | R-ID | Направление (закрывает из §9.3) | Суть | Приоритет | Скорость | Зависимости |
 |---|---|---|---|---|---|
-| R-171 | QUOTA-LEDGER (этап 1, R-148) | Quota Ledger (SQLite): used_tokens/requests по окнам minute/day/week, hard-stop бюджета, CLI `drmaicu usage` + экспорт CSV; REST `/api/quota/*` + панель в UI; база — R-090 audit | P1 | быстро | R-090 DONE |
+| R-171 | QUOTA-LEDGER (этап 1, R-148) | Quota Ledger (SQLite): used_tokens/requests по окнам minute/day/week, hard-stop бюджета, CLI `drmaicu usage` + экспорт CSV; REST `/api/quota/*` + панель в UI; база — R-090 audit | P1 | быстро | R-090 DONE; DONE — волна 9, lane48, issue #197 → PR #218 |
 | R-172 | ROUTER-PROFILES (этап 5, R-152) | Профили политик `private`/`balanced`/`vibe_coding` в UI + hot-reload `data/router/policy.json`, переключение без рестарта | P1 | быстро | R-118 DONE, ADR-12; DONE — волна 9, lane49, issue #198 → PR #210 |
 | R-173 | TASK-BENCH (этап 2, R-149) | Набор из 20 file-based задач: цель ≥90% успеха локально без деструктивных действий; результаты — в obs-метрики и отчёт | P1 | средне | R-074/R-075, R-131 e2e |
 | R-174 | E2E-REGRESSION (этап 9, R-156) | Сквозной regression-pack по всем доменам (voice / screen / vibe / mcp / router / memory) в CI на каждый PR | P1 | средне | все lane v4.0.x DONE |
@@ -348,7 +348,7 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-182 | EDGE-REMOTE (R-065, AUTO-02) | Остаётся DEFERRED по ADR-08 (безопасность remote-режима); revisit после review Phase E — не начинать раньше R-171..R-180 | P3 | долго | ADR-08 |
 
 **Рекомендуемый порядок внедрения:** сначала «быстро + P1» — R-171, R-172, R-175 (и «быстро + P2» R-179, R-180) одной волной (~5 lane, 1 PR на lane); затем «средне» — R-173, R-174, R-176, R-177, R-178 (волны 2–3); далее «долго» — R-181 (v4.2), R-182 (DEFERRED).
-- **Волна 9 (запущена 30.11.2026):** issue #197..#206 → lane48..lane57 (PR #207..#218); **R-175, R-172 DONE** — lane50 PR #208 (`8374f3c`), lane49 PR #210 (`3fe03c2`).
+- **Волна 9 (запущена 30.11.2026):** issue #197..#206 → lane48..lane57 (PR #207..#218); **R-175, R-172, R-171 DONE** — lane50 PR #208 (`8374f3c`), lane49 PR #210 (`3fe03c2`), lane48 PR #218 (`2763ca9`).
 
 ## 10. Метрики, наблюдаемость и Definition of Done
 
@@ -539,6 +539,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | DOC-ACTUAL-401 | 30.11.2026 | Актуализация документации под v4.0.1: README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES/HANDOFF → 4.0.1 Vision (PR #10–#195, патчи 144–176, 1537 тестов (1534 passed, 3 skipped)); ROADMAP_CONSOLIDATED ред. 1.1 + новый §9.4 (план v4.1+, R-171..R-182) + эта запись; ROADMAP_ARCHIVE §9.3 → PRIORITIZED; ROADMAP.md — deprecation-notice (R-168); CHANGELOG секция v4.0.1 (CRLF); DOD_AUDIT follow-up; проверки test_docs_hygiene/test_dod_audit/test_docs_list/test_docs_api green |
 | WAVE9-LANE50-R175 | 30.11.2026 | Issue #199 → PR #208 (merge `8374f3c`, CI green 7/7): §9.4 R-175 DOC-DRIFT-GATE DONE — `tests/test_docs_version_sync.py` (CI-gate: version-бейдж в шапках README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES/HANDOFF vs `version.py`; fail-closed; 10 тестов incl. negative) |
 | WAVE9-LANE49-R172 | 30.11.2026 | Issue #198 → PR #210 (merge `3fe03c2`, CI green 7/7): §9.4 R-172 ROUTER-PROFILES DONE — `core/router/profiles.py` (3 пресета private/balanced/vibe_coding) + `GET /api/router/profiles` (read-only) + `POST /api/router/profile/select` (origin-guard + single-use WRITE token TTL 15 мин, atomic write `data/router/policy.json`, hot-reload по mtime) + matrix soft-preference `local.coder` + `profile` в trace + select в RouterTab; тесты `tests/test_lane49_router_profiles.py` (10) |
+| WAVE9-LANE48-R171 | 30.11.2026 | Issue #197 → PR #218 (merge `2763ca9`, CI green 7/7): §9.4 R-171 QUOTA-LEDGER DONE — `core/quota/ledger.py` (SQLite `data/quota/ledger.db`, окна minute/day/week, hard-stop из settings, cooldown после 429, corrupt БД → UNAVAILABLE fail-closed) + `api/routes_quota.py` (GET summary/ledger read-only; POST reset — origin-guard + single-use token) + запись usage из failover и /api/task(+stream) + matrix skip `why=ledger:*` + CLI `drmaicu usage --csv` + QuotaLedgerPanel в ProvidersTab; тесты `tests/test_lane48_quota_ledger.py` (23) |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
