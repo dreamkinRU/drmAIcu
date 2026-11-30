@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from guards import validate_url
-from .shared import CONFIG, GuardRejected, check_local_browser_request, log, load_cfg, rebuild_engine, get_engine
+from .shared import CONFIG, GuardRejected, check_local_browser_request, load_cfg, rebuild_engine, get_engine
 
 router = APIRouter()
 

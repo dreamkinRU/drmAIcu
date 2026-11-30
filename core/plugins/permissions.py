@@ -1,6 +1,5 @@
 """Permission Manager: уровни READ/WRITE/CRITICAL, выдача/отзыв (stdlib-only)."""
 import json
-import os
 import threading
 
 from .models import PermissionLevel

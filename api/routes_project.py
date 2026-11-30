@@ -65,7 +65,6 @@ def _archive_rel_entry(archive_full):
 
 
 def classify_file(name, rel, size, is_link=False):
-    r = rel.replace('\\', '/').lower()
     n = name.lower()
     # Критическое ядро
     if is_critical_rel(rel):

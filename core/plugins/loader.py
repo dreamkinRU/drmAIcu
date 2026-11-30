@@ -11,7 +11,7 @@ import tempfile
 import types
 import zipfile
 
-from .models import api_compatible, validate_manifest
+from .models import validate_manifest
 
 MAX_PACKAGE_BYTES = 50 * 1024 * 1024
 MAX_PACKAGE_FILES = 5000

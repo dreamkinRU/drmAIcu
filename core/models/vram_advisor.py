@@ -18,7 +18,6 @@ gauge `models.advisor.n_gpu_layers.last`. Read-only (никаких записе
 
 Модуль stdlib-only на import.
 """
-import math
 import re
 
 from core import obs

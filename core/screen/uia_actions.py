@@ -14,7 +14,6 @@ params.allow_system_dialog=true. Вводимый текст НИКОГДА не
 
 Модуль stdlib-only на import; comtypes/pyautogui/psutil — lazy import. В тестах — fake client/input/indexer (без Windows/экрана).
 """
-import os
 import re
 import sys
 import threading

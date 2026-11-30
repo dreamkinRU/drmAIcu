@@ -27,7 +27,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlparse
 
 from guards import atomic_write_json, load_json_storage, storage_envelope, storage_write_guard, validate_url
 from core import obs

@@ -19,7 +19,6 @@ data/vibe/checkpoints/<run_id>.json, atomic write, fail closed на unknown sche
 читает последний checkpoint с диска и продолжает с последней контрольной точки, а не с начала.
 """
 import asyncio
-import json
 import os
 import re
 import threading

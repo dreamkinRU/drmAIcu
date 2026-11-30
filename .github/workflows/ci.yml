@@ -79,7 +79,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest
+          pip install pytest pyflakes
       - name: Docs-only gate (docs/md-only PR, CI-03 path-filter)
         if: needs.change-scope.outputs.docs_only == 'true'
         run: python -m pytest tests/test_docs_hygiene.py tests/test_docs_api.py -v
@@ -105,7 +105,7 @@ jobs:
       - name: Install minimal API deps (no nicegui)
         run: |
           python -m pip install --upgrade pip
-          pip install fastapi httpx pytest ollama openai requests aiohttp
+          pip install fastapi httpx pytest pyflakes ollama openai requests aiohttp
       - name: Run integration/e2e tests
         run: python -m pytest tests/test_e2e_api.py tests/test_ci_gate.py -v
 

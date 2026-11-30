@@ -6,7 +6,6 @@
 import json
 import os
 import re
-import shutil
 from datetime import datetime
 
 from fastapi import APIRouter

@@ -1,5 +1,4 @@
 """Own the two production child processes; never kill unrelated port owners."""
-import os
 import subprocess
 import sys
 import time

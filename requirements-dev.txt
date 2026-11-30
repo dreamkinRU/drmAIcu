@@ -1,3 +1,4 @@
 # DEP-01: dev/CI-зависимости (не входят в runtime requirements.txt)
 # Использование: pip install -r requirements.txt -r requirements-dev.txt
 pytest>=8.0.0
+pyflakes>=3.2.0  # LINT-01: pyflakes-gate (tests/test_lint_gate.py)

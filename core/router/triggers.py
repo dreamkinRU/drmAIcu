@@ -18,7 +18,6 @@ ADR-12 §12.1 не меняется: только 429. Новые local-триг
 (`local_switch_triggers` в data/router/config.json, см. core/router/failover.py);
 дефолт — строгий 429-only (ADR-12 вариант A).
 """
-import re
 
 QUOTA_429 = 'quota_429'
 

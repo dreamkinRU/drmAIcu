@@ -237,8 +237,6 @@ class VisualGate:
         try:
             shot = capture(monitor=monitor)
             png = shot.get('png')
-            width = shot.get('width')
-            height = shot.get('height')
         except Exception as e:
             reason = 'capture_failed'
             _obs.emit('screen.gate.precheck', 'capture failed: %s' % str(e)[:120], level='warning')

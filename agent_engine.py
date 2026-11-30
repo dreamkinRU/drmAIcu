@@ -10,7 +10,6 @@ import time
 import ollama
 from collections import deque
 from typing import List, Dict, AsyncGenerator
-import traceback
 from version import VERSION as MASS_VERSION
 from core import obs as _obs
 from core import providers_profile as _pp
@@ -833,7 +832,6 @@ class AgentEngine:
         """B58 FIX: режим 'all' — ротационный failover по цепочке кандидатов
         от внешних к локальным. B60 FIX: явное событие ошибки со списком
         исключённых провайдеров, если не ответил ни один."""
-        start_time = time.perf_counter()
         target_provider = (provider or "ollama").lower()
         target_model = (model or "").strip()
         sys_msg = (system_prompt or "").strip() or "You are a helpful AI assistant and expert programmer. Answer clearly and concisely in the user's language. When writing code, return clean code without markdown code fences."

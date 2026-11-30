@@ -225,7 +225,6 @@ def _launch_restricted_token(argv, spec, popen_kwargs):
     dup = ctypes.c_void_p(0)
     dup_token.restype = ctypes.c_int
     dup_token.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)]
-    TOKEN_TYPE = 1  # TokenPrimary
     SECURITY_IMPERSONATION_LEVEL = 0  # SecurityAnonymous
     TokenRestricted = 3
     if not dup_token(cur, _TOKEN_DUPLICATE | _TOKEN_QUERY | _TOKEN_ASSIGN_PRIMARY | _TOKEN_ADJUST_DEFAULT,

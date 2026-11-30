@@ -6,7 +6,6 @@ Power-of-core принцип: плагин получает контролиру
 политики (§6 контракта).
 """
 import threading
-import traceback
 
 from .confirmations import ConfirmationError
 from .models import ConfirmationPolicy, PermissionLevel

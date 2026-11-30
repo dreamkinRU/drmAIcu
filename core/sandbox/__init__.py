@@ -16,7 +16,6 @@ Local-first: изоляция процессов локальная, облак�
 Runtime-хранилище — только `data/sandbox/**` (см. `data/sandbox/README.md`).
 """
 import hashlib
-import json
 import os
 import sys
 from datetime import datetime, timezone
