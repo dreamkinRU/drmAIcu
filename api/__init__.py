@@ -23,9 +23,10 @@ from .routes_vibe import router as vibe_router
 from .routes_voice import router as voice_router
 from .routes_voice_session import router as voice_session_router
 from .routes_voice_local import router as voice_local_router
+from .routes_voice_bench import router as voice_bench_router  # lane56 R-177 (issue #205)
 from .routes_local import router as local_router  # lane37 R-117
 
-ALL_ROUTERS = (agents_router, failover_router, mcp_router, patches_router, privacy_router, project_router, providers_router, quota_router, router_router, sandbox_router, screen_auto_router, screen_router, skills_marketplace_router, skills_router, system_router, updates_router, vibe_router, voice_router, voice_session_router, voice_local_router, context_router, rag_router, doctor_router, local_router, memory_router)
+ALL_ROUTERS = (agents_router, failover_router, mcp_router, patches_router, privacy_router, project_router, providers_router, quota_router, router_router, sandbox_router, screen_auto_router, screen_router, skills_marketplace_router, skills_router, system_router, updates_router, vibe_router, voice_router, voice_session_router, voice_local_router, voice_bench_router, context_router, rag_router, doctor_router, local_router, memory_router)
 
 
 
