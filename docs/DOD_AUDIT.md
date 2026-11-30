@@ -94,3 +94,4 @@
 - 30.11.2026 (волна 9, §9.4): R-174 E2E-REGRESSION DONE — lane54, issue #203 → PR #212 (merge `53979ac`): `tests/test_e2e_regression.py` (11 тестов) + CI-job `e2e-regression`.
 - 30.11.2026 (волна 9, §9.4): R-173 TASK-BENCH DONE — lane53, issue #202 → PR #216 (merge `93e6bfa`): `data/bench/tasks.json` + `core/vibe/bench.py` (worktree-изоляция, fail-closed) + `tests/test_lane53_task_bench.py` (17).
 - 30.11.2026 (волна 9, §9.4): R-176 SCREEN-STAB DONE — lane55, issue #204 → PR #217 (merge `aeff29a`): `core/screen/` (UIA-first + VLM local-first + bench + метрики; guardrails fail-closed) + `tests/test_lane55_screen_stab.py` (58).
+- 30.11.2026 (волна 9, §9.4): R-177 VOICE-QUALITY DONE — lane56, issue #205 → PR #211 (merge `45536c3`): RU-bench (`data/voice/bench/` + `core/voice/bench.py` + `api/routes_voice_bench.py`, fail-closed) + `tests/test_lane56_voice_bench.py` (9).
