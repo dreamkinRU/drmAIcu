@@ -1,5 +1,9 @@
 # drmAIcu — История изменений
 
+## v4.1.0 (в работе) — волна 9 (v4.1+, §9.4)
+
+- **R-175 DOC-DRIFT-GATE DONE — PR #208 (lane50, issue #199, merge `8374f3c`, CI green 7/7):** `tests/test_docs_version_sync.py` — CI-gate дрейфа версий шапок 5 доков (README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES/HANDOFF) vs `version.py` (fail-closed, 10 тестов incl. negative).
+
 ## v4.0.1 — 30.11.2026 — owner decisions + lint-gate + актуализация документации (PR #186 merge; docs-only follow-up; HEAD `5c9bf2f`)
 
 - **Owner decisions (§12.3/§12.5, решено владельцем 30.11.2026):**

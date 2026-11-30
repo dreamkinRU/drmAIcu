@@ -86,3 +86,4 @@
 - lane без `tests/test_laneNN*` файла (отмечены `—`) — либо docs-only lane, либо тесты под другим именем; follow-up при необходимости.
 - Вне аудита: `docs/ROADMAP_ARCHIVE.md` §9.3 (R-148..R-161) и §12 открытые вопросы — решения владельца зафиксированы 30.11.2026 (см. §12.3 note + §13 OWNER-DECISIONS).
 - 30.11.2026 (v4.0.1): owner-вопросы §12.3/§12.4/§12.5 закрыты (запись OWNER-DECISIONS в §13 ROADMAP_CONSOLIDATED; `tests/test_owner_decisions.py`); остаток R-148..R-161 (ROADMAP_ARCHIVE §9.3) приоритизирован и разбит в план v4.1+ — ROADMAP_CONSOLIDATED §9.4 (R-171..R-182, по важности и скорости внедрения); документация актуализирована под v4.0.1 (CHANGELOG секция v4.0.1).
+- 30.11.2026 (волна 9, §9.4): R-175 DOC-DRIFT-GATE DONE — lane50, issue #199 → PR #208 (merge `8374f3c`): `tests/test_docs_version_sync.py` (CI-gate версий шапок docs vs `version.py`, fail-closed, 10 тестов incl. negative).
