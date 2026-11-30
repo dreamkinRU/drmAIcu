@@ -1,12 +1,12 @@
 # drmAIcu — консолидированный план развития (ROADMAP_CONSOLIDATED)
 
-> **Редакция:** 1.0 · 28.11.2026 · **Собран из:** `docs/roadmap/ROADMAP_z.md`, `docs/roadmap/ROADMAP_chatgpt.md`, `docs/roadmap/ROADMAP_claude.txt`, `docs/roadmap/ROADMAP_kimi.md`, `docs/roadmap/ROADMAP_mistral.md` + `docs/ROADMAP.md` (редакция 1.11). `docs/roadmap/HANDOFF.md` признан устаревшим (актуальное — в `docs/HANDOFF.md`) и не участвует. `docs/ROADMAP.md` остаётся рабочим оперативным планом и этим PR не изменяется. Append-only: новые записи добавляются вниз, существующие не переписываются (ADR-15).
+> **Редакция:** 1.1 · 30.11.2026 · **Базовая версия продукта:** 4.0.1 Vision (HEAD `5c9bf2f`, PR #195 + owner decisions v4.0.1) · **Собран из:** `docs/roadmap/ROADMAP_z.md`, `docs/roadmap/ROADMAP_chatgpt.md`, `docs/roadmap/ROADMAP_claude.txt`, `docs/roadmap/ROADMAP_kimi.md`, `docs/roadmap/ROADMAP_mistral.md` + `docs/ROADMAP.md` (редакция 1.11). `docs/roadmap/HANDOFF.md` признан устаревшим (актуальное — в `docs/HANDOFF.md`) и не участвует. `docs/ROADMAP.md` остаётся рабочим оперативным планом и этим PR не изменяется. Append-only: новые записи добавляются вниз, существующие не переписываются (ADR-15).
 
 ## 0. Как читать этот документ
 
 - Задачи имеют сквозную нумерацию `R-001…R-161`; соответствие оригинальным ID источников — в [Приложении A](#приложение-a-маппинг-r-xxx--оригинальные-id).
 - ADR-01…ADR-16 сохраняют свои номера и живут в [реестре](#2-adr-реестр-adr-01-16).
-- **Статусы:** DONE / REVIEW / OPEN / AUDIT / DOING / BLOCKED / PROPOSED / DEFERRED. Все задачи Vision 4.x (Phase B–E) имеют статус PROPOSED и запускаются только после закрытия зависимостей Phase A.
+- **Статусы:** DONE / REVIEW / OPEN / AUDIT / DOING / BLOCKED / PROPOSED / DEFERRED. **Vision 4.x (Phase B–E + волны 5–8, §8–§9.2) ЗАВЕРШЁН на v4.0.0** (29.11.2026, PR #195, CI green 7/7); v4.0.1 (30.11.2026) — owner decisions (§12.3) + LINT-01 pyflakes-gate (PR #186). Открытый дальнейший план — **§9.4 (v4.1+, R-171..R-182)**.
 - **Приоритеты:** P0 (риски данных/безопасности) / P1 (ядро) / P2 (поддержка/UX) / P3 (улучшения). При расхождении источников берётся наивысший.
 - **Конфликты источников:** если 2+ источника согласны — берётся их формулировка; если большинства нет — все варианты приводятся дословно как альтернативы (см. §12).
 - Фазы B–E даны без дат (статус PROPOSED); порядок фаз фиксирован, кварталы — ориентир, не обещание.
@@ -28,7 +28,7 @@
 
 **Ключевые свойства продукта (дополнение):** Local-First · Cloud-Optional · Model-Agnostic · Task-Oriented · Observable · Permission-Governed · Recoverable · Extensible.
 
-**Целевое состояние к концу Phase E (все источники согласны):** полностью автономный голосовой агент на локальных моделях, который: принимает голосовые команды (ASR local, WER ≤ 6%); отвечает голосом (TTS local, p95 ≤ 800 ms); читает экран и файлы ПК (VLM local Qwen2-VL + OS automation + OCR); выполняет vibe-code задачи (loop с capability-aware router, first-iteration success ≥ 75%); переключается между моделями по capability + quota + VRAM (failover chain local → cloud free → cloud paid); сохраняет контекст через skills и memory (markdown-first, schema_versioned); выполняет действия с CRITICAL-уровнем только через confirmation UI (single-use tokens TTL 15 мин); работает в OS-sandbox для сторонних Python-плагинов; проходит regression tests Phase A без регрессий (300+ tests + Vision 4.x tests).
+**Статус на 30.11.2026 (v4.0.1 Vision):** целевое состояние Phase E достигнуто на v4.0.0 — локальный автономный голосовой агент на локальных моделях (целевые метрики WER/p95 TTS — R-177 в плане v4.1+), чтение экрана и файлов ПК (VLM local + OS automation), vibe-code цикл (router → patch → self-check → judge), переключение между моделями по capability+quota+VRAM, долговременная память, CRITICAL только через confirmation UI, работа в OS-sandbox, regression-тесты зелёные (1534 passed, 3 skipped из 1537). Дальнейшее развитие — §9.4.
 
 **Референсная архитектура (ASCII, источник claude):**
 
@@ -328,6 +328,27 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 Критерии успеха продукта (из §11 источника): работа с локальными моделями как с управляемым набором специализаций; автоматический выбор модели по типу задачи; локальные документы и код без облака; создание и запуск Skills; MCP-инструменты через контролируемый шлюз; агент мультиагентную работу на проектом; действия видны онлайн; diff, тесты и артефакты при изменениях; управление системой голосом; работа на экране и контроль пользователя при опасных действиях; переключение облачных моделей только по выбранным правилам и бюджету. Главный критерий — не количество моделей, а надёжность: drmAIcu помогает завершить реальные задачи при сохранении приватности, контроля и предсказуемости.
 
 
+### 9.4 Дальнейший план v4.1+ (30.11.2026) — по важности (P0..P3) и скорости внедрения
+
+База: остаток R-148..R-161 (`docs/ROADMAP_ARCHIVE.md` §9.3, PRIORITIZED) + закрытые owner-вопросы §12.3/§12.4/§12.5. Новые ID — R-171..R-182 (append-only, ADR-15). Скорость: «быстро» ≈ 1 lane (1 PR), «средне» ≈ 2–3 lane, «долго» = фаза (несколько волн).
+
+| R-ID | Направление (закрывает из §9.3) | Суть | Приоритет | Скорость | Зависимости |
+|---|---|---|---|---|---|
+| R-171 | QUOTA-LEDGER (этап 1, R-148) | Quota Ledger (SQLite): used_tokens/requests по окнам minute/day/week, hard-stop бюджета, CLI `drmaicu usage` + экспорт CSV; REST `/api/quota/*` + панель в UI; база — R-090 audit | P1 | быстро | R-090 DONE |
+| R-172 | ROUTER-PROFILES (этап 5, R-152) | Профили политик `private`/`balanced`/`vibe_coding` в UI + hot-reload `data/router/policy.json`, переключение без рестарта | P1 | быстро | R-118 DONE, ADR-12 |
+| R-173 | TASK-BENCH (этап 2, R-149) | Набор из 20 file-based задач: цель ≥90% успеха локально без деструктивных действий; результаты — в obs-метрики и отчёт | P1 | средне | R-074/R-075, R-131 e2e |
+| R-174 | E2E-REGRESSION (этап 9, R-156) | Сквозной regression-pack по всем доменам (voice / screen / vibe / mcp / router / memory) в CI на каждый PR | P1 | средне | все lane v4.0.x DONE |
+| R-175 | DOC-DRIFT-GATE (этап 14, R-161) | CI-gate: дрейф версий в README/ARCHITECTURE/USER_GUIDE vs `version.py` (сейчас ручная проверка, lane39) + no-hard-wrap уже в test_docs_hygiene | P1 | быстро | LINT-01 (PR #186) |
+| R-176 | SCREEN-STAB (этап 4, R-151) | computer_use_success_rate к целевому уровню: улучшение UIA-first, локальный VLM-tier, меньше vision-fallback | P1 | средне | R-085..R-089, R-125/R-135 DONE |
+| R-177 | VOICE-QUALITY (этап 3, R-150) | Измеримый RU-bench: WER ≤ 6% (ASR local), p95 ≤ 800 ms (TTS local); CI-bench + алерты в `/api/obs/alerts` | P2 | средне | R-107/R-108 DONE |
+| R-178 | MEMORY-PERSONA (этап 6, R-153) | Персонализация памяти агента: профили, экспорт/импорт, «забывание» по TTL; без утечек секретов (redaction) | P2 | средне | R-119 DONE, R-099 |
+| R-179 | OBS-DASHBOARD (этап 10, R-157) | Единая сводная панель «этап / срок / результат» из obs-метрик (§10.1) — read-only `/api/obs/summary` | P2 | быстро | R-123, R-094 DONE |
+| R-180 | REAUDIT-GATE (этап 11, R-158) | Регулярный DoD re-audit + CI-gate на структуру §13/DOD_AUDIT (test_dod_audit уже есть — расширить на свежесть) | P2 | быстро | R-137..R-146 DONE |
+| R-181 | SKILL-ECOSYSTEM (этапы 7–8, R-154/R-155) | Marketplace v2: подпись skill-пакетов (ADR-07), install/update/rollback, витрина; без автопубликации | P2 | долго | R-062/R-063 DONE, ADR-07 |
+| R-182 | EDGE-REMOTE (R-065, AUTO-02) | Остаётся DEFERRED по ADR-08 (безопасность remote-режима); revisit после review Phase E — не начинать раньше R-171..R-180 | P3 | долго | ADR-08 |
+
+**Рекомендуемый порядок внедрения:** сначала «быстро + P1» — R-171, R-172, R-175 (и «быстро + P2» R-179, R-180) одной волной (~5 lane, 1 PR на lane); затем «средне» — R-173, R-174, R-176, R-177, R-178 (волны 2–3); далее «долго» — R-181 (v4.2), R-182 (DEFERRED).
+
 ## 10. Метрики, наблюдаемость и Definition of Done
 
 ### 10.1 10 ключевых метрик Vision 4.x (источник: ROADMAP_z.md §18)
@@ -512,6 +533,8 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE31-RAG-DOCS | 29.11.2026 | Issue #161, ветка `vibe/lane31-rag-docs-r115-df2011` (draft PR): §9.1 R-115 PLANNED→DONE — локальный RAG по документации проекта (embeddings-индекс): `core/rag/` (`embed.py` — локальная embed-модель из model registry по purpose/имени 'embed' + Ollama `/api/embed`, ленивая загрузка, без внешних вызовов ADR-09; `index.py` — индексация `*.md` корня + `docs/` как в `/api/docs/list`, чанкинг по абзацам, индекс `data/rag/index.json` — STORAGE_CONTRACT envelope, gitignored, reindex идемпотентен по sha256; `search.py` — top-k cosine), REST `api/routes_rag.py` (`GET /api/rag/status`, read-only `POST /api/rag/search`, mutating `POST /api/rag/reindex` + origin-guard SEC-01) + append в `api/__init__.py`, `tests/test_rag_docs.py` (mock-embeddings, временная docs-папка), `docs/RAG.md`, `.gitignore` (`data/rag/`), `src/types/index.ts` (RAG-типы); CHANGELOG append (CRLF); версия НЕ повышена (владелец мерджит) |
 | LANE33-DOCTOR-E2E | 29.11.2026 | Issue #163, ветка `vibe/lane33-doctor-e2e-r127-r131-df2011` (draft PR): §9.2 R-127/R-131 BACKLOG→DONE — R-127 (OPS-01): `core/doctor.py` (строго read-only диагностика: python/node/git/ollama, порты 8080/5173, os.access на data/, размер dist/, диск, git-ветка, deps, версия; overall ok/warn/error + per-check рекомендации; бюджет ≤15 мин, таймауты subprocess ≤5 с/HTTP ≤2 с/socket ≤0.5 с) + read-only `GET /api/doctor` (`api/routes_doctor.py` + регистрация в `api/__init__.py` ALL_ROUTERS, кэш 5 с, no-store, OBS `api.doctor`) + CLI `python -m core.doctor --json`; R-131 (E2E-01): `tests/test_e2e_typical_tasks.py` — 20 типовых задач через REST (TestClient без nicegui, loopback-shim): version/status/doctor, docs/list + md read, patches list/stats/progress, plugins list/catalog/diagnostics/health, repos.status+diagnostics на fake-git-репо (install/enable/exec с loopback-Origin), screen status, screen-auto status, updates state/overview, agents capabilities, security audit + obs metrics; метрика ≥90% (18/20), skipif без ollama-пакета/git; `tests/test_doctor.py` (11: схема отчёта, обязательные проверки, read-only гарантия через снапшот tmp-ФС, REST, CLI); `src/types/index.ts` (DoctorCheck/DoctorReport/DoctorStatus); `docs/OPERATIONS.md` §7; CHANGELOG append (CRLF); версия НЕ повышена (владелец релиза) |
 | LANE39-AUDIT-HARDENING | 29.11.2026 | ветка `vibe/audit-hardening-044417` (draft PR): архитектурный аудит + харднинг — LINT-01 pyflakes-gate (`tests/test_lint_gate.py`; pyflakes в requirements-dev.txt + CI engine/integration), dead-code cleanup (неиспользуемые импорты/локалы: agent_engine.py, api/*, core/{memory,models,plugins,providers_profile,router,sandbox,screen,vibe,voice}, main.py, setup_rollback.py, launcher_supervisor.py; side-effect-вызовы сохранены), docs-дрейф шапок версий README/ARCHITECTURE/USER_GUIDE 3.19.27→3.19.30 по `version.py`; версия НЕ повышена (владелец релиза); pytest green, pyflakes-gate чист, frontend test/typecheck/build green |
+| RELEASE-4.0.1 | 30.11.2026 | v4.0.1: owner decisions (§12.3 п.1 `GET /api/providers/availability` — cloud ключи bool+квоты, local_engines + llamacpp modes; п.2 RU-only voice `language=ru` clamp; §12.5 R-073 llamacpp `engine_modes`) — `api/routes_providers.py`, `core/providers/llamacpp.py`, `core/voice/store.py` + `api/routes_voice.py`; `tests/test_owner_decisions.py` (4); PR #186 (LINT-01 pyflakes-gate + dead-code cleanup, 24 файла); bump version.py+package.json+package-lock.json → 4.0.1; DOD_AUDIT regenerated |
+| DOC-ACTUAL-401 | 30.11.2026 | Актуализация документации под v4.0.1: README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES/HANDOFF → 4.0.1 Vision (PR #10–#195, патчи 144–176, 1537 тестов (1534 passed, 3 skipped)); ROADMAP_CONSOLIDATED ред. 1.1 + новый §9.4 (план v4.1+, R-171..R-182) + эта запись; ROADMAP_ARCHIVE §9.3 → PRIORITIZED; ROADMAP.md — deprecation-notice (R-168); CHANGELOG секция v4.0.1 (CRLF); DOD_AUDIT follow-up; проверки test_docs_hygiene/test_dod_audit/test_docs_list/test_docs_api green |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 

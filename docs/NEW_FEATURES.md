@@ -1,8 +1,17 @@
 # Новые возможности drmAIcu
 
-**Версия 3.19.2 Model** · Обновлено: 27.11.2026 · PR #10–#63 и патчи 144–162
+**Версия 4.0.1 Vision** · Обновлено: 30.11.2026 · PR #10–#195 и патчи 144–176
 
 Ниже сохранена историческая хронология возможностей. Тестовый результат 88 passed относится к старому состоянию v3.6.1; текущий результат проверяется в GitHub Actions для конкретного коммита и не фиксируется здесь.
+
+## 4.0.x Vision (29–30.11.2026, PR #164–#195) — Vision 4.x complete
+- **Local-first доведён до конца**: единый Inference Router (R-096) + политики `data/router/policy.json` (R-118) + llama.cpp external/embedded (R-073) + Local Model Manager/bench/VRAM-advisor (R-095/R-097/R-098); облако — только opt-in fallback (ADR-09/ADR-16); `GET /api/providers/availability` (v4.0.1, ключи как bool).
+- **Локальный RU-only голос**: ASR faster-whisper + TTS Piper (R-107/R-108), intent (R-082), dialog/barge-in/wake word (R-084), `language=ru` clamp (v4.0.1); cloud TTS — opt-in.
+- **Computer Use**: UIA-first (R-087), guardrails (R-088), READ-контекст экрана (R-089), доменный статус (R-125/R-135).
+- **Vibe**: self-check в git-worktree песочнице (R-092), pipeline вариантов → judge (R-111), пресеты (R-122), автономные сценарии + kill-switch (R-126/R-136).
+- **Память и RAG**: `/api/memory/*` (R-119), контекст (R-113), RAG по `docs/` (R-115); алерты по метрикам obs (R-123).
+- **Безопасность**: deny-by-default для unknown permissions (R-147), DoD-аудит (`docs/DOD_AUDIT.md`, R-137..R-146), pyflakes-gate в CI (LINT-01, PR #186).
+- **Тесты**: 1537 collected (1534 passed, 3 skipped), CI green (pytest ubuntu+windows + typecheck/build/test:frontend).
 
 ## 3.18.0 Model (Update Manager)
 
