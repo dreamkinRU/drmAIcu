@@ -15,6 +15,7 @@
 - **R-176 SCREEN-STAB DONE — PR #217 (lane55, issue #204, merge `aeff29a`, CI green 7/7):** `core/screen/` — UIA-first (+select/expand/scroll, gateway WRITE+token), bbox-refined resolve (`uia_audit.py`), VLM-tier local-first (cloud opt-in), bench 8 сценариев + метрики `screen.computer_use.*` + `screen.uia_first_share`, domain targets ≥0.80/≥0.50; guardrails fail-closed; `tests/test_lane55_screen_stab.py` (58).
 - **R-174 E2E-REGRESSION DONE — PR #212 (lane54, issue #203, merge `53979ac`, CI green 8/8 incl. новый job):** `tests/test_e2e_regression.py` — единый fail-closed regression-pack (10 сценариев: router/quota/memory/skills/voice/screen/mcp/vibe/providers/obs) + job `e2e-regression` в CI (slim-deps, skip на docs-only).
 - **R-180 REAUDIT-GATE DONE — PR #207 (lane52, issue #201, merge `a875f2e`, CI green 7/7):** `tests/test_dod_audit.py` append — CI-gate свежести §13/DOD_AUDIT (RELEASE-<VERSION> vs `version.py`, валидные даты/ссылки LANE-строк, покрытие DOD_AUDIT, fail-closed); 6 новых тестов.
+- **MONITOR-2 (PR #221, merge `f11d348`, CI green 8/8):** `studio/monitor/` — focus-only скан (`dreamkinRU/drmAIcu` по умолчанию, опц. `repos`); без листинга всех репо owner; workspace secret `github_token` → `GITHUB_TOKEN` привязан к деплою `drmaicu-monitor` (authenticated=true).
 
 ## v4.0.1 — 30.11.2026 — owner decisions + lint-gate + актуализация документации (PR #186 merge; docs-only follow-up; HEAD `5c9bf2f`)
 
