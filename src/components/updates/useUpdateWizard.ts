@@ -99,7 +99,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
           setVersionError(false);
         }
       } catch {
-        if (!stopped) { setVersions(null); setVersionError(true); }
+        if (!stopped) setVersionError(true);
       }
       if (!stopped) timer = window.setTimeout(poll, 5000);
     }

@@ -41,3 +41,21 @@ def test_header_update_button_own_border_progress():
 def test_updates_progress_bar_thinner():
     uh = _read("src/components/updates/UpdateHeader.tsx")
     assert "h-[2px]" in uh and "h-[3px]" not in uh
+
+
+def test_updates_wizard_keeps_versions_on_poll_error():
+    wiz = _read("src/components/updates/useUpdateWizard.ts")
+    assert "setVersions(null)" not in wiz
+    assert "setVersionError(true)" in wiz
+
+
+def test_updates_wizard_has_no_horizontal_progress_strip():
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    assert "ProgressBar" not in header
+    assert "h-[2px]" in header
+
+
+def test_design_row_chip_green_when_configured():
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    i = header.index("UI shell")
+    assert "tone: 'ok'" in header[i:i + 600]

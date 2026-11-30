@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v4.1.4 — 30.11.2026 — UI-WIZARD-FIXES: нет «—» при npm ci, убран горизонтальный ProgressBar, чип Дизайн зелёный
+
+- **UI-WIZARD-FIXES**: useUpdateWizard при ошибке полла не сбрасывает versions (carry-forward); из «Мастер обновления» удалена горизонтальная полоса прогресса шага (ProgressBar), текстовый статус остался, верхняя 2px полоска отсчёта на месте; чип «Дизайн · UI shell» зелёный; UI-gate +3 (8/8)
+
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.4; бейджи 5 доков → 4.1.4 (R-175)
+
 ## v4.1.3 — 30.11.2026 — утверждённый UI shell: микроблок V1, дуга по рамке кнопки B1, динамический подвал
 
 - **UI-SHELL-APPROVED**: подвал — динамическая высота по блокам footerMetrics/footerStatus (`footerHeightPx`, 36px/ряд; TabLayout/тосты от той же высоты), сегменты метрик с подложкой без рамки; шапка — MicBadge перед PRIVACY OFF (широкий блок 120px, чёрный фон, белая/красная иконка, зелёный уровень с точкой; клик = полное выключение микрофона, stop() треков); зелёная sync-кнопка с прогресс-дугой по собственной рамке (emerald #34d399, 10с по часовой) при отсутствии обновлений; amber-пилюля с пилюльным контуром при наличии; полоска автопроверки Updates 3px→2px; UI-gate тесты +5
@@ -1102,3 +1108,4 @@
 - **CI-FLAKY-FIX** (30.11.2026 — ветка `vibe/fix-flaky-model-manager-test-c8d0a0`): починен flaky `test_unknown_schema_fail_closed_no_overwrite` (падал на ubuntu-full CI run 46495860615) — убран фоновый download-поток из теста (гонка `_save` vs прямой перезаписи state-файла), теперь `m._save()`; 5/5 прогонов green
 - **UI-AUTOCHECK-REFRESH** (30.11.2026 — ветка `vibe/updates-autocheck-refresh-c8d0a0`, без PR): автопроверка версий теперь реально опрашивает GitHub — GET /api/updates/versions → `versions(refresh_remote=True)` → throttled `git ls-remote` + `fetch` только при сдвиге origin/main (busy-guard, never raises, офлайн → кэш); toast о новой версии и проверка при перезагрузке снова работают; тесты +4 (7/7 green)
 - **UI-SHELL-APPROVED** (30.11.2026 — ветка `vibe/shell-mic-footer-c8d0a0`, без PR): подвал — динамическая высота по блокам + подложка сегментов метрик; шапка — широкий микроблок (белая/красная иконка, зелёный уровень, клик = полное выключение микрофона), зелёная кнопка с прогресс-дугой по собственной рамке (emerald, 10с), amber-пилюля с пилюльным контуром при обновлении; полоска Updates 2px; UI-gate тесты +5
+- **UI-WIZARD-FIXES** (30.11.2026 — ветка `vibe/updates-wizard-fixes-c8d0a0`, без PR): мастер обновления больше не сбрасывает версии в «—» при недоступности бэкенда во время npm ci (carry-forward в useUpdateWizard); удалена горизонтальная полоса прогресса шага; чип «Дизайн · UI shell» зелёный; UI-gate +3
