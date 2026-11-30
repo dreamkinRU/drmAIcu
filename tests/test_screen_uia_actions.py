@@ -408,7 +408,8 @@ def test_status_shape(tmp_path):
     st = acts.status()
     assert st['autonomous'] is False
     assert {a['id'] for a in st['actions']} == {'screen.uia.click', 'screen.uia.double_click',
-                                                'screen.uia.type', 'screen.uia.hotkey'}
+                                                'screen.uia.type', 'screen.uia.hotkey',
+                                                'screen.uia.select', 'screen.uia.expand', 'screen.uia.scroll'}  # lane55 R-176: +select/expand/scroll
     assert st['backends']['index']['available'] is True
     assert st['rate']['max_per_minute'] == 30 and st['limits']['max_nodes'] == 600
 

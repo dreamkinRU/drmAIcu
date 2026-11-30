@@ -13,6 +13,11 @@ Rate limit: min_interval_sec (throttle) + max_per_minute (скользящее �
 params.allow_system_dialog=true. Вводимый текст НИКОГДА не пишется в журнал/OBS (только длина), redaction SEC-02.
 
 Модуль stdlib-only на import; comtypes/pyautogui/psutil — lazy import. В тестах — fake client/input/indexer (без Windows/экрана).
+
+lane55 SCREEN-STAB (issue #204, R-176): + action types select / expand / scroll (UIA patterns
+SelectionItem/Toggle, ExpandCollapse, Scroll) + hotkey combos; resolve vision-index -> UIA
+с bbox-refinement (uia_audit.pick_best_candidate по bbox_abs); метрика screen.uia_first_share;
+guardrails в пайплайн действия (fail-closed, если policy-файл существует: unknown -> block).
 """
 import re
 import sys
@@ -25,11 +30,21 @@ from core import obs as _obs
 from core import screen as _screen
 from core.screen import automation as _automation
 from core.screen import gate as _gate
+from core.screen import guardrails as _guardrails
 from core.screen import index as _index
+from core.screen import uia_audit as _uia_audit
 
 # UIA pattern IDs (UIAutomationClient.h) — числовые константы, чтобы не тянуть comtypes на import.
 UIA_PATTERN_INVOKE = 10000
 UIA_PATTERN_VALUE = 10002
+UIA_PATTERN_SCROLL = 10004
+UIA_PATTERN_EXPAND_COLLAPSE = 10005
+UIA_PATTERN_SELECTION_ITEM = 10010
+UIA_PATTERN_TOGGLE = 10015
+
+# UIA ScrollAmount (UIAutomationClient.h)
+UIA_SCROLL_LARGE_INCREMENT = 0
+UIA_SCROLL_LARGE_DECREMENT = 1
 
 TREE_SCOPE_CHILDREN = 2
 
@@ -48,6 +63,7 @@ DEFAULT_LIMITS = {
     'max_per_minute': 30,
     'max_text_len': _automation.MAX_TEXT_LEN,
     'max_keys': 4,
+    'max_scroll_amount': 100,
     'index_refresh': True,
 }
 
@@ -60,6 +76,13 @@ UIA_ACTION_SPECS = {
                      'description': 'UIA-first ввод текста в элемент (Value pattern → SetValue, иначе focus + typewrite); password-поле → allow_password_field'},
     'hotkey':       {'permission': 'screen.write', 'keys': True, 'pattern': None, 'double': False,
                      'description': 'Горячая клавиша (keys из allowlist, input backend)'},
+    # lane55 R-176 (issue #204): + action types select / expand / scroll
+    'select':       {'permission': 'screen.write', 'point': True, 'patterns': ('SelectionItem', 'Toggle', 'Invoke'),
+                     'description': 'UIA-first выбор элемента списка/комбо/вкладки (SelectionItem.Select → Toggle → Invoke; иначе клик по координатам)'},
+    'expand':       {'permission': 'screen.write', 'point': True, 'pattern': 'ExpandCollapse',
+                     'description': 'UIA-first раскрытие/сворачивание узла (ExpandCollapse pattern; params.collapse=true → Collapse; иначе клик по координатам)'},
+    'scroll':       {'permission': 'screen.write', 'point': True, 'point_optional': True, 'scroll': True, 'pattern': 'Scroll',
+                     'description': 'UIA-first скролл (Scroll pattern; опц. target/x/y — позиция курсора; иначе input backend по amount)'},
 }
 
 
@@ -97,6 +120,11 @@ def capability_schema(action):
     if spec.get('keys'):
         props['keys'] = {'type': 'array', 'minItems': 1, 'maxItems': DEFAULT_LIMITS['max_keys'],
                          'items': {'type': 'string'}}
+    if spec.get('scroll'):
+        lim = int(DEFAULT_LIMITS['max_scroll_amount'])
+        props['amount'] = {'type': 'number', 'minimum': -lim, 'maximum': lim}
+    if action == 'expand':
+        props['collapse'] = {'type': 'boolean'}
     return {'type': 'object', 'properties': props}
 
 
@@ -112,7 +140,7 @@ def validate_uia_params(action, params, width=None, height=None, limits=None):
         errors.append('autonomous mode is disabled (no autonomous execution)')
     has_xy = params.get('x') is not None and params.get('y') is not None
     target = str(params.get('target') or '').strip()
-    if spec.get('point') and not has_xy and not target:
+    if spec.get('point') and not spec.get('point_optional') and not has_xy and not target:
         errors.append('point action requires x/y or target')
     if spec.get('text') and not target and not has_xy:
         pass  # type без target — ввод в текущий focus (разрешено)
@@ -138,6 +166,15 @@ def validate_uia_params(action, params, width=None, height=None, limits=None):
             for k in keys:
                 if str(k).lower() not in _automation.KEYS:
                     errors.append('key not in allowlist: %r' % (k,))
+    if spec.get('scroll'):
+        amount = params.get('amount')
+        lim = float(limits.get('max_scroll_amount', 100))
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+            errors.append('amount required (number -%d..%d)' % (lim, lim))
+        elif not (-lim <= float(amount) <= lim):
+            errors.append('amount out of range (-%d..%d)' % (lim, lim))
+    if action == 'expand' and 'collapse' in params and not isinstance(params['collapse'], bool):
+        errors.append('collapse must be bool')
     return errors
 
 
@@ -293,6 +330,95 @@ class UIAActionClient:
         except Exception:
             return False
 
+    def find_candidates(self, needles):
+        """
+        R-176: все кандидаты BFS (score > 0), отсортированные по score desc:
+        [{'el', 'info', 'score'}]. Для bbox-refinement (uia_audit.pick_best_candidate).
+        """
+        needles = [_gate.normalize(n) for n in (needles or []) if _gate.normalize(n)]
+        if not needles:
+            return []
+        root = self._client.GetRootElement()
+        queue = [(root, 0)]
+        visited = 0
+        out = []
+        while queue and visited < self._max_nodes:
+            el, depth = queue.pop(0)
+            visited += 1
+            info = _automation.UIABackend._el_info(el, depth)
+            score = 0.0
+            for n in needles:
+                score = max(score, _score_info(info, n))
+            if score > 0:
+                out.append({'el': el, 'info': info, 'score': score})
+            if depth < self._max_depth:
+                try:
+                    for child in el.FindAll(TREE_SCOPE_CHILDREN, self._client.CreateTrueCondition()):
+                        queue.append((child, depth + 1))
+                except Exception:
+                    pass
+        out.sort(key=lambda c: c['score'], reverse=True)
+        return out
+
+    def select(self, el):
+        """
+        R-176 UIA Select: SelectionItem.Select() -> Toggle.Toggle() -> Invoke(). -> 'select'|'toggle'|'invoke' | None."""
+        for pid, kind in ((UIA_PATTERN_SELECTION_ITEM, 'select'), (UIA_PATTERN_TOGGLE, 'toggle'),
+                          (UIA_PATTERN_INVOKE, 'invoke')):
+            p = self._pattern(el, pid)
+            if p is None:
+                continue
+            try:
+                if kind == 'select':
+                    p.Select()
+                elif kind == 'toggle':
+                    p.Toggle()
+                else:
+                    p.Invoke()
+                return kind
+            except Exception:
+                continue
+        return None
+
+    def expand(self, el, collapse=False):
+        """R-176 UIA ExpandCollapse: Expand() | Collapse(). -> bool."""
+        p = self._pattern(el, UIA_PATTERN_EXPAND_COLLAPSE)
+        if p is None:
+            return False
+        try:
+            if collapse:
+                p.Collapse()
+            else:
+                p.Expand()
+            return True
+        except Exception:
+            return False
+
+    def scroll(self, el, amount):
+        """
+        R-176 UIA Scroll pattern: Scroll(0, LargeIncrement|LargeDecrement) по знаку amount;
+        fallback SetScrollPercent(-1, 0|100). -> bool."""
+        p = self._pattern(el, UIA_PATTERN_SCROLL)
+        if p is None:
+            return False
+        try:
+            a = int(amount)
+        except (TypeError, ValueError):
+            return False
+        if a == 0:
+            return False
+        vertical = UIA_SCROLL_LARGE_INCREMENT if a > 0 else UIA_SCROLL_LARGE_DECREMENT
+        try:
+            p.Scroll(0, vertical)
+            return True
+        except Exception:
+            pass
+        try:
+            p.SetScrollPercent(-1, 100 if a > 0 else 0)
+            return True
+        except Exception:
+            return False
+
 
 class UIAActions:
     """
@@ -407,6 +533,7 @@ class UIAActions:
             'rate': self.rate_status(),
             'abort_set': self._abort.is_set(),
             'autonomous': False,
+            'uia_first_share': uia_first_share(),
         }
 
     # --- abort / rate limit --------------------------------------------------
@@ -479,7 +606,13 @@ class UIAActions:
         uia = self._uia()
         if uia is not None:
             try:
-                found = uia.find(needles)
+                if match is not None and match.get('bbox_abs'):
+                    # R-176: vision-index bbox_abs -> bbox-refinement среди UIA-кандидатов
+                    found = _uia_audit.pick_best_candidate(
+                        uia.find_candidates(needles), match.get('bbox_abs'),
+                        min_score=float(self._cfg['match_min_score']))
+                else:
+                    found = uia.find(needles)
             except Exception:
                 found = None
             if found is not None and found['score'] >= float(self._cfg['match_min_score']):
@@ -530,6 +663,12 @@ class UIAActions:
             plan['password_field'] = is_password_field(info)
         if spec.get('keys'):
             plan['keys'] = [str(k).lower() for k in (params.get('keys') or [])]
+        if spec.get('patterns') and resolved and resolved.get('backend') == 'uia':
+            plan['patterns'] = list(spec['patterns'])
+        if spec.get('scroll'):
+            plan['amount'] = params.get('amount')
+        if action == 'expand':
+            plan['collapse'] = bool(params.get('collapse'))
         return plan
 
     def execute(self, action, params=None):
@@ -563,8 +702,9 @@ class UIAActions:
                     'rate': self.rate_status()}
 
         target = str(params.get('target') or '').strip() or None
+        has_xy = params.get('x') is not None and params.get('y') is not None
         resolved = None
-        if spec.get('point') or (spec.get('text') and target):
+        if (spec.get('point') and (target or has_xy)) or (spec.get('text') and target):
             resolved = self.resolve(target=target, x=params.get('x'), y=params.get('y'), monitor=monitor)
             if resolved.get('backend') is None:
                 _obs.inc('screen.uia.action', action=action, result='error')
@@ -574,6 +714,9 @@ class UIAActions:
                                  % (target, not resolved.get('uia_available'), resolved.get('index_match') is not None),
                         'resolution': public_resolution(resolved)}
             _obs.inc('screen.uia.resolve', backend=resolved.get('backend'))
+            share = uia_first_share()
+            if share is not None:
+                _obs.gauge('screen.uia_first_share', share)
 
         # safety heuristics
         info = (resolved or {}).get('element') or {}
@@ -588,6 +731,26 @@ class UIAActions:
             return {'success': False, 'code': 'password_field_blocked',
                     'error': 'target looks like a password field — set allow_password_field=true to override (still requires confirmation)',
                     'resolution': public_resolution(resolved)}
+
+        # R-176: guardrails в пайплайн действия — fail-closed, если policy-файл существует
+        # (state != MISSING; corrupt/unknown schema -> дефолты unknown='block'). Violation ->
+        # OBS screen.guardrails.violation + journal (внутри guardrails.check_action) + block.
+        try:
+            _pol, gstate, _gerr = _guardrails.load_policy_state(self._base_dir)
+        except Exception:
+            gstate = 'MISSING'
+        if gstate and gstate != 'MISSING':
+            ctx = {'element': info}
+            if proc:
+                ctx['process'] = proc
+            verdict = _guardrails.check_action(action, params, context=ctx, base_dir=self._base_dir)
+            if not verdict.get('allowed'):
+                _obs.inc('screen.uia.action', action=action, result='blocked')
+                self._journal(action, 'blocked', None, resolved, params, t0)
+                return {'success': False, 'code': 'guardrails_blocked',
+                        'reasons': verdict.get('reasons') or [],
+                        'error': 'guardrails blocked: %s' % ', '.join(verdict.get('reasons') or []),
+                        'resolution': public_resolution(resolved)}
 
         dry_run = bool(params.get('dry_run'))
         plan = self._plan(action, params, resolved)
@@ -664,6 +827,53 @@ class UIAActions:
             if action == 'hotkey':
                 inp.hotkey([str(k).lower() for k in (params.get('keys') or [])])
                 return {'success': True, 'backend': 'input'}
+            if action == 'select':
+                el = resolved.get('el')
+                if backend == 'uia' and el is not None:
+                    uia = self._uia()
+                    if uia is not None:
+                        how = uia.select(el)
+                        if how:
+                            return {'success': True, 'backend': 'uia-' + how}
+                    if point is not None:
+                        inp.click(point[0], point[1], button=params.get('button') or 'left')
+                        return {'success': True, 'backend': 'uia-coords'}
+                    return {'success': False, 'error': 'uia element has no Select/Toggle/Invoke pattern and no rect'}
+                if point is None:
+                    return {'success': False, 'error': 'no point resolved'}
+                inp.click(point[0], point[1], button=params.get('button') or 'left')
+                return {'success': True, 'backend': backend or 'coords'}
+            if action == 'expand':
+                el = resolved.get('el')
+                collapse = bool(params.get('collapse'))
+                if backend == 'uia' and el is not None:
+                    uia = self._uia()
+                    if uia is not None and uia.expand(el, collapse=collapse):
+                        return {'success': True, 'backend': 'uia-expand'}
+                    if point is not None:
+                        inp.click(point[0], point[1], button=params.get('button') or 'left')
+                        return {'success': True, 'backend': 'uia-coords'}
+                    return {'success': False, 'error': 'uia element has no ExpandCollapse pattern and no rect'}
+                if point is None:
+                    return {'success': False, 'error': 'no point resolved'}
+                inp.click(point[0], point[1], button=params.get('button') or 'left')
+                return {'success': True, 'backend': backend or 'coords'}
+            if action == 'scroll':
+                try:
+                    amount = int(params.get('amount') or 0)
+                except (TypeError, ValueError):
+                    return {'success': False, 'error': 'amount must be int'}
+                el = resolved.get('el')
+                if backend == 'uia' and el is not None:
+                    uia = self._uia()
+                    if uia is not None and uia.scroll(el, amount):
+                        return {'success': True, 'backend': 'uia-scroll'}
+                px = point[0] if point is not None else params.get('x')
+                py = point[1] if point is not None else params.get('y')
+                inp.scroll(amount, x=px, y=py)
+                if point is not None:
+                    return {'success': True, 'backend': 'uia-coords' if backend == 'uia' else backend}
+                return {'success': True, 'backend': 'input'}
             return {'success': False, 'error': 'unknown action: %r' % (action,)}
         except Exception as e:
             return {'success': False, 'error': str(e)[:200]}
@@ -705,6 +915,22 @@ class UIAActions:
                 description=spec['description'], source='builtin:screen-uia2'))
             registered.append(cid)
         return sorted(registered)
+
+
+def uia_first_share(snap=None):
+    """
+    R-176: доля UIA-first резолюций среди target-based резолюций из OBS counters
+    (screen.uia.resolve:backend=...): uia / (uia + index + vision). -> float 0..1 | None (нет данных)."""
+    snap = snap if snap is not None else _obs.snapshot_metrics()
+    counters = snap.get('counters') or {}
+
+    def _c(backend):
+        return int(counters.get('screen.uia.resolve:backend=' + backend, 0) or 0)
+
+    uia = _c('uia')
+    fallback = _c('index') + _c('vision')
+    total = uia + fallback
+    return round(uia / total, 4) if total else None
 
 
 _ACTIONS = None

@@ -35,6 +35,7 @@ DEFAULT_CONFIG = {
     },
     'vision': {
         'preferred_tier': 'small',
+        'allow_cloud': False,  # lane55 R-176: local VLM first, cloud — только opt-in
         'max_image_px': 1920,
         'vram_evict_threshold': 0.85,
         'unload_after_run': True,

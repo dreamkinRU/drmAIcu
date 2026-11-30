@@ -413,4 +413,80 @@ def read_context(base_dir=None, client_factory=None, max_windows=None, max_depth
     return ctx
 
 
+# ---------------------------------------------------------------------------
+# lane55 SCREEN-STAB (issue #204): R-176 — resolve vision-index -> UIA с bbox-refinement.
+# Когда vision-index match имеет bbox_abs, несколько UIA-элементов могут совпасть по
+# имени; выбираем кандидата с max (name-score + 0.3 * IoU(rect, bbox_abs)) — fail-closed
+# по min_score (ниже порога — None, дальше vision-fallback, без падения).
+# ---------------------------------------------------------------------------
+
+
+def _rect_list(rect):
+    """rect dict {'left','top','right','bottom'} | [x0,y0,x1,y1] -> [x0,y0,x1,y1] | None."""
+    if isinstance(rect, dict):
+        try:
+            return [float(rect['left']), float(rect['top']), float(rect['right']), float(rect['bottom'])]
+        except (KeyError, TypeError, ValueError):
+            return None
+    if isinstance(rect, (list, tuple)) and len(rect) == 4:
+        try:
+            return [float(v) for v in rect]
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def bbox_iou(a, b):
+    """
+    IoU двух прямоугольников [x0, y0, x1, y1] (или rect-dict) -> float 0..1 | None при невалидном."""
+    ra, rb = _rect_list(a), _rect_list(b)
+    if ra is None or rb is None:
+        return None
+    x0 = max(ra[0], rb[0])
+    y0 = max(ra[1], rb[1])
+    x1 = min(ra[2], rb[2])
+    y1 = min(ra[3], rb[3])
+    inter = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    area_a = max(0.0, ra[2] - ra[0]) * max(0.0, ra[3] - ra[1])
+    area_b = max(0.0, rb[2] - rb[0]) * max(0.0, rb[3] - rb[1])
+    union = area_a + area_b - inter
+    if union <= 0:
+        return None
+    return round(inter / union, 4)
+
+
+def refine_score(score, rect, bbox_abs):
+    """
+    Комбинированный score: name/automation-id score + бонус 0.3 * IoU с vision bbox_abs
+    (без cap — бонус различает дубликаты с одинаковым name-score). Без bbox_abs — исходный score."""
+    score = float(score or 0.0)
+    iou = bbox_iou(rect, bbox_abs)
+    if iou is None:
+        return round(score, 4)
+    return round(score + 0.3 * iou, 4)
+
+
+def pick_best_candidate(candidates, bbox_abs=None, min_score=0.5):
+    """
+    R-176: из кандидатов UIAActionClient.find_candidates выбирает лучшего по refined score
+    (vision bbox_abs). -> {'el','info','score','refined': True} | None (score < min_score)."""
+    best = None
+    for cand in candidates or []:
+        if not isinstance(cand, dict):
+            continue
+        info = cand.get('info') or {}
+        refined = refine_score(cand.get('score') or 0.0, info.get('rect'), bbox_abs)
+        if best is None or refined > best[0]:
+            best = (refined, cand)
+    if best is None:
+        return None
+    score, cand = best
+    if score < float(min_score):
+        return None
+    out = dict(cand)
+    out['score'] = round(score, 3)
+    out['refined'] = bool(bbox_abs)
+    return out
+
+
 _LOCK = threading.Lock()
