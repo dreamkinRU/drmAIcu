@@ -70,7 +70,7 @@ function ServiceDot({ ok, label, tooltip }: { ok: boolean | null; label: string;
   const color = ok === null ? 'bg-gray-600' : ok ? 'bg-emerald-400' : 'bg-red-400';
   return (
     <Tooltip text={tooltip} position="top">
-      <span className="flex items-center gap-1 text-[11px] text-gray-400 whitespace-nowrap">
+      <span className="flex items-center gap-1 text-xs text-gray-400 whitespace-nowrap">
         <span className={`inline-block w-1.5 h-1.5 rounded-full ${color}`} aria-hidden="true" />
         {label}
       </span>
@@ -141,7 +141,7 @@ export default function Footer(props: FooterProps) {
       {prefs.blocks.footerStatus && (
         <div className="h-9 flex items-center justify-between gap-3 px-3 overflow-hidden">
           <div className="flex items-center gap-3 min-w-0">
-            <button onClick={() => setActiveTab('logs')} className="text-[11px] text-gray-500 hover:text-emerald-400 transition-colors whitespace-nowrap">
+            <button onClick={() => setActiveTab('logs')} className="text-xs text-gray-500 hover:text-emerald-400 transition-colors whitespace-nowrap">
               ▪ {t('shell.logs')}
             </button>
             <div className="flex items-center gap-3">
@@ -151,12 +151,12 @@ export default function Footer(props: FooterProps) {
               <ServiceDot ok={agentsActive > 0} label={`${t('tab.agents')} ${agentsActive}/${agentsTotal}`} tooltip={`${t('tab.agents')}: ${agentsActive}/${agentsTotal}`} />
             </div>
             {selectedModel && (
-              <span className="text-[11px] font-mono text-gray-500 truncate max-w-[200px]" title={selectedModel}>
+              <span className="text-xs font-mono text-gray-500 truncate max-w-[200px]" title={selectedModel}>
                 {t('shell.model')}: {selectedModel}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3 text-[11px] text-gray-500 whitespace-nowrap">
+          <div className="flex items-center gap-3 text-xs text-gray-500 whitespace-nowrap">
             {lastLog && (
               <span className="font-mono truncate max-w-[340px]" title={lastLog.message}>
                 {lastLog.time} · {lastLog.message}
@@ -169,7 +169,7 @@ export default function Footer(props: FooterProps) {
               onClick={onRestart}
               disabled={restarting}
               title={t('shell.restart')}
-              className="text-[11px] px-2 h-6 rounded-md border border-[#b87e4d]/70 text-[#d8935a] hover:bg-[#1e2938] disabled:opacity-50 whitespace-nowrap"
+              className="text-xs px-2 h-6 rounded-md border border-[#b87e4d]/70 text-[#d8935a] hover:bg-[#1e2938] disabled:opacity-50 whitespace-nowrap"
             >
               {restarting ? t('shell.restarting') : `⟳ ${t('shell.restart')}`}
             </button>

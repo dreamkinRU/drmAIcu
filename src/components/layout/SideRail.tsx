@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 import type { TabId } from '../../types';
 import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
@@ -78,13 +80,33 @@ function groups(badges: RailBadges): NavGroup[] {
 
 export default function SideRail({ activeTab, setActiveTab, badges, onOpenSettings }: SideRailProps) {
   const prefs = usePrefs();
+  const asideRef = useRef<HTMLElement>(null);
   if (!prefs.blocks.rail) return null;
   const collapsed = prefs.railCollapsed;
   const navGroups = groups(badges);
 
+  const startDrag = (e: ReactMouseEvent) => {
+    if (collapsed) return;
+    e.preventDefault();
+    const rect = asideRef.current?.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      if (!rect) return;
+      const w = Math.min(420, Math.max(56, ev.clientX - rect.left));
+      updatePrefs({ railWidth: Math.round(w) });
+    };
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  };
+
   return (
     <aside
-      className={`shrink-0 border-r border-gray-800 bg-gray-900/95 backdrop-blur-md sticky top-8 self-start h-[calc(100vh-8rem)] flex flex-col transition-all duration-200 ${collapsed ? 'w-14' : 'w-60'}`}
+      ref={asideRef}
+      className="relative shrink-0 border-r border-gray-800 bg-gray-900/95 backdrop-blur-md sticky top-8 self-start flex flex-col transition-[width] duration-200"
+      style={{ width: collapsed ? 56 : prefs.railWidth, height: 'calc(100vh - 6.5rem)' }}
       aria-label="Navigation rail"
     >
       <div className={`flex ${collapsed ? 'justify-center' : 'justify-end'} p-1.5`}>
@@ -99,7 +121,7 @@ export default function SideRail({ activeTab, setActiveTab, badges, onOpenSettin
           </button>
         </Tooltip>
       </div>
-      <nav className="flex-1 overflow-y-auto px-1.5 pb-2">
+      <nav className="flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-2">
         {navGroups.map((group, gi) => (
           <div key={group.key}>
             {gi > 0 && <div className="border-t border-gray-800/80 mx-1 my-1.5" aria-hidden="true" />}
@@ -117,7 +139,7 @@ export default function SideRail({ activeTab, setActiveTab, badges, onOpenSettin
                       type="button"
                       onClick={() => setActiveTab(item.id)}
                       aria-current={active ? 'page' : undefined}
-                      className={`w-full flex items-center gap-2 h-8 rounded-md border-l-2 transition-colors ${
+                      className={`relative w-full flex items-center gap-2 h-8 rounded-md border-l-2 transition-colors ${
                         collapsed ? 'justify-center px-0' : 'px-2'
                       } ${
                         active
@@ -128,7 +150,7 @@ export default function SideRail({ activeTab, setActiveTab, badges, onOpenSettin
                       <span className={`text-sm shrink-0 ${active ? '' : group.iconClass}`} aria-hidden="true">{item.icon}</span>
                       {!collapsed && <span className="text-xs font-semibold truncate flex-1 text-left">{label}</span>}
                       {item.badge && (
-                        <span className={`text-[9px] font-mono px-1.5 py-px rounded-full ${item.badge === '!' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50' : 'bg-gray-700/70 text-gray-300'}`}>
+                        <span className={`text-[9px] font-mono rounded-full ${item.badge === '!' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50' : 'bg-gray-700/70 text-gray-300'} ${collapsed ? 'absolute -top-1 -right-0.5 px-1 min-w-[14px] h-[14px] flex items-center justify-center' : 'px-1.5 py-px'}`}>
                           {item.badge}
                         </span>
                       )}
@@ -140,6 +162,13 @@ export default function SideRail({ activeTab, setActiveTab, badges, onOpenSettin
           </div>
         ))}
       </nav>
+      <div
+        className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-cyan-500/40 z-10"
+        onMouseDown={startDrag}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Изменить ширину панели"
+      />
       <div className={`border-t border-gray-800 p-1.5 ${collapsed ? 'flex justify-center' : ''}`}>
         <Tooltip position="right" text={t('tab.settings')}>
           <button

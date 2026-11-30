@@ -3563,6 +3563,9 @@ export interface QuotaResetResponse {
   params?: { provider: string; model: string };
   reset?: { ok: boolean; provider: string; model: string; deleted_usage: number; deleted_cooldowns: number };
   correlation_id?: string;
+  error?: string;
+}
+
 // lane51 R-179 (issue #200, §9.4): OBS-DASHBOARD — read-only GET /api/obs/summary (append-only)
 export type ObsSummaryStatus = 'OK' | 'DEGRADED' | 'UNAVAILABLE';
 
