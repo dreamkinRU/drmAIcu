@@ -348,6 +348,7 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-182 | EDGE-REMOTE (R-065, AUTO-02) | Остаётся DEFERRED по ADR-08 (безопасность remote-режима); revisit после review Phase E — не начинать раньше R-171..R-180 | P3 | долго | ADR-08 |
 
 **Рекомендуемый порядок внедрения:** сначала «быстро + P1» — R-171, R-172, R-175 (и «быстро + P2» R-179, R-180) одной волной (~5 lane, 1 PR на lane); затем «средне» — R-173, R-174, R-176, R-177, R-178 (волны 2–3); далее «долго» — R-181 (v4.2), R-182 (DEFERRED).
+**Статус wave 9 (запущена 30.11.2026):** R-171..R-180 → DOING, по одному issue на агента (A1..A10): R-171→#197 (lane48), R-172→#198 (lane49), R-175→#199 (lane50), R-179→#200 (lane51), R-180→#201 (lane52), R-173→#202 (lane53), R-174→#203 (lane54), R-176→#204 (lane55), R-177→#205 (lane56), R-178→#206 (lane57). R-181/R-182 вне волны (долго / DEFERRED по ADR-08). Docs-append (§13/CHANGELOG/DOD_AUDIT) после merge — оркестратор.
 
 ## 10. Метрики, наблюдаемость и Definition of Done
 
@@ -535,6 +536,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE39-AUDIT-HARDENING | 29.11.2026 | ветка `vibe/audit-hardening-044417` (draft PR): архитектурный аудит + харднинг — LINT-01 pyflakes-gate (`tests/test_lint_gate.py`; pyflakes в requirements-dev.txt + CI engine/integration), dead-code cleanup (неиспользуемые импорты/локалы: agent_engine.py, api/*, core/{memory,models,plugins,providers_profile,router,sandbox,screen,vibe,voice}, main.py, setup_rollback.py, launcher_supervisor.py; side-effect-вызовы сохранены), docs-дрейф шапок версий README/ARCHITECTURE/USER_GUIDE 3.19.27→3.19.30 по `version.py`; версия НЕ повышена (владелец релиза); pytest green, pyflakes-gate чист, frontend test/typecheck/build green |
 | RELEASE-4.0.1 | 30.11.2026 | v4.0.1: owner decisions (§12.3 п.1 `GET /api/providers/availability` — cloud ключи bool+квоты, local_engines + llamacpp modes; п.2 RU-only voice `language=ru` clamp; §12.5 R-073 llamacpp `engine_modes`) — `api/routes_providers.py`, `core/providers/llamacpp.py`, `core/voice/store.py` + `api/routes_voice.py`; `tests/test_owner_decisions.py` (4); PR #186 (LINT-01 pyflakes-gate + dead-code cleanup, 24 файла); bump version.py+package.json+package-lock.json → 4.0.1; DOD_AUDIT regenerated |
 | DOC-ACTUAL-401 | 30.11.2026 | Актуализация документации под v4.0.1: README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES/HANDOFF → 4.0.1 Vision (PR #10–#195, патчи 144–176, 1537 тестов (1534 passed, 3 skipped)); ROADMAP_CONSOLIDATED ред. 1.1 + новый §9.4 (план v4.1+, R-171..R-182) + эта запись; ROADMAP_ARCHIVE §9.3 → PRIORITIZED; ROADMAP.md — deprecation-notice (R-168); CHANGELOG секция v4.0.1 (CRLF); DOD_AUDIT follow-up; проверки test_docs_hygiene/test_dod_audit/test_docs_list/test_docs_api green |
+| WAVE9-START | 30.11.2026 | Wave 9 (v4.1+, §9.4) запущена: R-171..R-180 → DOING, issues #197..#206, lane48..lane57 — по одному агенту на issue, отдельная ветка `vibe/laneNN-...-a233a2` + PR с `Closes #N`; R-181/R-182 вне волны (долго/DEFERRED) |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
