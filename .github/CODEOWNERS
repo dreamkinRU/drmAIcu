@@ -1,0 +1,7 @@
+# Layer-1 protection of main: every change requires review from the repo owner.
+# Agents (mistralai app) may open PRs and push branches, but merge needs this approval.
+* @dreamkinRU
+
+# CI / workflows / deploy config — owner review mandatory (covered by *, kept explicit for clarity)
+/.github/ @dreamkinRU
+/studio/ @dreamkinRU
