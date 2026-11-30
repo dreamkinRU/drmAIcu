@@ -109,6 +109,26 @@ jobs:
       - name: Run integration/e2e tests
         run: python -m pytest tests/test_e2e_api.py tests/test_ci_gate.py -v
 
+  # R-174 (lane54, issue #203): единый e2e-regression pack по всем доменам (tests/test_e2e_regression.py).
+  # Slim-deps как у integration (без nicegui); fake-бэкенды внутри pack'а (mcp_fake_server, fake-UIA, tmp DRMAICU_BASE);
+  # fail-closed — без skip. Одна OS (ubuntu), чтобы не удваивать время CI.
+  e2e-regression:
+    name: E2E regression pack (R-174)
+    needs: change-scope
+    if: needs.change-scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minimal API deps (no nicegui)
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi httpx pytest pyflakes ollama openai requests aiohttp
+      - name: Run e2e regression pack
+        run: python -m pytest tests/test_e2e_regression.py -v
+
   # OPS-01 (R-030): smoke-скрипт на реальной Windows-машине. CI только парсит его (dry), без запуска.
   ops-smoke-parse:
     name: OPS-01 smoke script parse (no run)
