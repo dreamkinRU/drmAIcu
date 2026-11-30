@@ -24,6 +24,8 @@ from urllib.parse import urlparse
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _LOCK = threading.RLock()
+_REMOTE_REFRESH_LOCK = threading.Lock()
+_REMOTE_REFRESH = {"ts": 0.0, "busy": False}
 _ALLOWED_REMOTE_HOST = "github.com"
 _ALLOWED_REMOTE_PATH = "/dreamkinRU/drmAIcu"
 _JOURNAL_DIR = os.path.join(BASE, "data", "updater")
@@ -828,10 +830,47 @@ class UpdateManager:
         except (OSError, ValueError, AttributeError):
             return {"success": True, "progress": {}}
 
-    def versions(self):
+    def refresh_remote(self, min_interval=8.0):
+        """Auto-check network probe for the polled /api/updates/versions: cheap ls-remote,
+        fetch only when the upstream head moved. Throttled + busy-guarded; never raises."""
+        now = time.monotonic()
+        with _REMOTE_REFRESH_LOCK:
+            if _REMOTE_REFRESH["busy"] or (now - _REMOTE_REFRESH["ts"]) < min_interval:
+                return False
+            _REMOTE_REFRESH["busy"] = True
+        try:
+            _branch, _upstream, remote, remote_branch = _branch_and_upstream()
+            _validate_official_remote(remote)
+            head_ref = "refs/heads/%s" % remote_branch
+            track_ref = "refs/remotes/%s/%s" % (remote, remote_branch)
+            out = _git_ok(["ls-remote", remote, head_ref], timeout=8)
+            parts = out.split()
+            remote_sha = parts[0] if parts else None
+            if not remote_sha:
+                return False
+            try:
+                local_sha = _git_ok(["rev-parse", "--verify", track_ref], timeout=5)
+            except UpdateError:
+                local_sha = None
+            if remote_sha != local_sha:
+                _git_ok(["fetch", "--no-tags", remote, remote_branch], timeout=30)
+                _REMOTE_REFRESH["ts"] = time.monotonic()
+                return True
+            _REMOTE_REFRESH["ts"] = time.monotonic()
+            return False
+        except UpdateError:
+            return False
+        finally:
+            with _REMOTE_REFRESH_LOCK:
+                _REMOTE_REFRESH["busy"] = False
+
+    def versions(self, refresh_remote=False):
         """Read local version facts without waiting for the update operation lock.
         origin/main is a cached Git ref, not a fresh network query.
+        With refresh_remote=True a throttled ls-remote probe runs first (auto-poll path).
         Включает фактическую версию статического frontend (dist/)."""
+        if refresh_remote:
+            self.refresh_remote()
         def read_ref(ref):
             try:
                 return _version_or_none(_git_ok(["rev-parse", "--verify", ref]))
