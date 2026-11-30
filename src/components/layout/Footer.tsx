@@ -3,6 +3,7 @@ import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
 import { usePrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
+import { FOOTER_ROW_H } from '../../utils/layout';
 
 interface FooterProps {
   setActiveTab: (tab: TabId) => void;
@@ -47,7 +48,7 @@ function MetricSeg({
   const values = samples.map(s => s.key);
   return (
     <Tooltip text={tooltip} position="top">
-      <div className="flex items-center gap-1.5 px-1.5 h-7 rounded-md hover:bg-gray-800/60 select-none">
+      <div className="flex items-center gap-1.5 px-1.5 h-7 rounded-md bg-gray-800/40 hover:bg-gray-800/70 select-none">
         <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wide w-14 truncate">{label}</span>
         <span className="text-xs font-mono font-bold text-gray-200 whitespace-nowrap">{value}</span>
         <Sparkline values={values} color={color} />
@@ -93,9 +94,14 @@ export default function Footer(props: FooterProps) {
   const lastNet = history.length > 1 ? history[history.length - 1].netMbps : null;
   const lastCpu = history.length > 0 ? history[history.length - 1].cpu : null;
 
+  const showMetrics = prefs.blocks.footerMetrics;
+  const showStatus = prefs.blocks.footerStatus;
+  const rows = (showMetrics ? 1 : 0) + (showStatus ? 1 : 0);
+  if (rows === 0) return null;
+
   return (
-    <footer className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-800 bg-gray-900/95 backdrop-blur-sm" style={{ height: 72 }}>
-      {prefs.blocks.footerMetrics && (
+    <footer className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-800 bg-gray-900/95 backdrop-blur-sm" style={{ height: rows * FOOTER_ROW_H }}>
+      {showMetrics && (
         <div className="h-9 flex items-center gap-1 px-3 border-b border-gray-800/70 overflow-x-auto">
           <MetricSeg
             label={t('metric.ram')}
@@ -129,7 +135,7 @@ export default function Footer(props: FooterProps) {
           />
         </div>
       )}
-      {prefs.blocks.footerStatus && (
+      {showStatus && (
         <div className="h-9 flex items-center justify-between gap-3 px-3 overflow-hidden">
           <div className="flex items-center gap-3 min-w-0">
             <button onClick={() => setActiveTab('logs')} className="text-xs text-gray-500 hover:text-emerald-400 transition-colors whitespace-nowrap">

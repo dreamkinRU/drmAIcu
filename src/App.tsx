@@ -16,6 +16,8 @@ import SideRail from './components/layout/SideRail';
 import SettingsModal from './components/layout/SettingsModal';
 import Footer from './components/layout/Footer';
 import TabLayout from './components/layout/TabLayout';
+import { usePrefs } from './utils/prefs';
+import { footerHeightPx } from './utils/layout';
 import { useVersionWatch } from './hooks/useVersionWatch';
 import { t } from './i18n';
 import ConsoleTab from './components/tabs/ConsoleTab';
@@ -131,6 +133,8 @@ export default function App() {
   const seenPatchFilesRef = useRef<Set<string>>(new Set());
   const returnTabRef = useRef<TabId | null>(null);
   const versionWatch = useVersionWatch(setActiveTab);
+  const prefs = usePrefs();
+  const footerH = footerHeightPx(prefs.blocks);
   const activeAgentsCount = agents.filter(a => a.enabled).length;
   const actionsCount = (patchStats?.pending || 0) + (versionWatch.updateAvailable ? 1 : 0);
 
@@ -224,6 +228,7 @@ export default function App() {
         actionsCount={actionsCount}
         incomingBusy={incomingBusy}
         applyingPatch={applyingPatch}
+        lastCheckAt={versionWatch.lastCheckAt}
         setActiveTab={setActiveTab}
         onIncomingUpdate={() => { setActiveTab('updates'); setIncomingRequest(n => n + 1); }}
       />
@@ -241,7 +246,7 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <TabLayout activeTab={activeTab}>
+      <TabLayout activeTab={activeTab} bottomPad={footerH + 24}>
         {activeTab === 'console' && (
           <ConsoleTab
             consolePrompt={consolePrompt}
@@ -508,7 +513,7 @@ export default function App() {
       </div>
 
       {versionWatch.toastVersion && (
-        <div className="fixed bottom-24 right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3">
+        <div className="fixed right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 }}>
           <div className="flex items-start justify-between gap-2">
             <div className="text-sm font-bold text-amber-300">⬇ {t('toast.newVersion')}: v{versionWatch.toastVersion}</div>
             <button type="button" onClick={versionWatch.dismissToast} className="text-gray-500 hover:text-white text-sm leading-none">✕</button>
@@ -580,7 +585,7 @@ export default function App() {
       )}
 
       {restarting && (
-        <div className="fixed bottom-16 right-5 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-orange-500/20 border border-orange-500/50 text-orange-300 text-sm font-bold shadow-2xl backdrop-blur-md animate-pulse">
+        <div className="fixed right-5 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-orange-500/20 border border-orange-500/50 text-orange-300 text-sm font-bold shadow-2xl backdrop-blur-md animate-pulse" style={{ bottom: footerH + 8 }}>
           <span>🔄</span>
           <span>Выполняется перезагрузка панели...</span>
         </div>

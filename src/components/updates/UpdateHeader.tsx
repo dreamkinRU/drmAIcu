@@ -122,7 +122,7 @@ export default function UpdateHeader({
   return (
     <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
       <div
-        className="h-[3px] rounded bg-gray-800 overflow-hidden"
+        className="h-[2px] rounded bg-gray-800 overflow-hidden"
         role="progressbar"
         aria-label="Автопроверка обновлений каждые 10 секунд"
         aria-valuenow={Math.round(checkPct)}

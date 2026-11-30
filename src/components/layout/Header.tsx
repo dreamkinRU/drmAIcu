@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { TabId } from '../../types';
 import Tooltip from '../ui/Tooltip';
 import PrivacyBadge from './PrivacyBadge';
+import MicBadge from './MicBadge';
+import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
 import { usePrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
@@ -14,8 +16,33 @@ interface HeaderProps {
   actionsCount: number;
   incomingBusy: boolean;
   applyingPatch: boolean;
+  lastCheckAt: number | null;
   setActiveTab: (tab: TabId) => void;
   onIncomingUpdate: () => void;
+}
+
+function BorderArc({ frac }: { frac: number }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="absolute inset-0 w-full h-full pointer-events-none">
+      <rect x="1" y="1" width="22" height="22" rx="6" stroke="#0d9488" strokeWidth="2" />
+      <rect
+        x="1" y="1" width="22" height="22" rx="6" stroke="#34d399" strokeWidth="2" strokeLinecap="round"
+        pathLength={100} strokeDasharray={`${Math.round(frac * 100)} 100`}
+      />
+    </svg>
+  );
+}
+
+function PillContour({ frac }: { frac: number }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" className="absolute -inset-[3px] w-[calc(100%+6px)] h-[calc(100%+6px)] pointer-events-none">
+      <rect x="1.5" y="1.5" width="97" height="97" rx="10" stroke="#b45309" strokeWidth="2" vectorEffect="non-scaling-stroke" opacity="0.55" />
+      <rect
+        x="1.5" y="1.5" width="97" height="97" rx="10" stroke="#fbbf24" strokeWidth="2" vectorEffect="non-scaling-stroke"
+        pathLength={100} strokeDasharray={`${Math.round(frac * 100)} 100`}
+      />
+    </svg>
+  );
 }
 
 function DiskCluster() {
@@ -77,10 +104,18 @@ function DiskCluster() {
 export default function Header(props: HeaderProps) {
   const {
     activeTab, version, remoteVersion, updateAvailable, actionsCount,
-    incomingBusy, applyingPatch, setActiveTab, onIncomingUpdate,
+    incomingBusy, applyingPatch, lastCheckAt, setActiveTab, onIncomingUpdate,
   } = props;
   const prefs = usePrefs();
   const tabLabel = t('tab.' + activeTab);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 200);
+    return () => window.clearInterval(id);
+  }, []);
+  const checkFrac = lastCheckAt
+    ? Math.min(1, Math.max(0, (now - lastCheckAt) / POLL_INTERVALS.UPDATE_CHECK))
+    : 0;
 
   return (
     <header className="h-8 bg-gray-900/95 backdrop-blur-md border-b border-gray-800 sticky top-0 z-50">
@@ -97,6 +132,7 @@ export default function Header(props: HeaderProps) {
         <div className="flex-1" />
 
         <div className="flex items-center gap-1.5">
+          <MicBadge />
           <PrivacyBadge />
           <DiskCluster />
           {prefs.blocks.headerBell && (
@@ -122,9 +158,10 @@ export default function Header(props: HeaderProps) {
               onClick={onIncomingUpdate}
               disabled={incomingBusy || applyingPatch}
               aria-label="Входящая синхронизация из GitHub"
-              className="w-6 h-6 rounded-md border border-emerald-400/60 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40 flex items-center justify-center"
+              className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center"
             >
-              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+              {!updateAvailable && <BorderArc frac={checkFrac} />}
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
             </button>
           </Tooltip>
           {prefs.blocks.headerUpdate && updateAvailable && remoteVersion && (
@@ -132,9 +169,10 @@ export default function Header(props: HeaderProps) {
               type="button"
               onClick={onIncomingUpdate}
               disabled={incomingBusy || applyingPatch}
-              className="h-6 px-2 rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
+              className="relative h-6 px-2 rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
             >
-              ⬇ {t('shell.updateTo')} v{remoteVersion}
+              <PillContour frac={checkFrac} />
+              <span className="relative">⬇ {t('shell.updateTo')} v{remoteVersion}</span>
             </button>
           )}
         </div>

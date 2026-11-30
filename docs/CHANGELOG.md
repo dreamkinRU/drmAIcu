@@ -1,5 +1,10 @@
 # drmAIcu — История изменений
 
+## v4.1.3 — 30.11.2026 — утверждённый UI shell: микроблок V1, дуга по рамке кнопки B1, динамический подвал
+
+- **UI-SHELL-APPROVED**: подвал — динамическая высота по блокам footerMetrics/footerStatus (`footerHeightPx`, 36px/ряд; TabLayout/тосты от той же высоты), сегменты метрик с подложкой без рамки; шапка — MicBadge перед PRIVACY OFF (широкий блок 120px, чёрный фон, белая/красная иконка, зелёный уровень с точкой; клик = полное выключение микрофона, stop() треков); зелёная sync-кнопка с прогресс-дугой по собственной рамке (emerald #34d399, 10с по часовой) при отсутствии обновлений; amber-пилюля с пилюльным контуром при наличии; полоска автопроверки Updates 3px→2px; UI-gate тесты +5
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.3 — автоапдейтер увидит 4.1.3 > 4.1.2; бейджи 5 доков → 4.1.3 (R-175); full pytest 1699 passed/1 skipped; tsc/build/test:frontend green
+
 ## v4.1.2 — 30.11.2026 — автопроверка версий реально опрашивает GitHub (ls-remote + fetch при сдвиге origin/main)
 
 - **UI-AUTOCHECK-REFRESH**: GET /api/updates/versions → `versions(refresh_remote=True)`; `UpdateManager.refresh_remote()` — throttled (min 8s) + busy-guard `git ls-remote` (timeout 8s), `fetch --no-tags` (timeout 30s) только при сдвиге remote-head; `_validate_official_remote`; never raises (офлайн → кэш); toast о новой версии + проверка при перезагрузке снова работают; тесты +4 (7/7 green)
@@ -1094,3 +1099,4 @@
 - **UI-NET-ENCODING-FIX** (30.11.2026 — ветка `vibe/footer-net-encoding-fix-c8d0a0`, без PR): фикс счетчика Сеть в подвале на RU Windows — win32-subprocess больше не используют `text=True`; новый `_decode_console_bytes` (UTF-16 для wmic, cp866/cp1251 для netstat/powershell) + байтовый capture во всех 6 вызовах `api/routes_system.py`; регрессионные тесты с реальными байтами cp866/UTF-16 (+3, всего 11/11 green)
 - **CI-FLAKY-FIX** (30.11.2026 — ветка `vibe/fix-flaky-model-manager-test-c8d0a0`): починен flaky `test_unknown_schema_fail_closed_no_overwrite` (падал на ubuntu-full CI run 46495860615) — убран фоновый download-поток из теста (гонка `_save` vs прямой перезаписи state-файла), теперь `m._save()`; 5/5 прогонов green
 - **UI-AUTOCHECK-REFRESH** (30.11.2026 — ветка `vibe/updates-autocheck-refresh-c8d0a0`, без PR): автопроверка версий теперь реально опрашивает GitHub — GET /api/updates/versions → `versions(refresh_remote=True)` → throttled `git ls-remote` + `fetch` только при сдвиге origin/main (busy-guard, never raises, офлайн → кэш); toast о новой версии и проверка при перезагрузке снова работают; тесты +4 (7/7 green)
+- **UI-SHELL-APPROVED** (30.11.2026 — ветка `vibe/shell-mic-footer-c8d0a0`, без PR): подвал — динамическая высота по блокам + подложка сегментов метрик; шапка — широкий микроблок (белая/красная иконка, зелёный уровень, клик = полное выключение микрофона), зелёная кнопка с прогресс-дугой по собственной рамке (emerald, 10с), amber-пилюля с пилюльным контуром при обновлении; полоска Updates 2px; UI-gate тесты +5
