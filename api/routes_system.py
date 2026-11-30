@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """api.routes_system — статус, версия, логи, ресурсы, документация, рестарт."""
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -123,9 +124,13 @@ def _get_cpu_percent():
     """CPU load %, stdlib-only; delta-based on POSIX, WMI on Windows; None when unknown."""
     try:
         if sys.platform == 'win32':
+            r = subprocess.run(['wmic', 'cpu', 'get', 'loadpercentage'], capture_output=True, text=True, timeout=4, creationflags=0x08000000)
+            vals = [int(x) for x in (r.stdout or '').split() if x.isdigit()]
+            if vals:
+                return round(float(vals[-1]), 1)
             cmd = ['powershell', '-NoProfile', '-Command',
                    '(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average']
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=4, creationflags=0x08000000)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=6, creationflags=0x08000000)
             out = (r.stdout or '').strip().replace(',', '.')
             return round(float(out), 1) if out else None
         with open('/proc/stat', encoding='ascii') as stream:
@@ -217,6 +222,22 @@ def _get_net_bytes():
         if sys.platform == 'win32':
             r = subprocess.run(['netstat', '-e'], capture_output=True, text=True, timeout=4, creationflags=0x08000000)
             lines = (r.stdout or '').splitlines()
+
+            def _cols(line):
+                return [c.strip() for c in re.split(r'\s{2,}', line.strip()) if c.strip()]
+
+            def _num(token):
+                v = token.replace(' ', '').replace(',', '')
+                return int(v) if v.isdigit() else None
+
+            def _nums(parts):
+                out = []
+                for c in parts:
+                    n = _num(c)
+                    if n is not None:
+                        out.append(n)
+                return out
+
             header_idx = None
             for i, line in enumerate(lines):
                 low = line.lower()
@@ -225,13 +246,19 @@ def _get_net_bytes():
                     break
             if header_idx is not None:
                 for line in lines[header_idx + 1:]:
-                    nums = [int(x) for x in line.split() if x.replace(',', '').isdigit()]
+                    nums = _nums(_cols(line))
+                    if len(nums) >= 2:
+                        return {'recv': nums[0], 'sent': nums[1]}
+            for line in lines:
+                low = line.lower()
+                if low.startswith('bytes') or low.startswith('байты'):
+                    nums = _nums(_cols(line))
                     if len(nums) >= 2:
                         return {'recv': nums[0], 'sent': nums[1]}
             for line in lines:
                 low = line.lower()
                 if 'received' in low or 'получено' in low:
-                    nums = [int(x) for x in line.split() if x.replace(',', '').isdigit()]
+                    nums = _nums(_cols(line))
                     if nums:
                         return {'recv': nums[0], 'sent': nums[1] if len(nums) > 1 else 0}
             return None
