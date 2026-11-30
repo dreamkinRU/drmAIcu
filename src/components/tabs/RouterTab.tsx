@@ -17,6 +17,8 @@ import type {
   LocalHealthResponse,
   RouterPolicy,
   RouterPolicyResponse,
+  RouterProfilesResponse,
+  RouterProfileSelectResponse,
 } from '../../types';
 
 async function getJson<T>(url: string): Promise<T | null> {
@@ -64,6 +66,7 @@ export default function RouterTab() {
   const [routeDef, setRouteDef] = useState<RouterRouteResponse | null>(null);
   const [localHealth, setLocalHealth] = useState<LocalHealthResponse | null>(null);
   const [policy, setPolicy] = useState<RouterPolicy | null>(null);
+  const [profiles, setProfiles] = useState<RouterProfilesResponse | null>(null);
   const [matrix, setMatrix] = useState<RouterMatrixResponse | null>(null);
   const [quota, setQuota] = useState<RouterQuotaResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -83,6 +86,8 @@ export default function RouterTab() {
     if (lh && lh.success) setLocalHealth(lh);
     const pl = await getJson<RouterPolicyResponse>('/api/router/policy');
     if (pl && pl.success) setPolicy(pl.policy);
+    const pf = await getJson<RouterProfilesResponse>('/api/router/profiles');
+    if (pf && pf.success) setProfiles(pf);
     if (rd && rd.success) setRouteDef(rd);
     const [s, m, q, t] = await Promise.all([
       getJson<RouterStatusResponse>('/api/router/status'),
@@ -162,6 +167,24 @@ export default function RouterTab() {
     void refresh();
   };
 
+  const selectProfile = async (id: string) => {
+    if (busy || !id) return;
+    setBusy(true);
+    setNotice(null);
+    let r = await postJson<RouterProfileSelectResponse>('/api/router/profile/select', { profile: id });
+    if (r && r.code === 'confirmation_required' && r.confirmation_id) {
+      r = await postJson<RouterProfileSelectResponse>('/api/router/profile/select', { profile: id, confirmation_token: r.confirmation_id });
+    }
+    setBusy(false);
+    if (r?.success) {
+      const p = profiles?.profiles.find(x => x.id === r.active);
+      setNotice(`Профиль роутера: ${r.active}${p ? ` — ${p.description}` : ''} (chain: ${(p?.chain ?? []).join(' → ')})`);
+    } else {
+      setNotice(r?.error || 'Ошибка select профиля');
+    }
+    void refresh();
+  };
+
   const runSync = async () => {
     if (busy) return;
     setBusy(true);
@@ -204,6 +227,27 @@ export default function RouterTab() {
             <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-emerald-500/10 border-emerald-500/40 text-emerald-300" title="Политика роутинга: no_cloud=ON">
               policy no-cloud ON
             </span>
+          )}
+          {profiles && (
+            <label className="flex items-center gap-1.5 text-[11px] text-gray-400" title="R-172 ROUTER-PROFILES: пресет политики роутера (запись в policy.json, hot-reload по mtime)">
+              профиль
+              <select
+                value={profiles.active ?? ''}
+                onChange={e => void selectProfile(e.target.value)}
+                disabled={busy}
+                className="bg-gray-800 border border-gray-700 rounded-lg px-2 py-1 text-[11px] text-gray-100 disabled:opacity-50"
+              >
+                <option value="" disabled>— ручная policy —</option>
+                {profiles.profiles.map(p => (
+                  <option key={p.id} value={p.id}>{p.id}{p.no_cloud ? ' · no-cloud' : ''}</option>
+                ))}
+              </select>
+              {profiles.active && (
+                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${profiles.active === 'private' ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'bg-cyan-500/10 border-cyan-500/40 text-cyan-300'}`}>
+                  active: {profiles.active}
+                </span>
+              )}
+            </label>
           )}
           {routeDef && (
             <span

@@ -117,8 +117,9 @@ async def router_simulate(request: Request):
 @router.get('/route/default')
 def router_route_default(request: Request, kind: str = 'chat'):
     """lane34 R-096: read-only — единая точка роутинга (envelope sse-v1 + decision + required caps + no-cloud флаг)."""
+    from core.router import policy as rpol
     _bind(request)
-    r = _matrix().route({'kind': kind})
+    r = _matrix().route(rpol.apply_to_task({'kind': kind}))
     return ok(**r)
 
 
@@ -160,6 +161,39 @@ async def router_policy_set(request: Request):
     r = rpol.save_policy(body if isinstance(body, dict) else {})
     return JSONResponse({'success': bool(r.get('success')), 'policy': r.get('policy'), 'error': r.get('error')},
                         status_code=200 if r.get('success') else 400)
+
+
+@router.get('/profiles')
+def router_profiles_list(request: Request):
+    """lane49 R-172 read-only: 3 preseta (private/balanced/vibe_coding) + active profile + текущая policy (hot-reload по mtime)."""
+    from core.router import profiles as rprof
+    _bind(request)
+    return ok(**rprof.list_profiles())
+
+
+@router.post('/profile/select')
+async def router_profile_select(request: Request):
+    """
+    lane49 R-172 mutating (глобальный local_origin_guard, require_origin=True): body {profile, confirmation_token?}.
+
+    WRITE во internal state: без token → 409 confirmation_required + confirmation_id (single-use, TTL 15 мин);
+    с валидным token → атомарная запись preset в data/router/policy.json + obs router.profile.selected.
+    Невалидный preset → 400 fail-closed (state не меняется).
+    """
+    from core.router import profiles as rprof
+    cid = _bind(request)
+    body = await _json(request)
+    r = rprof.select_profile(body.get('profile'), confirmation_token=body.get('confirmation_token') or None,
+                             correlation_id=cid or None)
+    code = r.get('code')
+    status = 200 if r.get('success') else (
+        400 if code == 'invalid_profile' else
+        409 if code == 'confirmation_required' else
+        422 if code == 'confirmation_invalid' else 500)
+    return JSONResponse({'success': bool(r.get('success')), 'code': code, 'error': r.get('error'),
+                         'confirmation_id': r.get('confirmation_id'), 'expires_in': r.get('expires_in'),
+                         'profile': r.get('profile'), 'active': r.get('active'), 'policy': r.get('policy')},
+                        status_code=status)
 
 
 # --- mutating (global local_origin_guard, require_origin=True) ---
