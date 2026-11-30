@@ -1,6 +1,6 @@
 # Архитектура drmAIcu
 
-**Версия 3.19.30 Model** · Обновлено: 29.11.2026 · Единый источник версии — `version.py` · PR #10–#185 и патчи 144–176
+**Версия 4.0.1 Vision** · Обновлено: 30.11.2026 · Единый источник версии — `version.py` · PR #10–#195 и патчи 144–176
 
 **Для нового исполнителя:** начните с [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md); этот документ описывает архитектуру, а текущие приоритеты и статусы задач находятся в ROADMAP_CONSOLIDATED.
 
@@ -18,6 +18,7 @@
 - **core/vibe/** (v3.19.18–20)**: vibe-цикл + checkpoint/resume (R-058) + autonomous AutoLoop (R-064, kill-switch, лимиты, `auto_loop_tasks_per_hour`). См. `docs/VIBE.md`.
 - **core/mcp/** (v3.19.16 + v3.19.22)**: MCP-адаптер + внешние серверы (`external.py`: stdio + HTTP/SSE, health, секреты через secrets-модуль, SSRF-guard), R-077/R-078. См. `docs/MCP_INTEGRATION.md`.
 - **core/providers_profile.py (v3.19.22, lane17 LOCAL-CORE, R-069..R-071)**: единый профиль провайдеров (single source of truth для `agent_engine.PROVIDER_PROTOCOL_META`, unification AI-02), политика ADR-09 local-first (cloud — opt-in `allow_cloud`), probe/health локальных серверов (SSRF-guard `guards.validate_url`), TTFT-агрегаты из `core.obs`, VRAM/resources (claims, приоритеты screen>voice>agents>router через ResourceGovernor; `unsupported ≠ 0` по OBS-01).
+- **v4.0.x Vision (29–30.11.2026, PR #164–#195)**: `core/local.py` (R-117 health локальных движков, `/api/local/health`); `core/router/` (matrix/policy/envelope/failover — R-096/R-118, `data/router/policy.json`, `/api/router/*`); `core/providers/llamacpp.py` (R-073: порт 8090 external + embedded llama-cpp-python, `engine_modes()`); `core/models/` (manager/bench/vram_advisor — R-095/R-097/R-098); `core/voice/` (intent R-082, wakeword/channel R-084, asr_local/tts_local/local_models R-107/R-108, RU-only clamp, `routes_voice_local.py`); `core/screen/` (uia R-085..R-087, guardrails R-088, read-context R-089, domain R-125); `core/memory/` + `core/rag/` (R-119/R-113/R-115, `/api/memory/*`); `core/vibe/` (selfcheck R-092, pipeline R-111, autonomy R-126); `core/mcp/domain.py` (R-121); deny-by-default — `core/plugins/permissions.py` + `guards.py` (R-147, `/api/security/permissions`); доступность — `GET /api/providers/availability` (v4.0.1, §12.3 п.1); UI — `DomainStatusPanel` (poll 15s) в McpTab/VoiceTab/ScreenTab/AutoTab, чип no-cloud и presets в RouterTab/VibeTab.
 - **core/model_registry.py (v3.19.22, lane17, R-072)**: модельный реестр (size/quant/last_used/purposes chat|vision|stt|tts|code) в `data/models/registry.json` (envelope STORAGE_CONTRACT §8.1, runtime в .gitignore); `touch()` из `agent_engine._record_run`; REST `/api/models/registry/*`, `/api/models/resources/*` в `api/routes_providers.py`; UI ModelsTab (редактор реестра + VRAM), ProvidersTab (LocalCorePanel + cloud opt-in toggle).
 - **api/routes_project.py — cleanup v2 (v3.19.22, R-165)**: `POST /api/project/cleanup-v2/scan` (скан всего проекта incl. runtime-зоны: __pycache__, *.tmp, data/**/.backups, parked) и `/apply` (safe-delete → `project_archive/cleanup-<stamp>/`, восстановимо; критическое/важное/symlink не трогаются).
 - **api/routes_screen.py — fix-backends (v3.19.22, R-164)**: `POST /api/screen/fix-backends` — pip install недостающих mss/pillow/pyautogui в текущий env + re-probe.
@@ -57,7 +58,7 @@
 - **Песочница путей**: `safe_path()` отклоняет `../` и абсолютные пути (B9).
 - **Байтовый SHA-256**: Контрольная сумма считается по байтам, файлы сохраняются с исходным типом переносов строк (B11).
 - **Ротация манифеста**: Последние 100 записей `applied` / 500 записей `history` (B14).
-- **300+ тестов**: `python -m pytest tests` покрывает все критические дефекты движка (B1–B44), включая security-регрессы (path traversal, tampered-бэкап, дубликаты `patch_id`, мусорные diff).
+- **1500+ тестов (1537 collected)**: `python -m pytest tests` покрывает все критические дефекты движка (B1–B44), включая security-регрессы (path traversal, tampered-бэкап, дубликаты `patch_id`, мусорные diff).
 
 ## Известные ограничения и долги
 - **CORS/host**: Закрыто в 3.5.3 — только localhost, `127.0.0.1`.

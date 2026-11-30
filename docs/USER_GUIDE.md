@@ -1,11 +1,11 @@
 # Руководство пользователя drmAIcu
 
-**Версия 3.19.30 Model** · Обновлено: 29.11.2026 · Включает PR #10–#185 и патчи 144–176
+**Версия 4.0.1 Vision** · Обновлено: 30.11.2026 · Включает PR #10–#195 и патчи 144–176
 
 ## Быстрый старт
 1. Запусти `launcher.bat` (он автоматически убьёт зависшие процессы, запустит ядро + UI и один раз откроет браузер).
 2. Открой http://127.0.0.1:5173 в браузере.
-3. Для теста: `python -m pytest tests -q` (ожидаемо **300 passed, 1 skipped**: движок патчей + система плагинов + гигиена MD + плагин Репозитории).
+3. Для теста: `python -m pytest tests -q` (ожидаемо **1534 passed, 3 skipped** (1537 всего): движок патчей + система плагинов + гигиена MD + плагин Репозитории).
 
 ## Основные вкладки
 
@@ -35,6 +35,13 @@
   - **Левая колонка**: список всех локальных и облачных провайдеров (**Ollama**, **Strata**, **LM Studio**, **Bionic AI**, **Groq**, **OpenRouter**, **Together AI**, **Hugging Face**, **Gemini**) с живым автообновлением статусов каждые 5 секунд (**Онлайн** / **Оффлайн** / **Выкл**) и тумблерами активности.
   - **Правая колонка — «Подключение и статус»**: поля для хоста/URL, порта и API-ключа (с кнопкой просмотра), переключатель включения и кнопки 🔍 **Проверить** / 💾 **Сохранить** (сохраняет параметры в `localStorage` и `config.json`).
   - **Правая колонка — «Доступные модели»**: список моделей выбранного провайдера (для локальных серверов `embed`-модели скрыты автоматически) с кнопкой **«Выбрать»** / индикатором **«Активна»**. Для **Ollama** также доступно поле скачивания новых моделей (`ollama pull`).
+
+### 🧭 v4.0.x Vision — роутер, модели, домены, локальный голос (30.11.2026)
+- **RouterTab**: единый Inference Router (R-096/R-118) — чип no-cloud, политики в `data/router/policy.json`, «почему выбрана эта модель» (`POST /api/router/simulate`), локальный health (`GET /api/local/health`); доступность провайдеров — `GET /api/providers/availability` (ключи — только bool+квоты, без секретов).
+- **ModelsTab**: Local Model Manager (скачивание GGUF, импорт в Ollama), bench (tok/s, TTFT), VRAM-advisor (`/api/models/advisor`, `/api/models/bench`).
+- **VoiceTab**: локальный RU-only голос (ASR faster-whisper / TTS Piper), wake word, barge-in, доменный статус `GET /api/voice/domain/status`; модели голоса — `POST /api/voice/local/download`.
+- **ScreenTab / AutoTab / McpTab**: доменные статусы (poll 15s) — `/api/screen/domain/status`, `/api/vibe/autonomy/status`, `/api/mcp/domain/status`; guardrails (R-088); autonomy + kill-switch; deny-by-default permissions (`GET /api/security/permissions`).
+- **SkillsTab / VibeTab**: запуск скиллов `POST /api/skills/run` (WRITE — с confirmation token); vibe-pipeline (варианты → self-check → judge), пресеты `/api/vibe/presets`; память — `/api/memory/*`; алерты — `/api/obs/alerts`.
 
 ### 🔄 Патчи (PATCHMASTER)
 - ИИ генерирует JSON-патч. Сохрани его в папку `patch/` или в системную папку `Загрузки` — панель обнаружит его автоматически и покажет всплывающее окно с кнопкой **«Применить»** (после применения автоматически вернёт на исходную вкладку).

@@ -1,5 +1,17 @@
 # drmAIcu — История изменений
 
+## v4.0.1 — 30.11.2026 — owner decisions + lint-gate + актуализация документации (PR #186 merge; docs-only follow-up; HEAD `5c9bf2f`)
+
+- **Owner decisions (§12.3/§12.5, решено владельцем 30.11.2026):**
+  - п.1 — доступность облачных провайдеров/ключей: read-only `GET /api/providers/availability` (cloud ключи — только bool + квоты, секреты не отдаются; `local_engines`; llamacpp modes) — `api/routes_providers.py`;
+  - п.2 — голосовой интерфейс ТОЛЬКО русский: `language=ru` clamp в `core/voice/store.py` + `/api/voice/transcribe|turn` (`api/routes_voice.py`);
+  - §12.5 R-073 — встроенный llama.cpp: `engine_modes()` (`external_server`/`embedded`) в `core/providers/llamacpp.py`, видимость в `/api/providers/availability`.
+  - Тесты: `tests/test_owner_decisions.py` (4).
+- **PR #186 (lane39 AUDIT-HARDENING, CI green 7/7):** LINT-01 pyflakes-gate (`tests/test_lint_gate.py`; pyflakes добавлен в `requirements-dev.txt` + CI engine/integration), dead-code cleanup (неиспользуемые импорты/локалы в 24 файлах), docs-дрейф версий README/ARCHITECTURE/USER_GUIDE по `version.py`.
+- **Release v4.0.1:** bump `version.py` + `package.json` + `package-lock.json` (root + `packages[""]` → 4.0.1); `docs/DOD_AUDIT.md` regenerated; ROADMAP_CONSOLIDATED §12 notes + §13 OWNER-DECISIONS.
+- **Актуализация документации (docs-only, 30.11.2026):** README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES/HANDOFF → v4.0.1 Vision (PR #10–#195, патчи 144–176, 1537 тестов (1534 passed, 3 skipped)); `docs/ROADMAP_CONSOLIDATED.md` ред. 1.1 — Vision 4.x закрыт на v4.0.0, добавлен §9.4 «Дальнейший план v4.1+» (R-171..R-182, по важности и скорости внедрения) + §13 RELEASE-4.0.1/DOC-ACTUAL-401; `docs/ROADMAP_ARCHIVE.md` §9.3 → PRIORITIZED; `docs/ROADMAP.md` — deprecation-notice (R-168); эта секция (CRLF).
+- **Проверки:** `tests/test_docs_hygiene.py`, `tests/test_dod_audit.py`, `tests/test_docs_list.py`, `tests/test_docs_api.py` — green; полный suite: 1537 collected, 1534 passed, 3 skipped.
+
 ## v4.0.0 Vision — 29.11.2026 — Vision 4.x complete (фазы B–E + домены §9.2, волна 8: lane43..lane47, issue #190..#194 → PR #195, CI green 7/7, merge в main)
 
 - **Major bump 3.19.30 → 4.0.0**: ROADMAP маппит umbrella Vision 4.x (фазы B–E, §4–§7) на v4.x; все фазы закрыты, волна 8 закрыла домены §9.2 (R-121..R-147). `version.py` + `package.json` + `package-lock.json`.

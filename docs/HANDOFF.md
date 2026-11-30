@@ -2,11 +2,16 @@
 
 **Обязательная первая точка входа:** [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md) (выполненные фазы — в [ROADMAP_ARCHIVE.md](ROADMAP_ARCHIVE.md)) — единый актуальный план разработки для каждого AI-агента и человека. Сначала прочитать ROADMAP_CONSOLIDATED и выбрать следующий ID задачи, затем этот HANDOFF и профильные контракты. Обновлять ROADMAP_CONSOLIDATED после каждого рабочего инкремента. Исторические заметки ниже не заменяют актуальную очередь.
 
-**Актуально для:** v.3.19.27 Model · 28.11.2026 · PR #10–#143 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
+**Актуально для:** v4.0.1 Vision · 30.11.2026 · PR #10–#195 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
 
 **Изменение политики (решение заказчика, 26.11.2026):** repos.sync — auto, Sync выполняется одной кнопкой без подтверждения WRITE (allowlist AUTO_CONFIRMED_CAPABILITIES в core/plugins/api.py); остальные WRITE — по-прежнему confirm.
 
 ---
+
+## 0.0 v4.0.0–v4.0.1 — Vision 4.x complete (29–30.11.2026, PR #164–#195)
+- **v4.0.0 (29.11.2026, major 3.19.30→4.0.0)**: волны 5–8 (lane24–lane47, PR #164–#195, CI green): локальный голос (R-082/R-084/R-107/R-108), llama.cpp (R-073), model manager/bench/VRAM (R-095/R-097/R-098), privacy mode (R-099), context+RAG (R-113/R-115), unified router + policy (R-096/R-118), vibe self-check + pipeline (R-092/R-111), память/пресеты/алерты (R-119/R-122/R-123), домены §9.2 (R-117..R-126), deny-by-default (R-147), DoD-аудит (R-137..R-146 → `docs/DOD_AUDIT.md`).
+- **v4.0.1 (30.11.2026)**: owner decisions §12.3 — `GET /api/providers/availability` (cloud ключи bool+квоты, local_engines + llamacpp modes), RU-only voice (`language=ru` clamp), llamacpp `engine_modes()`; PR #186 — LINT-01 pyflakes-gate + dead-code cleanup; `tests/test_owner_decisions.py` (4).
+- **Документация актуализирована 30.11.2026**: README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES/HANDOFF → v4.0.1; ROADMAP_CONSOLIDATED ред. 1.1 + новый §9.4 (дальнейший план v4.1+, R-171..R-182); CHANGELOG секция v4.0.1; ROADMAP.md — deprecation-notice. **Следующий агент: начать с ROADMAP_CONSOLIDATED, §9.4.**
 
 ## 0.1 v3.19.22 — UX wave 2 (R-163..R-167)
 
