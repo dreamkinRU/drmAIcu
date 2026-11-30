@@ -1,5 +1,10 @@
 # drmAIcu — История изменений
 
+## v4.1.2 — 30.11.2026 — автопроверка версий реально опрашивает GitHub (ls-remote + fetch при сдвиге origin/main)
+
+- **UI-AUTOCHECK-REFRESH**: GET /api/updates/versions → `versions(refresh_remote=True)`; `UpdateManager.refresh_remote()` — throttled (min 8s) + busy-guard `git ls-remote` (timeout 8s), `fetch --no-tags` (timeout 30s) только при сдвиге remote-head; `_validate_official_remote`; never raises (офлайн → кэш); toast о новой версии + проверка при перезагрузке снова работают; тесты +4 (7/7 green)
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.2 — автоапдейтер увидит 4.1.2 > 4.1.1; бейджи 5 доков → 4.1.2 (R-175); full pytest 1694 passed/1 skipped; pyflakes clean
+
 ## v4.1.1 — 30.11.2026 — footer-фиксы (CPU/Сеть в подвале) + dekod win32-консолей + flaky-тест
 
 - **UI-FOOTER-METRICS-FIX**: счетчики CPU/Сеть в подвале — win32 CPU: `wmic cpu get loadpercentage` первым, затем CIM (timeout 6s); `netstat -e`: колонки по 2+ пробелам (Bytes-группы вида "1 234 567" склеиваются) + fallback-строка Байты; фронт: carry-forward последних ненулевых cpu/netMbps; диск убран из подвала (кластер дисков остается в шапке)
