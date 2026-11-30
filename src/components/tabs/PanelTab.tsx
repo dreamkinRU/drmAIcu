@@ -1,4 +1,5 @@
 import StatusBadge from '../ui/StatusBadge';
+import ObsSummaryPanel from '../ui/ObsSummaryPanel';
 import { Agent, Provider, OllamaModel } from '../../types';
 import { PatchStats } from '../../services/api';
 
@@ -67,6 +68,8 @@ export default function PanelTab({ agents, providers, installedModels, patchStat
           </div>
         </div>
       </div>
+
+      <ObsSummaryPanel />
     </div>
   );
 }

@@ -453,6 +453,23 @@ def s_obs_metrics(request: Request):
     return JSONResponse({'success': True, 'correlation_id': cid, 'metrics': _obs.snapshot_metrics()})
 
 
+@router.get('/api/obs/summary')
+def s_obs_summary(request: Request):
+    """R-179 (lane51, issue #200, §9.4): единая read-only сводка «этап/срок/результат» — core/obs_summary.summary():
+    домены mcp/voice/screen/autonomy (R-121..R-126) + vibe-метрики (R-094) + алерты (R-123) + quotas (если R-171).
+
+    Read-only, без side-effects; статус OK/DEGRADED/UNAVAILABLE; redaction SEC-02 внутри summary();
+    fail-closed: нет данных obs → секции UNAVAILABLE, HTTP 200. Метрика `obs.summary.rendered`."""
+    cid = _obs.correlation_from_request(request)
+    _obs.bind_correlation_id(cid)
+    from core.obs_summary import summary
+    data = summary()
+    _obs.inc('obs.summary.rendered')
+    _obs.emit('api.obs.summary', 'read obs summary', level='info', correlation_id=cid,
+              path='/api/obs/summary', status=data.get('status'))
+    return JSONResponse({'success': True, 'correlation_id': cid, **data})
+
+
 @router.post('/api/system/restart')
 def s_restart():
     log('RESTART via panel', 'WARNING')

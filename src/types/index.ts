@@ -3435,3 +3435,35 @@ export interface DomainStatusResponse {
   error?: string;
   [key: string]: unknown;
 }
+
+// lane51 R-179 (issue #200, §9.4): OBS-DASHBOARD — read-only GET /api/obs/summary (append-only)
+export type ObsSummaryStatus = 'OK' | 'DEGRADED' | 'UNAVAILABLE';
+
+export interface ObsSummaryMetric {
+  metric: string;
+  value: number | null;
+  op: 'le' | 'ge';
+  threshold: number;
+  ok: boolean | null;
+}
+
+export interface ObsSummaryDomain {
+  domain: string;
+  status: ObsSummaryStatus;
+  targets: Record<string, number>;
+  metrics: ObsSummaryMetric[];
+  detail: Record<string, unknown>;
+  error?: string;
+}
+
+export interface ObsSummaryResponse {
+  success: boolean;
+  correlation_id: string;
+  generated_at?: string;
+  status: ObsSummaryStatus;
+  domains: Record<string, ObsSummaryDomain>;
+  vibe: { status: ObsSummaryStatus; available?: boolean; error?: string; [key: string]: unknown };
+  alerts: { status: ObsSummaryStatus; active: Array<Record<string, unknown>>; checked?: number; [key: string]: unknown };
+  quotas?: Record<string, unknown>;
+  error?: string;
+}
