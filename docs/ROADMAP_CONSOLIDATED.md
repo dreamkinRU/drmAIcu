@@ -337,7 +337,7 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-171 | QUOTA-LEDGER (этап 1, R-148) | Quota Ledger (SQLite): used_tokens/requests по окнам minute/day/week, hard-stop бюджета, CLI `drmaicu usage` + экспорт CSV; REST `/api/quota/*` + панель в UI; база — R-090 audit | P1 | быстро | R-090 DONE; DONE — волна 9, lane48, issue #197 → PR #218 |
 | R-172 | ROUTER-PROFILES (этап 5, R-152) | Профили политик `private`/`balanced`/`vibe_coding` в UI + hot-reload `data/router/policy.json`, переключение без рестарта | P1 | быстро | R-118 DONE, ADR-12; DONE — волна 9, lane49, issue #198 → PR #210 |
 | R-173 | TASK-BENCH (этап 2, R-149) | Набор из 20 file-based задач: цель ≥90% успеха локально без деструктивных действий; результаты — в obs-метрики и отчёт | P1 | средне | R-074/R-075, R-131 e2e |
-| R-174 | E2E-REGRESSION (этап 9, R-156) | Сквозной regression-pack по всем доменам (voice / screen / vibe / mcp / router / memory) в CI на каждый PR | P1 | средне | все lane v4.0.x DONE |
+| R-174 | E2E-REGRESSION (этап 9, R-156) | Сквозной regression-pack по всем доменам (voice / screen / vibe / mcp / router / memory) в CI на каждый PR | P1 | средне | все lane v4.0.x DONE; DONE — волна 9, lane54, issue #203 → PR #212 |
 | R-175 | DOC-DRIFT-GATE (этап 14, R-161) | CI-gate: дрейф версий в README/ARCHITECTURE/USER_GUIDE vs `version.py` (сейчас ручная проверка, lane39) + no-hard-wrap уже в test_docs_hygiene | P1 | быстро | LINT-01 (PR #186); DONE — волна 9, lane50, issue #199 → PR #208 |
 | R-176 | SCREEN-STAB (этап 4, R-151) | computer_use_success_rate к целевому уровню: улучшение UIA-first, локальный VLM-tier, меньше vision-fallback | P1 | средне | R-085..R-089, R-125/R-135 DONE |
 | R-177 | VOICE-QUALITY (этап 3, R-150) | Измеримый RU-bench: WER ≤ 6% (ASR local), p95 ≤ 800 ms (TTS local); CI-bench + алерты в `/api/obs/alerts` | P2 | средне | R-107/R-108 DONE |
@@ -348,7 +348,7 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-182 | EDGE-REMOTE (R-065, AUTO-02) | Остаётся DEFERRED по ADR-08 (безопасность remote-режима); revisit после review Phase E — не начинать раньше R-171..R-180 | P3 | долго | ADR-08 |
 
 **Рекомендуемый порядок внедрения:** сначала «быстро + P1» — R-171, R-172, R-175 (и «быстро + P2» R-179, R-180) одной волной (~5 lane, 1 PR на lane); затем «средне» — R-173, R-174, R-176, R-177, R-178 (волны 2–3); далее «долго» — R-181 (v4.2), R-182 (DEFERRED).
-- **Волна 9 (запущена 30.11.2026):** issue #197..#206 → lane48..lane57 (PR #207..#218); **R-175, R-172, R-171, R-180, R-179 DONE** — lane50 PR #208 (`8374f3c`), lane49 PR #210 (`3fe03c2`), lane48 PR #218 (`2763ca9`), lane52 PR #207 (`a875f2e`), lane51 PR #213 (`8a0d83b`).
+- **Волна 9 (запущена 30.11.2026):** issue #197..#206 → lane48..lane57 (PR #207..#218); **R-175, R-172, R-171, R-180, R-179, R-174 DONE** — lane50 PR #208 (`8374f3c`), lane49 PR #210 (`3fe03c2`), lane48 PR #218 (`2763ca9`), lane52 PR #207 (`a875f2e`), lane51 PR #213 (`8a0d83b`), lane54 PR #212 (`53979ac`).
 
 ## 10. Метрики, наблюдаемость и Definition of Done
 
@@ -543,6 +543,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | WAVE9-LANE48-R171 | 30.11.2026 | Issue #197 → PR #218 (merge `2763ca9`, CI green 7/7): §9.4 R-171 QUOTA-LEDGER DONE — `core/quota/ledger.py` (SQLite `data/quota/ledger.db`, окна minute/day/week, hard-stop из settings, cooldown после 429, corrupt БД → UNAVAILABLE fail-closed) + `api/routes_quota.py` (GET summary/ledger read-only; POST reset — origin-guard + single-use token) + запись usage из failover и /api/task(+stream) + matrix skip `why=ledger:*` + CLI `drmaicu usage --csv` + QuotaLedgerPanel в ProvidersTab; тесты `tests/test_lane48_quota_ledger.py` (23) |
 | WAVE9-LANE52-R180 | 30.11.2026 | Issue #201 → PR #207 (merge `a875f2e`, CI green 7/7): §9.4 R-180 REAUDIT-GATE DONE — `tests/test_dod_audit.py` append (+115, 6 новых тестов): CI-gate свежести §13/DOD_AUDIT (RELEASE-<VERSION> из version.py, даты DD.MM.YYYY + refs у LANE-строк, покрытие в DOD_AUDIT, негативные кейсы, fail-closed) |
 | WAVE9-LANE51-R179 | 30.11.2026 | Issue #200 → PR #213 (merge `8a0d83b`, CI green 7/7): §9.4 R-179 OBS-DASHBOARD DONE — `core/obs_summary.py` (read-only summary: домены R-121..R-126 + vibe R-094 + alerts R-123 + quotas R-171; deep-redaction SEC-02; fail-closed UNAVAILABLE, HTTP 200) + `GET /api/obs/summary` (read-only) + ObsSummaryPanel в PanelTab; тесты `tests/test_lane51_obs_summary.py` (9) |
+| WAVE9-LANE54-R174 | 30.11.2026 | Issue #203 → PR #212 (merge `53979ac`, CI green 8/8): §9.4 R-174 E2E-REGRESSION DONE — `tests/test_e2e_regression.py` (10 fail-closed e2e-сценариев по всем доменам через REST-wiring + финальный 10/10; fake-бэкенды, без секретов) + отдельный CI-job `e2e-regression` в `.github/workflows/ci.yml` (skip на docs-only) |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 
