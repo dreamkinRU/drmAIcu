@@ -6,6 +6,8 @@ export const STORAGE_KEYS = {
   ACTIVE_TAB: 'drmActiveTab',
   SCROLL_PROJECT: 'drm_scroll_project',
   SCROLL_PATCHES: 'drm_scroll_patches',
+  UI_PREFS: 'drmUiPrefs',
+  SEEN_REMOTE_VERSIONS: 'drmSeenRemoteVersions',
 } as const;
 
 export const storage = {

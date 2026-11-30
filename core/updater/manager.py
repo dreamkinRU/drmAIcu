@@ -298,6 +298,16 @@ def _version_or_none(head):
         return None
 
 
+def _ref_commit_date(ref):
+    """ISO-8601 commit datetime of a ref (UTC), read-only; None when unavailable."""
+    try:
+        raw = _git_ok(["log", "-1", "--format=%cI", ref]).strip()
+        datetime.fromisoformat(raw)
+        return raw
+    except Exception:
+        return None
+
+
 def _frontend_facts():
     """Фактическое состояние статического frontend (dist/): read-only, без сборки и без блокировки."""
     facts = {
@@ -827,11 +837,20 @@ class UpdateManager:
                 return _version_or_none(_git_ok(["rev-parse", "--verify", ref]))
             except UpdateError:
                 return None
+        installed = read_ref("HEAD")
+        cached_remote = read_ref("refs/remotes/origin/main")
+        head_date = _ref_commit_date("HEAD")
+        remote_date = _ref_commit_date("refs/remotes/origin/main")
         return {"success": True, "versions": {
             "running": RUNNING_VERSION,
-            "installed": read_ref("HEAD"),
-            "cached_remote": read_ref("refs/remotes/origin/main"),
+            "installed": installed,
+            "cached_remote": cached_remote,
             "frontend": _frontend_facts(),
+            "dates": {
+                "running": head_date,
+                "installed": head_date,
+                "cached_remote": remote_date,
+            },
         }}
 
     def state(self):

@@ -1,0 +1,61 @@
+import { useSyncExternalStore } from 'react';
+import { fetchSystemResources, SystemResources } from '../services/api';
+import { POLL_INTERVALS } from '../utils/constants';
+
+export interface ResourceSample {
+  t: number;
+  ramPct: number;
+  vramPct: number;
+  cpu: number | null;
+  diskMinFreePct: number | null;
+  netMbps: number | null;
+}
+
+let data: SystemResources | null = null;
+let history: ResourceSample[] = [];
+let prevNet: { recv: number; sent: number; t: number } | null = null;
+let timer: number | null = null;
+const listeners = new Set<() => void>();
+
+async function poll(): Promise<void> {
+  const next = await fetchSystemResources();
+  if (!next) return;
+  const now = Date.now();
+  const ramPct = next.ram_total_gb > 0 ? (next.ram_used_gb / next.ram_total_gb) * 100 : 0;
+  const vramPct = next.vram_total_gb > 0 ? (next.vram_used_gb / next.vram_total_gb) * 100 : 0;
+  const diskMinFreePct = next.disks && next.disks.length > 0
+    ? Math.min(...next.disks.map(d => Math.max(0, 100 - d.percent)))
+    : null;
+  let netMbps: number | null = null;
+  if (next.net && prevNet) {
+    const dt = (now - prevNet.t) / 1000;
+    if (dt > 0 && next.net.recv >= prevNet.recv && next.net.sent >= prevNet.sent) {
+      netMbps = (((next.net.recv - prevNet.recv) + (next.net.sent - prevNet.sent)) * 8) / dt / 1e6;
+    }
+  }
+  if (next.net) prevNet = { recv: next.net.recv, sent: next.net.sent, t: now };
+  data = next;
+  history = [...history, { t: now, ramPct, vramPct, cpu: next.cpu_percent ?? null, diskMinFreePct, netMbps }].slice(-60);
+  listeners.forEach(l => l());
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  if (timer === null) {
+    void poll();
+    timer = window.setInterval(() => void poll(), POLL_INTERVALS.RESOURCES);
+  }
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0 && timer !== null) {
+      window.clearInterval(timer);
+      timer = null;
+    }
+  };
+}
+
+export function useSystemResources(): { data: SystemResources | null; history: ResourceSample[] } {
+  const d = useSyncExternalStore(subscribe, () => data);
+  const h = useSyncExternalStore(subscribe, () => history);
+  return { data: d, history: h };
+}

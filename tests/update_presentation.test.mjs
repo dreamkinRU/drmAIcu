@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel } from '../src/components/tabs/updatePresentation.ts';
+import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel, formatMsk, formatDurationSec, stepTimings } from '../src/components/tabs/updatePresentation.ts';
 
 assert.equal(cleanCommandOutput('\x1b[32mPASS\x1b[0m\r\nnext'), 'PASS\nnext');
 assert.equal(cleanCommandOutput('\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\'), 'link');
@@ -21,8 +21,8 @@ assert.equal(formatFingerprint('xyz'), '—');
 assert.equal(formatFingerprint(null), '—');
 assert.equal(frontendFactsLabel(null), '—');
 assert.equal(frontendFactsLabel({built: false}), 'не собран');
-assert.equal(frontendFactsLabel({built: true, assets: 7, fingerprint: 'cd'.repeat(32)}), '7 ассетов · sha256:' + 'cd'.repeat(6));
-assert.equal(frontendFactsLabel({built: true, assets: 0, fingerprint: null}), '0 ассетов · —');
+assert.equal(frontendFactsLabel({built: true, assets: 7, fingerprint: 'cd'.repeat(32)}), '7 ассетов · отпечаток sha256:' + 'cd'.repeat(6) + ' · сборка — МСК');
+assert.equal(frontendFactsLabel({built: true, assets: 0, fingerprint: null}), '0 ассетов · отпечаток — · сборка — МСК');
 assert.equal(patchesSummaryText(null), 'PATCHMASTER недоступен');
 assert.equal(patchesSummaryText({available: false}), 'PATCHMASTER недоступен');
 assert.equal(patchesSummaryText({available: true, total: 5, applied: 2, pending: 3, locked: false, journal_pending: false}), 'всего 5 · применено 2 · ожидают 3 · блокировка: нет');
@@ -80,3 +80,45 @@ assert.equal(updateAvailableLabel({installed: '3.19.13', cached_remote: '3.19.13
 assert.equal(updateAvailableLabel({installed: '3.19.13', cached_remote: '3.19.14'}), 'да');
 
 console.log('25 presentation assertions passed + UPD-04 helpers (steps/labels/blockers/format) passed');
+
+// UI shell: MSK formatting, durations, step timings
+assert.equal(formatMsk(undefined), '—');
+assert.equal(formatMsk('not-a-date'), '—');
+assert.equal(formatMsk('2026-11-30T12:00:00+00:00'), '2026.11.30 15.00');
+assert.equal(formatMsk('2026-11-30T21:05:00+00:00'), '2026.12.01 00.05');
+assert.equal(formatDurationSec(null), '—');
+assert.equal(formatDurationSec(-3), '—');
+assert.equal(formatDurationSec(5), '5 с');
+assert.equal(formatDurationSec(65), '1:05 мин');
+
+const t0 = Date.parse('2026-11-30T12:00:00+00:00');
+const live = {
+  created_at: '2026-11-30T12:00:00+00:00',
+  events: [
+    { at: '2026-11-30T12:00:10+00:00', state: 'CHECKED' },
+    { at: '2026-11-30T12:01:10+00:00', state: 'CODE_UPDATED' },
+    { at: '2026-11-30T12:03:10+00:00', state: 'COMPLETED' },
+  ],
+};
+const timingsDone = stepTimings(live, t0 + 200000);
+assert.deepEqual(timingsDone.map(t => t.durationSec), [10, 60, 120]);
+assert.deepEqual(timingsDone.map(t => t.elapsedSec), [null, null, null]);
+
+const liveActive = {
+  created_at: '2026-11-30T12:00:00+00:00',
+  events: [
+    { at: '2026-11-30T12:00:10+00:00', state: 'CHECKED' },
+    { at: '2026-11-30T12:00:40+00:00', state: 'APPLYING' },
+  ],
+};
+const timingsActive = stepTimings(liveActive, t0 + 70000);
+assert.equal(timingsActive[0].durationSec, 10);
+assert.equal(timingsActive[1].elapsedSec, 30);
+assert.equal(timingsActive[1].etaSec, 20);
+assert.equal(timingsActive[2].etaSec, 10);
+
+const timingsIdle = stepTimings(null, t0);
+assert.deepEqual(timingsIdle.map(t => t.durationSec), [null, null, null]);
+assert.equal(timingsIdle[0].elapsedSec, 0);
+
+console.log('UI shell presentation assertions passed (formatMsk/formatDurationSec/stepTimings)');

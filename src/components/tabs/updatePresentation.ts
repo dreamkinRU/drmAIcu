@@ -34,11 +34,24 @@ export interface FrontendFacts {
   updated_at?: string | null;
 }
 
+export function formatMsk(value?: string | null): string {
+  if (!value) return '\u2014';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '\u2014';
+  const parts = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'Europe/Moscow',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find(p => p.type === type)?.value ?? '';
+  return `${get('year')}.${get('month')}.${get('day')} ${get('hour')}.${get('minute')}`;
+}
+
 export function frontendFactsLabel(frontend: unknown): string {
   if (!frontend || typeof frontend !== 'object') return '—';
   const facts = frontend as FrontendFacts;
   if (!facts.built) return 'не собран';
-  return `${facts.assets ?? 0} ассетов · ${formatFingerprint(facts.fingerprint)}`;
+  return `${facts.assets ?? 0} ассетов · отпечаток ${formatFingerprint(facts.fingerprint)} · сборка ${formatMsk(facts.updated_at)} МСК`;
 }
 
 export interface PatchesOverview {
@@ -144,6 +157,56 @@ export function formatDate(value?: string | null): string {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+}
+
+export function formatDurationSec(sec: number | null | undefined): string {
+  if (sec === null || sec === undefined || !Number.isFinite(sec) || sec < 0) return '—';
+  const total = Math.round(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m > 0 ? `${m}:${String(s).padStart(2, '0')} мин` : `${s} с`;
+}
+
+export interface StepTiming {
+  durationSec: number | null;
+  elapsedSec: number | null;
+  etaSec: number | null;
+}
+
+const STEP1_DONE_STATES = ['CHECKED', 'APPLYING', 'CODE_UPDATED', 'RESTORING', 'PREPARING', 'RESTART_REQUIRED', 'COMPLETED', 'RECOVERY_REQUIRED', 'UPDATE_NEEDS_REPAIR'];
+const STEP2_DONE_STATES = ['CODE_UPDATED', 'RESTORING', 'PREPARING', 'RESTART_REQUIRED', 'COMPLETED', 'UPDATE_NEEDS_REPAIR'];
+const STEP3_DONE_STATES = ['RESTART_REQUIRED', 'COMPLETED'];
+
+export function stepTimings(live: { created_at?: string; events?: { at?: string; state?: string }[] } | null | undefined, nowMs: number): StepTiming[] {
+  const events = (live?.events || [])
+    .map(e => ({ at: e.at ? Date.parse(e.at) : NaN, state: e.state || '' }))
+    .filter(e => !Number.isNaN(e.at))
+    .sort((a, b) => a.at - b.at);
+  const start = live?.created_at && !Number.isNaN(Date.parse(live.created_at))
+    ? Date.parse(live.created_at)
+    : (events[0]?.at ?? nowMs);
+  const at = (states: string[]) => events.find(e => states.includes(e.state))?.at ?? null;
+  const b1 = at(STEP1_DONE_STATES);
+  const b2 = at(STEP2_DONE_STATES);
+  const b3 = at(STEP3_DONE_STATES);
+  const durations: (number | null)[] = [
+    b1 !== null ? (b1 - start) / 1000 : null,
+    b1 !== null && b2 !== null ? (b2 - b1) / 1000 : null,
+    b2 !== null && b3 !== null ? (b3 - b2) / 1000 : null,
+  ];
+  const done = durations.map(d => d !== null);
+  const doneDurations = durations.filter((d): d is number => d !== null);
+  const avg = doneDurations.length ? doneDurations.reduce((a, b) => a + b, 0) / doneDurations.length : null;
+  const firstOpen = done.findIndex(d => !d);
+  const lastEventAt = events.length ? events[events.length - 1].at : null;
+  const lastBoundary = Math.max(start, b1 ?? -Infinity, b2 ?? -Infinity, b3 ?? -Infinity, lastEventAt ?? -Infinity);
+  return [0, 1, 2].map(i => {
+    if (done[i]) return { durationSec: durations[i], elapsedSec: null, etaSec: null };
+    if (i === firstOpen) {
+      return { durationSec: null, elapsedSec: (nowMs - lastBoundary) / 1000, etaSec: avg !== null ? avg * (3 - i) : null };
+    }
+    return { durationSec: null, elapsedSec: null, etaSec: avg !== null ? avg * (3 - i) : null };
+  });
 }
 
 /** Read-only признак наличия обновления по read-model версий (R-004/UPD-04). */

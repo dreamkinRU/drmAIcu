@@ -116,6 +116,145 @@ async def s_log_add(payload: dict):
 _RES_CACHE = {'ts': 0.0, 'data': None}
 _RES_LOCK = threading.Lock()
 
+_CPU_PREV = {'ts': 0.0, 'total': 0.0, 'idle': 0.0}
+
+
+def _get_cpu_percent():
+    """CPU load %, stdlib-only; delta-based on POSIX, WMI on Windows; None when unknown."""
+    try:
+        if sys.platform == 'win32':
+            cmd = ['powershell', '-NoProfile', '-Command',
+                   '(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average']
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=4, creationflags=0x08000000)
+            out = (r.stdout or '').strip().replace(',', '.')
+            return round(float(out), 1) if out else None
+        with open('/proc/stat', encoding='ascii') as stream:
+            parts = stream.readline().split()[1:]
+        vals = [float(v) for v in parts]
+        total = sum(vals)
+        idle = vals[3] + (vals[4] if len(vals) > 4 else 0.0)
+        now = time.monotonic()
+        prev = _CPU_PREV
+        pct = None
+        if prev['ts'] and now > prev['ts']:
+            dt = total - prev['total']
+            di = idle - prev['idle']
+            if dt > 0:
+                pct = round(max(0.0, min(100.0, (1.0 - di / dt) * 100.0)), 1)
+        prev['ts'], prev['total'], prev['idle'] = now, total, idle
+        return pct
+    except Exception:
+        return None
+
+
+def _get_disks():
+    """Per-disk usage, stdlib-only: Win32_LogicalDisk on Windows, /proc/mounts + shutil on POSIX."""
+    disks = []
+    try:
+        if sys.platform == 'win32':
+            cmd = ['powershell', '-NoProfile', '-Command',
+                   "Get-CimInstance Win32_LogicalDisk -Filter \"DriveType=3\" | Select-Object DeviceID,Size,FreeSpace | ConvertTo-Json -Compress"]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=6, creationflags=0x08000000)
+            import json as _json
+            rows = _json.loads(r.stdout) if (r.stdout or '').strip() else []
+            if isinstance(rows, dict):
+                rows = [rows]
+            for row in rows:
+                size = row.get('Size') or 0
+                free = row.get('FreeSpace') or 0
+                if not size:
+                    continue
+                used = size - free
+                disks.append({
+                    'device': (row.get('DeviceID') or '?') + ':',
+                    'mountpoint': (row.get('DeviceID') or '?') + ':\\',
+                    'total_gb': round(size / (1024 ** 3), 1),
+                    'used_gb': round(used / (1024 ** 3), 1),
+                    'free_gb': round(free / (1024 ** 3), 1),
+                    'percent': round(used * 100.0 / size, 1),
+                })
+        else:
+            import shutil
+            seen = set()
+            skip = ('proc', 'sysfs', 'devtmpfs', 'devpts', 'tmpfs', 'cgroup', 'overlay', 'squashfs', 'ramfs', 'fusectl', 'mqueue', 'shm', 'nsfs', 'binfmt_misc', 'configfs', 'debugfs', 'tracefs', 'securityfs', 'pstore', 'bpf', 'autofs', 'hugetlbfs', 'efivarfs', 'nsfs')
+            with open('/proc/mounts', encoding='utf-8', errors='replace') as stream:
+                for line in stream:
+                    parts = line.split()
+                    if len(parts) < 3 or parts[2] in skip:
+                        continue
+                    mount = parts[1].replace('\\040', ' ')
+                    if mount in seen or not mount.startswith('/'):
+                        continue
+                    seen.add(mount)
+                    try:
+                        usage = shutil.disk_usage(mount)
+                    except OSError:
+                        continue
+                    disks.append({
+                        'device': parts[0],
+                        'mountpoint': mount,
+                        'total_gb': round(usage.total / (1024 ** 3), 1),
+                        'used_gb': round(usage.used / (1024 ** 3), 1),
+                        'free_gb': round(usage.free / (1024 ** 3), 1),
+                        'percent': round(usage.used * 100.0 / usage.total, 1) if usage.total else 0.0,
+                    })
+    except Exception:
+        return []
+    disks.sort(key=lambda d: d['device'])
+    return disks
+
+
+def _get_net_bytes():
+    """Cumulative network bytes {recv, sent}, stdlib-only; None when unknown."""
+    try:
+        if sys.platform == 'win32':
+            r = subprocess.run(['netstat', '-e'], capture_output=True, text=True, timeout=4, creationflags=0x08000000)
+            recv = sent = None
+            for line in (r.stdout or '').splitlines():
+                low = line.lower()
+                if 'received' in low or 'получено' in low:
+                    nums = [int(x) for x in line.split() if x.isdigit()]
+                    if len(nums) >= 1:
+                        recv = nums[0]
+                if 'sent' in low or 'отправлено' in low:
+                    nums = [int(x) for x in line.split() if x.isdigit()]
+                    if len(nums) >= 2:
+                        sent = nums[1]
+                    elif len(nums) == 1:
+                        sent = nums[0]
+            if recv is not None or sent is not None:
+                return {'recv': recv or 0, 'sent': sent or 0}
+            return None
+        recv = sent = 0
+        with open('/proc/net/dev', encoding='ascii', errors='replace') as stream:
+            for line in stream:
+                if ':' not in line:
+                    continue
+                iface, rest = line.split(':', 1)
+                if iface.strip() == 'lo':
+                    continue
+                fields = rest.split()
+                if len(fields) >= 9:
+                    recv += int(fields[0])
+                    sent += int(fields[8])
+        return {'recv': recv, 'sent': sent}
+    except Exception:
+        return None
+
+
+def _get_uptime_seconds():
+    try:
+        if sys.platform == 'win32':
+            cmd = ['powershell', '-NoProfile', '-Command',
+                   '([datetime]::UtcNow - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime()).TotalSeconds']
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=4, creationflags=0x08000000)
+            out = (r.stdout or '').strip().replace(',', '.')
+            return int(float(out)) if out else None
+        with open('/proc/uptime', encoding='ascii') as stream:
+            return int(float(stream.read().split()[0]))
+    except Exception:
+        return None
+
 
 def _get_ram_gb():
     try:
@@ -199,6 +338,10 @@ def s_sys_resources():
             'ram_total_gb': ram_total,
             'vram_used_gb': vram_used,
             'vram_total_gb': vram_total,
+            'cpu_percent': _get_cpu_percent(),
+            'disks': _get_disks(),
+            'net': _get_net_bytes(),
+            'uptime_seconds': _get_uptime_seconds(),
         }
         _RES_CACHE['data'] = data
         _RES_CACHE['ts'] = now

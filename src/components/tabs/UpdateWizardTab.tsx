@@ -8,7 +8,7 @@ import UpdateHistorySection from '../updates/UpdateHistorySection';
 import UpdateReport from '../updates/UpdateReport';
 import { cleanCommandOutput } from './updatePresentation';
 
-export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null }) {
+export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[] }) {
   const wiz = useUpdateWizard({ visible, incomingRequest, onBusyChange });
   const [recoverConfirmOpen, setRecoverConfirmOpen] = useState(false);
 
@@ -19,7 +19,6 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         updateAvailable={wiz.updateAvailable}
         appVersion={appVersion}
         journal={wiz.journal}
-        patchesOverview={wiz.patchesOverview}
         versionError={wiz.versionError}
         diagnostics={wiz.diagnostics}
         busy={wiz.busy}
@@ -34,7 +33,7 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         onOpenRepositories={onOpenRepositories}
       />
 
-      <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} />
+      <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} patchLog={patchLog} />
 
       {wiz.latestReport && <section className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 space-y-2">
         <h3 className="text-lg font-bold text-emerald-300">{wiz.state === 'COMPLETED' ? 'Обновление успешно завершено' : 'Последнее успешное обновление'}</h3>

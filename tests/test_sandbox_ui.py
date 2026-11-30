@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Lane5 SANDBOX (issue #116, R-060/R-061): UI-wiring и docs-контракты (source-level, как tests/test_failover_ui.py).
 
-SandboxTab.tsx + TabId 'sandbox' в types/index.ts + таб в App.tsx + кнопка в Header.tsx +
+SandboxTab.tsx + TabId 'sandbox' в types/index.ts + таб в App.tsx + кнопка в SideRail.tsx +
 роутер в api/__init__.py (ALL_ROUTERS) + seed data/sandbox/README + .gitignore runtime + docs/SANDBOX.md +
 core/sandbox/** контракты + worker_process/permissions интеграция + ROADMAP_CONSOLIDATED §6 R-060/R-061 DONE + §13 LANE5-SANDBOX +
 CHANGELOG append (CRLF).
@@ -34,8 +34,8 @@ def test_app_registers_sandbox_tab_and_types():
     for t in ('SandboxStatusResponse', 'SandboxPolicyData', 'SandboxViolation', 'SandboxVerifyResult',
               'SandboxCheckResponse', 'SandboxAllowResponse', 'SandboxRuntimeInfo'):
         assert t in types, f'types/index.ts: нет {t}'
-    header = _read('src/components/layout/Header.tsx')
-    assert "setActiveTab('sandbox')" in header
+    rail = _read('src/components/layout/SideRail.tsx')
+    assert "{ id: 'sandbox'" in rail
 
 
 def test_sandbox_router_in_all_routers():

@@ -33,8 +33,8 @@ def test_app_registers_skills_tab_and_type():
     types = _read('src/types/index.ts')
     assert "| 'skills'" in types
     assert 'SkillInfo' in types and 'SkillCapabilityInfo' in types
-    header = _read('src/components/layout/Header.tsx')
-    assert "setActiveTab('skills')" in header
+    rail = _read('src/components/layout/SideRail.tsx')
+    assert "{ id: 'skills'" in rail
 
 
 def test_skills_router_in_all_routers():

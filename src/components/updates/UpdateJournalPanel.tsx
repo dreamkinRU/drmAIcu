@@ -1,32 +1,71 @@
 import type { UpdateJournal } from '../../types';
 import { cleanCommandOutput, formatDate, hasNpmWarnings, updateStateLabel } from '../tabs/updatePresentation';
 
+interface FeedLine {
+  key: string;
+  time: number;
+  text: string;
+  tone: 'event' | 'env-ok' | 'env-fail' | 'patch';
+}
+
 export default function UpdateJournalPanel({
   busy,
   restarting,
   activity,
   live,
+  patchLog,
 }: {
   busy: boolean;
   restarting: boolean;
   activity: string;
   live: UpdateJournal | null;
+  patchLog?: string[];
 }) {
+  const lines: FeedLine[] = [];
+  (live?.events || []).forEach((event, i) => {
+    const at = event.at ? Date.parse(event.at) : NaN;
+    lines.push({
+      key: `e-${i}`,
+      time: Number.isNaN(at) ? 0 : at,
+      tone: 'event',
+      text: `${formatDate(event.at)} · ${updateStateLabel(event.state)}${event.step ? ' · ' + event.step : ''}${event.code ? ' · ' + event.code : ''}`,
+    });
+  });
+  (live?.environment_steps || []).forEach(step => {
+    const at = step.at ? Date.parse(step.at) : NaN;
+    lines.push({
+      key: `s-${step.step}`,
+      time: Number.isNaN(at) ? 0 : at,
+      tone: step.ok ? 'env-ok' : 'env-fail',
+      text: `${step.step} · ${step.ok ? 'PASS' : 'FAIL'} · exit ${step.code ?? '—'}${step.diagnostic ? ' · ' + step.diagnostic : ''}`,
+    });
+  });
+  (patchLog || []).slice(-50).forEach((entry, i) => {
+    lines.push({ key: `p-${i}`, time: 0, tone: 'patch', text: `[patch] ${cleanCommandOutput(entry)}` });
+  });
+  lines.sort((a, b) => a.time - b.time);
+
+  const toneClass = {
+    event: 'text-gray-200',
+    'env-ok': 'text-emerald-300',
+    'env-fail': 'text-red-300',
+    patch: 'text-amber-200/80',
+  } as const;
+
   return (
-    <section className="rounded-xl border border-cyan-500/40 bg-gray-950 p-4 space-y-2" aria-label="Журнал событий обновления">
+    <section className="rounded-xl border border-cyan-500/40 bg-gray-950 p-4 space-y-2" aria-label="Единый журнал">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-cyan-200">Журнал событий обновления</h3>
+        <h3 className="font-bold text-cyan-200">Единый журнал (обновление + окружение + патчи)</h3>
         <span className="text-xs text-gray-400">{busy || restarting ? 'Обновляется автоматически' : 'Последняя операция'}</span>
       </div>
       {(busy || restarting) && <p className="text-sm text-cyan-300">{restarting ? 'Ожидание подтверждения перезапуска API' : activity}</p>}
-      <div className="max-h-72 overflow-auto space-y-1 font-mono text-xs" role="log" aria-live="polite" aria-label="События обновления">
-        {(live?.events || []).map((event, i) => <div key={i} className="border-b border-gray-800 py-1 text-gray-200">
-          <span className="text-gray-500">{formatDate(event.at)} · </span>{updateStateLabel(event.state)} {event.step ? '· ' + event.step : ''} {event.code ? '· ' + event.code : ''}
-        </div>)}
-        {(live?.environment_steps || []).map(step => <div key={step.step} className={step.ok ? 'text-emerald-300' : 'text-red-300'}>{step.step} · {step.ok ? 'PASS' : 'FAIL'} · exit {step.code ?? '—'} {step.diagnostic || ''}</div>)}
-        {!live?.events?.length && <p className="text-gray-400">{busy ? 'Ожидание первого события сервера…' : 'Нет записанных событий.'}</p>}
+      <div className="max-h-72 overflow-auto space-y-1 font-mono text-xs" role="log" aria-live="polite" aria-label="Единый журнал">
+        {lines.map(line => (
+          <div key={line.key} className={`border-b border-gray-800/80 py-1 ${toneClass[line.tone]}`}>{line.text}</div>
+        ))}
+        {!lines.length && <p className="text-gray-400">{busy ? 'Ожидание первого события сервера…' : 'Нет записей в журнале.'}</p>}
       </div>
-      <p className="text-xs text-gray-500">События сервера, не имена COMMAND. Полный вывод доступен после завершения команды.</p>
+      <p className="text-xs text-gray-500">События сервера, не имя COMMAND. Полный вывод доступен после завершения команды.</p>
     </section>
   );
 }
