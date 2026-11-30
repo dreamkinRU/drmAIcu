@@ -101,6 +101,8 @@ data/router/config.json
 data/router/consent.json
 data/router/journal.jsonl
 data/router/keys/
+# === Quota ledger runtime (lane48 R-171 QUOTA-LEDGER, issue #197): ledger.db + confirmations.json — НЕ коммитим ===
+data/quota/
 # === Vibe runtime (lane4 VIBE issue #110 R-054..R-056 + lane7 LOOPS issue #118 R-058): state/journal/confirmations/checkpoints — только README в git ===
 data/vibe/state.json
 data/vibe/journal.jsonl

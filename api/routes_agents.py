@@ -16,6 +16,16 @@ from core.agents.council import stream_council as agents_stream_council
 router = APIRouter()
 
 
+def _ledger_record_chat(provider, model, tokens=0, correlation_id=''):
+    """R-171 (lane48, issue #197): usage в quota-ledger после chat-ответа. Fail-open: ledger не роняет запрос."""
+    try:
+        from core.quota import get_ledger
+        get_ledger().record_usage(str(provider or ''), str(model or ''), tokens=int(tokens or 0), requests=1,
+                                  correlation_id=correlation_id)
+    except Exception:
+        pass
+
+
 @router.post('/api/task')
 async def s_task(payload: dict):
     e = get_engine()
@@ -27,6 +37,10 @@ async def s_task(payload: dict):
         model = payload.get('model', '')
         provider = payload.get('provider', 'ollama')
         r = await e.run_task(prompt, mode=mode, model=model, provider=provider)
+        if isinstance(r, dict) and r.get('success'):
+            provs = r.get('providers') if isinstance(r.get('providers'), list) else []
+            _ledger_record_chat((provs[0] if provs else None) or provider, r.get('model') or model,
+                                tokens=r.get('tokens') or 0)
         return JSONResponse(r)
     except Exception as ex:
         return JSONResponse({'success': False, 'result': '', 'error': str(ex), 'providers': []})
@@ -141,6 +155,9 @@ async def s_task_stream(payload: dict):
     async def event_gen():
         try:
             async for ev in e.stream_task(prompt, mode=mode, model=model, provider=provider, system_prompt=system_prompt):
+                if isinstance(ev, dict) and ev.get('type') == 'meta':
+                    _ledger_record_chat(ev.get('provider') or provider, ev.get('model') or model,
+                                        tokens=ev.get('tokens') or 0)
                 yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
         except asyncio.CancelledError:
             return
