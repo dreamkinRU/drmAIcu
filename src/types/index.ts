@@ -3378,6 +3378,7 @@ export interface RouterRouteResponse {
   allow_cloud: boolean | null;
   allow_cloud_effective: boolean;
   local_first: boolean;
+  profile?: string | null;
 }
 
 export interface RouterEnvelopeSpecResponse {
@@ -3410,12 +3411,43 @@ export interface RouterPolicy {
   preferred_provider_by_kind: Record<string, string>;
   max_vram_gb: number | null;
   no_cloud: boolean | null;
+  active_profile: string | null;
   updated_at: number | null;
 }
 
 export interface RouterPolicyResponse {
   success: boolean;
   policy: RouterPolicy;
+}
+
+export type RouterProfileId = 'private' | 'balanced' | 'vibe_coding';
+
+export interface RouterProfile {
+  id: RouterProfileId | string;
+  label: string;
+  description: string;
+  no_cloud: boolean;
+  allow_cloud: boolean;
+  chain: string[];
+  preferred_provider_by_kind: Record<string, string>;
+}
+
+export interface RouterProfilesResponse {
+  success: boolean;
+  profiles: RouterProfile[];
+  active: string | null;
+  policy: RouterPolicy;
+}
+
+export interface RouterProfileSelectResponse {
+  success: boolean;
+  code?: string;
+  error?: string;
+  confirmation_id?: string;
+  expires_in?: number;
+  profile?: string;
+  active?: string | null;
+  policy?: RouterPolicy;
 }
 
 export interface SkillRunResponse {

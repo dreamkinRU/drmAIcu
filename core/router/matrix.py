@@ -78,6 +78,8 @@ CLOUD_PROVIDERS = {'groq', 'openrouter', 'together', 'huggingface', 'gemini'}
 
 VRAM_RESERVE_GB = 1.0
 LOCAL_FIRST_BONUS = 1000.0
+LOCAL_CODER_BONUS = 500.0           # lane49 R-172: vibe_coding — local coder-модель первой для code (ADR-12/§12.1)
+PSEUDO_PROVIDERS = {'local', 'local.coder'}  # lane49 R-172: pseudo-провайдеры профилей — soft-preference, не hard-filter
 SUCCESS_WEIGHT = 10.0
 LATENCY_WEIGHT = 1.0
 COST_WEIGHT = 5.0
@@ -374,6 +376,7 @@ class CapabilityMatrix:
             preferred = task.get('preferred_provider')
         except Exception:
             preferred = None
+        profile = task.get('profile')
         with self._lock:
             models = list(self._models.values())
             vram_free = self._vram_free_gb
@@ -383,7 +386,7 @@ class CapabilityMatrix:
         for m in models:
             if not m.get('enabled', True):
                 continue
-            if preferred and str(m.get('provider')) != str(preferred):  # lane37 R-118
+            if preferred and preferred not in PSEUDO_PROVIDERS and str(m.get('provider')) != str(preferred):  # lane37 R-118 (lane49: pseudo 'local'/'local.coder' — не hard-filter)
                 skipped.append({'key': _model_key(m['provider'], m['model']), 'why': 'policy:preferred=%s' % preferred, 'purposes': []})
                 continue
             key = _model_key(m['provider'], m['model'])
@@ -415,15 +418,19 @@ class CapabilityMatrix:
             score = SUCCESS_WEIGHT * success_rate + LATENCY_WEIGHT * latency_score - COST_WEIGHT * cost
             if m['kind'] == 'local':
                 score += LOCAL_FIRST_BONUS
+            if preferred == 'local.coder' and m['kind'] == 'local' and 'code' in caps:  # lane49 R-172 vibe_coding: local.coder first
+                score += LOCAL_CODER_BONUS
             scored.append({'entry': m, 'score': score, 'purposes': purposes})
         scored.sort(key=lambda s: s['score'], reverse=True)
-        return scored, skipped, required
+        return scored, skipped, required, profile
 
     @staticmethod
-    def _decide(scored, skipped, required, latency_ms):
+    def _decide(scored, skipped, required, latency_ms, profile=None):
         if scored:
             best = scored[0]['entry']
             reason_parts = ['local-first (ADR-09)' if best['kind'] == 'local' else 'cloud (нет локального кандидата или он заблокирован VRAM/quota; opt-in ADR-09)']
+            if profile:  # lane49 R-172: trace «почему выбрана модель» для профиля
+                reason_parts.append('profile=%s' % profile)
             reason_parts.append('capabilities=%s' % ','.join(sorted(required)))
             if skipped:
                 reason_parts.append('skipped: ' + '; '.join('%s(%s)' % (s['key'], s['why']) for s in skipped[:4]))
@@ -438,11 +445,11 @@ class CapabilityMatrix:
         """task: {kind, context_tokens?, requires_vision?, requires_tools?, allow_cloud?} -> decision dict (<= 5 ms, без I/O)."""
         t0 = time.perf_counter()
         task = task if isinstance(task, dict) else {}
-        scored, skipped, required = self._evaluate(task)
+        scored, skipped, required, profile = self._evaluate(task)
         latency_ms = int((time.perf_counter() - t0) * 1000)
         with self._lock:
             self._stats['lookups'] = int(self._stats.get('lookups', 0)) + 1
-        decision = self._decide(scored, skipped, required, latency_ms)
+        decision = self._decide(scored, skipped, required, latency_ms, profile=profile)
         try:
             obs.inc('router.lookup')
             obs.gauge('router.lookup_ms.last', latency_ms)
@@ -468,6 +475,7 @@ class CapabilityMatrix:
             'allow_cloud': task.get('allow_cloud', global_allow_cloud()),
             'allow_cloud_effective': bool(task.get('allow_cloud') if task.get('allow_cloud') is not None else (global_allow_cloud() if global_allow_cloud() is not None else False)),
             'local_first': True,
+            'profile': task.get('profile'),  # lane49 R-172: активный профиль (или None)
         }
 
     def simulate(self, task):
@@ -476,9 +484,9 @@ class CapabilityMatrix:
         Ничего не пишет: ни stats, ни matrix.json, ни obs-метрики (в отличие от lookup/record_result)."""
         t0 = time.perf_counter()
         task = task if isinstance(task, dict) else {}
-        scored, skipped, required = self._evaluate(task)
+        scored, skipped, required, profile = self._evaluate(task)
         latency_ms = int((time.perf_counter() - t0) * 1000)
-        decision = self._decide(scored, skipped, required, latency_ms)
+        decision = self._decide(scored, skipped, required, latency_ms, profile=profile)
         trace = []
         for s in scored:
             e = s['entry']

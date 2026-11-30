@@ -14,6 +14,7 @@ DEFAULTS = {
     'preferred_provider_by_kind': {},   # {'code': 'ollama', ...}
     'max_vram_gb': None,                # None = без лимита
     'no_cloud': None,                   # None = не задан (обратная совместимость); True = глобальный no-cloud
+    'active_profile': None,             # lane49 R-172: 'private' | 'balanced' | 'vibe_coding' | None (ручная policy)
     'updated_at': None,
 }
 
@@ -66,7 +67,26 @@ def save_policy(patch, base=None):
                 data[k] = merged
             elif k in patch:
                 return {'success': False, 'error': '%s должен быть объектом' % k}
-        for k in ('max_vram_gb', 'no_cloud'):
+        for k in ('max_vram_gb', 'no_cloud', 'active_profile'):
+            if k in patch:
+                data[k] = patch[k]
+        data['updated_at'] = time.time()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        atomic_write_json(path, data)
+        _cache['mtime'] = None
+        return {'success': True, 'policy': data}
+
+
+def save_policy_full(patch, base=None):
+    """
+    lane49 R-172: запись preset'а профиля — preferred_provider_by_kind ЗАМЕНЯЕТСЯ (не merge), как и прочие scalar-ключи. Atomic write + сброс кеша (hot-reload по mtime)."""
+    from guards import atomic_write_json
+    path = policy_path(base)
+    with _lock:
+        data = load_policy(base)
+        if isinstance(patch.get('preferred_provider_by_kind'), dict):
+            data['preferred_provider_by_kind'] = {str(k): str(v) for k, v in patch['preferred_provider_by_kind'].items()}
+        for k in ('max_vram_gb', 'no_cloud', 'active_profile'):
             if k in patch:
                 data[k] = patch[k]
         data['updated_at'] = time.time()
@@ -86,6 +106,11 @@ def apply_to_task(task, base=None):
         task['preferred_provider'] = pref
     if pol.get('no_cloud') and task.get('allow_cloud') is None:
         task['allow_cloud'] = False
+    # lane49 R-172: active profile private — deny-by-default: no-cloud НЕ отключается явным allow_cloud task'а
+    if pol.get('active_profile') == 'private':
+        task['allow_cloud'] = False
+    if pol.get('active_profile'):
+        task.setdefault('profile', pol['active_profile'])
     if pol.get('max_vram_gb') is not None:
         task.setdefault('max_vram_gb', pol['max_vram_gb'])
     return task
