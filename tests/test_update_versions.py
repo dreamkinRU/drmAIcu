@@ -48,3 +48,83 @@ def test_versions_missing_remote(monkeypatch):
     assert result["cached_remote"] is None
     assert result["frontend"]["built"] is False
     assert result["dates"] == {"running": None, "installed": None, "cached_remote": None}
+
+
+def _reset_remote_refresh(monkeypatch):
+    monkeypatch.setattr(updater, "_REMOTE_REFRESH", {"ts": 0.0, "busy": False})
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+
+
+def test_versions_refresh_fetches_when_remote_head_moved(monkeypatch):
+    _reset_remote_refresh(monkeypatch)
+    calls = []
+    state = {"fetched": False}
+    def git(args, timeout=30):
+        calls.append(list(args))
+        if args[0] == "ls-remote":
+            return "newsha\trefs/heads/main"
+        if args[0] == "fetch":
+            state["fetched"] = True
+            return ""
+        if args[:2] == ["rev-parse", "--verify"] and args[-1] == "refs/remotes/origin/main":
+            return "newsha" if state["fetched"] else "oldsha"
+        if args[:2] == ["rev-parse", "--verify"] and args[-1] == "HEAD":
+            return "local"
+        raise updater.UpdateError("unexpected %s" % args, "git_failed", 409)
+    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: {"local": "4.1.0", "oldsha": "4.1.0", "newsha": "4.1.1"}[head])
+    v = updater.manager.versions(refresh_remote=True)["versions"]
+    assert v["installed"] == "4.1.0"
+    assert v["cached_remote"] == "4.1.1"
+    assert any(c[0] == "fetch" for c in calls)
+
+
+def test_versions_refresh_skips_fetch_when_remote_unchanged(monkeypatch):
+    _reset_remote_refresh(monkeypatch)
+    calls = []
+    def git(args, timeout=30):
+        calls.append(list(args))
+        if args[0] == "ls-remote":
+            return "same\trefs/heads/main"
+        if args[:2] == ["rev-parse", "--verify"]:
+            return "same"
+        raise updater.UpdateError("unexpected %s" % args, "git_failed", 409)
+    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: "4.1.0")
+    v = updater.manager.versions(refresh_remote=True)["versions"]
+    assert v["cached_remote"] == "4.1.0"
+    assert not any(c[0] == "fetch" for c in calls)
+
+
+def test_versions_refresh_offline_keeps_cached_remote(monkeypatch):
+    _reset_remote_refresh(monkeypatch)
+    def git(args, timeout=30):
+        if args[0] == "ls-remote":
+            raise updater.UpdateError("offline", "git_failed", 409)
+        if args[:2] == ["rev-parse", "--verify"] and args[-1] == "HEAD":
+            return "local"
+        if args[:2] == ["rev-parse", "--verify"]:
+            return "oldsha"
+        raise updater.UpdateError("unexpected %s" % args, "git_failed", 409)
+    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: {"local": "4.1.0", "oldsha": "4.1.0"}[head])
+    v = updater.manager.versions(refresh_remote=True)["versions"]
+    assert v["success"] if "success" in v else True
+    assert v["installed"] == "4.1.0"
+    assert v["cached_remote"] == "4.1.0"
+
+
+def test_versions_default_no_network(monkeypatch):
+    def git(args, timeout=30):
+        if args[0] == "ls-remote":
+            raise AssertionError("default versions() must not hit network")
+        return {"HEAD": "local", "refs/remotes/origin/main": "remote"}[args[-1]]
+    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: {"local": "4.1.0", "remote": "4.1.1"}[head])
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
+    v = updater.manager.versions()["versions"]
+    assert v["cached_remote"] == "4.1.1"

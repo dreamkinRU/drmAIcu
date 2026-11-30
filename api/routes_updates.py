@@ -71,7 +71,7 @@ def _error(exc):
 def update_versions(request: Request):
     try:
         _check_local_browser_request(request, require_origin=False)
-        return JSONResponse(manager.versions(), headers={"Cache-Control": "no-store"})
+        return JSONResponse(manager.versions(refresh_remote=True), headers={"Cache-Control": "no-store"})
     except Exception as exc:
         return _error(exc)
 
