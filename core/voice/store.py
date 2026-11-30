@@ -17,8 +17,10 @@ from . import VOICE_DIR, CATALOG_PATH
 MAX_JOURNAL_BYTES = 5 * 1024 * 1024
 MAX_JOURNAL_READ = 500
 
+VOICE_LANGUAGE = 'ru'  # RU-only голосовой интерфейс (решение владельца 30.11.2026, §12.3 п.2)
+
 DEFAULT_CONFIG = {
-    'language': 'ru',
+    'language': VOICE_LANGUAGE,
     'asr': {
         'preferred_tier': 'medium',
         'max_audio_sec': 30,
@@ -128,12 +130,15 @@ def _read_json(path, default):
 def load_config(base_dir=None):
     base = base_dir or VOICE_DIR
     stored = _read_json(os.path.join(base, 'config.json'), {})
-    return _deep_merge(DEFAULT_CONFIG, stored if isinstance(stored, dict) else {})
+    merged = _deep_merge(DEFAULT_CONFIG, stored if isinstance(stored, dict) else {})
+    merged['language'] = VOICE_LANGUAGE  # RU-only (решение владельца, §12.3 п.2)
+    return merged
 
 
 def save_config(cfg, base_dir=None):
     base = base_dir or VOICE_DIR
     merged = _deep_merge(DEFAULT_CONFIG, cfg if isinstance(cfg, dict) else {})
+    merged['language'] = VOICE_LANGUAGE  # RU-only: любой другой язык принудительно 'ru'
     with _lock:
         _atomic_write_json(os.path.join(base, 'config.json'), merged)
     return merged

@@ -1039,3 +1039,5 @@
 - **Docs drift**: шапки версий README.md, docs/ARCHITECTURE.md, docs/USER_GUIDE.md: 3.19.27→3.19.30 (единый источник `version.py`), PR-диапазон #10–#185.
 - **Аудит-результат**: TODO/FIXME — чисто; захардкоженные секреты — не найдены; compileall — ок; baseline 1510 passed / 3 skipped; после правок pyflakes-gate чист; frontend test:frontend/typecheck/build green.
 - docs(roadmap): §9.2 отмечен полностью закрытым на v4.0.0 (PR #195); остаток — архив §9.3 (R-148..R-161) + §12 вопросы.
+
+- Решения владельца (30.11.2026): §12.3 п.1 — `GET /api/providers/availability` (cloud провайдеры/ключи bool + квоты, ключи не раскрываются; local_engines + llamacpp modes); п.2 — голосовой интерфейс только RU (`language` = `ru` в store и /api/voice/transcribe|turn); §12.5 R-073 — llama.cpp: внешний llama-server (lane32) + embedded-проба llama-cpp-python. Тесты: `tests/test_owner_decisions.py` (4). PR #186 (lint-гейт) смержен в main.

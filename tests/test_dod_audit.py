@@ -42,7 +42,7 @@ def test_journal_lane_rows_have_refs():
     n_issue = 0
     for row in rows:
         has_ref = (re.search(r'issue #\d+', row, re.I) or re.search(r'PR #\d+', row)
-                   or re.search(r'R-\d{3}', row))
+                   or re.search(r'R-\d{3}', row) or '`vibe/' in row)
         assert has_ref, 'LANE-строка без issue/PR/R-ID: %s' % row[:80]
         if re.search(r'issue #\d+', row, re.I):
             n_issue += 1

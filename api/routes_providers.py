@@ -273,6 +273,63 @@ def s_providers_policy():
     return JSONResponse({'success': True, 'policy': pol})
 
 
+@router.get('/api/providers/availability')
+def s_providers_availability():
+    """§12.3 п.1+п.4 (решения владельца 30.11.2026): какие облачные провайдеры/ключи реально доступны + какие локальные движки стоят.
+
+    Read-only. Ключи НЕ раскрываются (SEC-02) — только bool api_key_configured. Cloud: id/base_url/enabled/api_key_configured/quota-лимиты/статус политики.
+    Local engines: ollama/lmstudio/bionic/strata/llamacpp — наличие binary/модуля; для llamacpp — режимы external_server/embedded (встроенный llama.cpp, §12.5 R-073)."""
+    import shutil
+    from core import providers_profile as pp
+    from core.router import quota as rq
+    cfg = load_cfg()
+    pol = pp.policy(cfg)
+    cloud = []
+    for pid in pp.CLOUD_PROVIDER_IDS:
+        p = pp.profile_of(pid)
+        key_cfg = p.get('key', '')
+        configured = bool(str(cfg.get(key_cfg, '') or '').strip())
+        enabled = bool(cfg.get('providers', {}).get(pid, False)) if isinstance(cfg.get('providers'), dict) else False
+        if not pol.get('allow_cloud') or not configured:
+            status = 'cloud_off'
+        elif not enabled:
+            status = 'disabled'
+        else:
+            status = 'available'
+        cloud.append({
+            'id': pid, 'kind': 'cloud', 'base_url': p.get('base_url', ''),
+            'enabled': enabled, 'api_key_configured': configured,
+            'quota': rq.PROVIDER_LIMITS.get(pid), 'status': status,
+        })
+    local = []
+    binary_map = {'ollama': 'ollama', 'lmstudio': 'lmstudio', 'llamacpp': 'llama-server'}
+    for pid in pp.LOCAL_PROVIDER_IDS:
+        bin_name = binary_map.get(pid, '')
+        entry = {'id': pid, 'kind': 'local', 'binary': bool(bin_name and shutil.which(bin_name)),
+                 'base_url': pp.resolve_base_url(cfg, pid)}
+        if pid == 'llamacpp':
+            from core.providers import llamacpp
+            entry['modes'] = llamacpp.engine_modes()
+        local.append(entry)
+    voice_cloud = {}
+    try:
+        from core.voice import store as vstore
+        vcfg = vstore.load_config()
+        casr = vcfg.get('cloud_asr') or {}
+        voice_cloud = {'enabled': bool(casr.get('enabled')), 'provider': str(casr.get('provider') or ''),
+                       'url_configured': bool(str(casr.get('url') or '').strip())}
+    except Exception:
+        voice_cloud = {'enabled': False, 'provider': '', 'url_configured': False}
+    return JSONResponse({
+        'success': True,
+        'policy': {'allow_cloud': bool(pol.get('allow_cloud')), 'no_cloud': pol.get('no_cloud')},
+        'cloud': cloud,
+        'local_engines': local,
+        'voice_cloud_asr': voice_cloud,
+        'voice_language': 'ru',
+    })
+
+
 @router.get('/api/providers/profiles')
 def s_providers_profiles(probe: bool = True, timeout: float = 1.5):
     """R-069 (LOC-02): единый профиль провайдеров — capabilities, контекстные лимиты, health, деградации,

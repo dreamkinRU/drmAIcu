@@ -394,6 +394,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 6. (из §12 источника) Handoff-пакет при переключении агента: цель, план, выполненные шаги, текущие диффы, открытые проблемы, ключевые файлы — всё в едином формате (это уже правило ADR-05, подтверждено).
 7. Список «реализованных» модулей — должен соответствовать существующим пунктам ROADMAP.md (добавлять ссылки «расширяет: ...»).
 8. Первые 30 дней: фокус на ядре (этап 1) — подтверждено владельцем как ПРИОРИТЕТ.
+- **Решения владельца (30.11.2026, v4.0.0+):** п.1 — доступность облачных провайдеров/ключей: read-only `GET /api/providers/availability` (ключи не раскрываются — только bool + квоты); п.2 — голосовой интерфейс ТОЛЬКО русский: `language` принудительно `ru` (core/voice/store.py + /api/voice/transcribe|turn); п.4 / §12.5 R-073 — встроенный llama.cpp и все локальные движки: `local_engines` в /api/providers/availability + `engine_modes()` (external_server/embedded) в core/providers/llamacpp.py.
 
 ### 12.4 Открытые вопросы chatgpt §13 (5 рекомендаций, не утверждённых)
 
@@ -408,7 +409,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 - R-053 (LLM-ROUTER-04): см. §12.1 — вариант A vs B.
 - R-046 (SCREEN-01): Qwen2-VL vs LLaVA-NeXT — выбор при реализации по VRAM-таблице §9.3.
 - R-033 (VOICE-01): faster-whisper medium vs large-v3 для потока — гибрид принят (ADR-14), пропорции — при реализации.
-- R-073 (LOC-06): встроенный llama.cpp — DEFERRED до доказательства потребности реестром R-072.
+- R-073 (LOC-06): встроенный llama.cpp — DEFERRED до доказательства потребности реестром R-072. Обновлено 30.11.2026 (решение владельца): делаем — внешний llama-server (lane32, R-073) + embedded-проба llama-cpp-python (`embedded_available`), видимость в /api/providers/availability.
 
 ## 13. История решений (журнал, append-only)
 
@@ -492,6 +493,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | LANE47-DOD-AUDIT | 29.11.2026 | Issue #193, ветка `vibe/lane43-47-domains-4h-df2011` (draft PR #195): §9.2 R-137..R-146 → DONE (аудит) — `docs/DOD_AUDIT.md` (матрица LANE × 10 полей DoD §10.2, ссылки на issue/PR/тесты) + `tests/test_dod_audit.py` (структурные инварианты §13/DOD_AUDIT); версия НЕ повышена |
 | RELEASE-4.0.0 | 29.11.2026 | Major bump 3.19.30 → 4.0.0 (Vision 4.x complete: фазы B–E + волна 8 доменов §9.2): волна 8 (lane43..47; issue #190..#194 → PR #195, CI green 7/7, merge в main) — §9.2 R-121/R-124/R-125/R-126/R-134/R-135/R-136/R-147 DONE, R-137..R-146 DoD-аудит DONE; version.py + package.json + package-lock.json; CHANGELOG v4.0.0 (CRLF) |
 | V4-CLOSE-92 | 30.11.2026 | §9.2 полностью закрыт на v4.0.0 (волна 8, lane43..47, PR #195, CI green): R-117..R-127 DONE, R-128..R-133 COVERED (§8), R-134..R-136/R-147 DONE, R-137..R-146 DoD-аудит DONE (`docs/DOD_AUDIT.md`); остаток — `docs/ROADMAP_ARCHIVE.md` §9.3 (R-148..R-161, PRIORITIZED, без lane) + §12.3/12.4/12.5 открытые вопросы (решение владельца) |
+| OWNER-DECISIONS | 30.11.2026 | §12.3 п.1 (cloud availability: GET /api/providers/availability), п.2 (RU-only voice: language=ru clamp), п.4/§12.5 R-073 (llama.cpp embedded + локальные движки): `api/routes_providers.py` (+57), `core/providers/llamacpp.py` (engine_modes), `core/voice/store.py` + `api/routes_voice.py` (RU clamp); `tests/test_owner_decisions.py` (4); PR #186 смержен (lint-гейт) |
 
 | LANE37-DOMAINS-A | 29.11.2026 | Issue #179, ветка `vibe/lane37-domains-a-r117-r118-r120-df2011`: §9.2 R-117/R-118/R-120 → DONE — R-117 `core/local.py` + `api/routes_local.py` (единый health локальных движков, REST read-only, чип в RouterTab); R-118 `core/router/policy.py` (data/router/policy.json, preferred_provider_by_kind/no_cloud/max_vram_gb, хук в matrix._evaluate, REST GET/POST /api/router/policy); R-120 `core/skills/runner.py` + `POST /api/skills/run` (origin-guard, redaction params, WRITE — с token) + кнопка Run в SkillsTab; `tests/test_lane37_domains.py` (6); CHANGELOG CRLF; версия НЕ повышена |
 

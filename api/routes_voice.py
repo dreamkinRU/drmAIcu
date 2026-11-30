@@ -146,7 +146,7 @@ def s_voice_transcribe(payload: dict, request: Request = None):
     audio, err = _decode_audio(payload.get('audio_b64'))
     if err is not None:
         return err
-    language = str(payload.get('language') or 'ru')[:8] or 'ru'
+    language = 'ru'  # RU-only (решение владельца, §12.3 п.2): язык из payload игнорируется
     tier = str(payload.get('tier') or '') or None
     duration = payload.get('duration_sec')
     try:
@@ -224,7 +224,7 @@ def s_voice_audit_run(payload: dict, request: Request = None):
     benchmark = bool(payload.get('benchmark'))
     raw_samples = payload.get('samples') if isinstance(payload.get('samples'), list) else []
     tiers = payload.get('tiers') if isinstance(payload.get('tiers'), list) else None
-    language = str(payload.get('language') or 'ru')[:8] or 'ru'
+    language = 'ru'  # RU-only (§12.3 п.2)
     samples = []
     for s in raw_samples[:20]:
         if not isinstance(s, dict):

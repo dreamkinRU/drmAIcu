@@ -26,6 +26,26 @@ import urllib.request
 DEFAULT_PORT = 8090  # 8080 занят backend drmAIcu
 DEFAULT_BASE = 'http://127.0.0.1:%d/v1' % DEFAULT_PORT
 DEFAULT_BINARY = 'llama-server'
+
+
+def binary_available():
+    """Внешний llama-server в PATH (решение владельца 30.11.2026: встроенный llama.cpp делаем, §12.5 R-073)."""
+    import shutil
+    return bool(shutil.which(DEFAULT_BINARY))
+
+
+def embedded_available():
+    """In-process llama-cpp-python установлен (lazy-probe, без импорта тяжёлого модуля)."""
+    import importlib.util
+    try:
+        return importlib.util.find_spec('llama_cpp') is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def engine_modes():
+    """Доступные режимы движка llama.cpp: {'external_server': bool, 'embedded': bool}."""
+    return {'external_server': binary_available(), 'embedded': embedded_available()}
 VRAM_RESERVE_GB = 1.0
 START_WAIT_SEC = 20.0
 START_POLL_SEC = 0.5

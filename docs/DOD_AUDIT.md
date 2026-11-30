@@ -1,6 +1,6 @@
 # DoD-аудит (R-137..R-146) — lane47, issue #193
 
-Дата: 29.11.2026. Источник: `docs/ROADMAP_CONSOLIDATED.md` §13 (журнал, append-only) + `tests/`. Аудит read-only: пробелы фиксируем, не закрываем (follow-up — отдельными issue, новые R-ID только с пометкой BACKLOG).
+Дата: 30.11.2026 (обновлено после v4.0.0). Источник: `docs/ROADMAP_CONSOLIDATED.md` §13 (журнал, append-only) + `tests/`. Аудит read-only: пробелы фиксируем, не закрываем (follow-up — отдельными issue, новые R-ID только с пометкой BACKLOG).
 
 ## 10 полей DoD (§10.2 ROADMAP_CONSOLIDATED) — R-137..R-146
 
@@ -12,7 +12,7 @@
 | R-140 | Security | проверки: origin-guard, redaction, deny-by-default — в PR/тестах |
 | R-141 | Acceptance Criteria | проверяемые критерии — в тестах |
 | R-142 | Tests | unit/integration/regression/security — tests/test_lane*.py |
-| R-143 | Observability | метрики/sобытия OBS-01 — core/obs |
+| R-143 | Observability | метрики/события OBS-01 — core/obs |
 | R-144 | Failure Modes | fail-closed ветки — в коде/тестах |
 | R-145 | Rollback | откат — rev-бэкапы/ветка до merge |
 | R-146 | User Approval | WRITE/CRITICAL → confirmation token — gateway |
@@ -21,15 +21,15 @@
 
 | Lane | Дата | Issue | PR | R-IDs | Тесты |
 |---|---|---|---|---|---|
-| LANE-A-CI-00 | 28.11.2026 | — | — | R-026 |  |
-| LANE-B-UPD-02/03 | 28.11.2026 | — | #87 | R-002, R-003 |  |
-| LANE-B-PATCH-01/02 | 28.11.2026 | — | #91 | R-009, R-010 |  |
-| LANE-C-STORE-FILE | 28.11.2026 | — | — | R-012, R-013 |  |
-| LANE-C-GIT-SYNC | 28.11.2026 | — | — | R-007 |  |
-| LANE-C-SEC | 28.11.2026 | — | — | R-014, R-015 |  |
-| LANE-A-PLUG-01 | 28.11.2026 | — | — | R-016 |  |
-| LANE-A-AI-01 | 28.11.2026 | — | — | R-018 |  |
-| LANE-A-AI-04 | 28.11.2026 | — | — | R-021 |  |
+| LANE-A-CI-00 | 28.11.2026 | — | — | R-026 | — |
+| LANE-B-UPD-02/03 | 28.11.2026 | — | #87 | R-002, R-003 | — |
+| LANE-B-PATCH-01/02 | 28.11.2026 | — | #91 | R-009, R-010 | — |
+| LANE-C-STORE-FILE | 28.11.2026 | — | — | R-012, R-013 | — |
+| LANE-C-GIT-SYNC | 28.11.2026 | — | — | R-007 | — |
+| LANE-C-SEC | 28.11.2026 | — | — | R-014, R-015 | — |
+| LANE-A-PLUG-01 | 28.11.2026 | — | — | R-016 | — |
+| LANE-A-AI-01 | 28.11.2026 | — | — | R-018 | — |
+| LANE-A-AI-04 | 28.11.2026 | — | — | R-021 | — |
 | LANE2-CI-OPS | 28.11.2026 | — | — | R-028, R-029, R-030 | — |
 | LANE2-UX | 28.11.2026 | — | — | R-004, R-008, R-022, R-023 | — |
 | LANE2-AI-PLUG-OBS-DOC | 28.11.2026 | #96 | — | R-017, R-019, R-020, R-024, R-031, R-032 | — |
@@ -60,11 +60,11 @@
 | LANE23-SCREEN-GUARD | 29.11.2026 | #148 | — | R-088, R-089 | — |
 | LANE22-SCREEN-UIA2 | 29.11.2026 | #147 | — | R-018, R-087 | — |
 | LANE38-DOMAINS-B | 29.11.2026 | #180 | — | R-119, R-122, R-123 | `tests/test_lane38_domains.py` |
-| LANE43-MCP | 29.11.2026 | #191 | — | R-121 | `tests/test_lane43_mcp_domain.py` |
-| LANE44-VOICE | 29.11.2026 | #190 | — | R-124, R-134 | `tests/test_lane44_voice_domain.py` |
-| LANE45-DESK | 29.11.2026 | #192 | — | R-125, R-135 | `tests/test_lane45_screen_domain.py` |
-| LANE46-AUTONOMY-SEC | 29.11.2026 | #194 | — | R-126, R-136, R-147 | `tests/test_lane46_autonomy_sec.py` |
-| LANE47-DOD-AUDIT | 29.11.2026 | #193 | — | R-137, R-146 | — |
+| LANE43-MCP | 29.11.2026 | #191 | #195 | R-121 | `tests/test_lane43_mcp_domain.py` |
+| LANE44-VOICE | 29.11.2026 | #190 | #195 | R-124, R-134 | `tests/test_lane44_voice_domain.py` |
+| LANE45-DESK | 29.11.2026 | #192 | #195 | R-125, R-135 | `tests/test_lane45_screen_domain.py` |
+| LANE46-AUTONOMY-SEC | 29.11.2026 | #194 | #195 | R-126, R-136, R-147 | `tests/test_lane46_autonomy_sec.py` |
+| LANE47-DOD-AUDIT | 29.11.2026 | #193 | #195 | R-137, R-146 | — |
 | LANE37-DOMAINS-A | 29.11.2026 | #179 | — | R-117, R-118, R-120 | `tests/test_lane37_domains.py` |
 | LANE36-VIBE-PIPELINE | 29.11.2026 | #178 | — | R-111 | — |
 | LANE34-ROUTER-UNIFIED | 29.11.2026 | #176 | — | R-096 | — |
@@ -78,9 +78,10 @@
 | LANE30-CONTEXT | 29.11.2026 | #160 | — | R-113, R-115 | — |
 | LANE31-RAG-DOCS | 29.11.2026 | #161 | — | R-115 | — |
 | LANE33-DOCTOR-E2E | 29.11.2026 | #163 | — | R-127, R-131 | — |
+| LANE39-AUDIT-HARDENING | 29.11.2026 | — | — | — | — |
 
 ## Пробелы / follow-up
 
-- PR-ссылки у части старых lane заданы диапазоном (например `PR #182–#185`) — норма для релизных строк; у LANE-строк один PR на lane.
+- PR-ссылки у части старых lane заданы диапазоном (например `PR #182–#185`) — норма для релизных строк; у LANE-строк один PR на lane (или ссылка на ветку `vibe/...`).
 - lane без `tests/test_laneNN*` файла (отмечены `—`) — либо docs-only lane, либо тесты под другим именем; follow-up при необходимости.
-- Вне аудита: `docs/ROADMAP_ARCHIVE.md` §9.3 (R-148..R-161) и §12 открытые вопросы — ждут решения владельца (triage v3.19.27).
+- Вне аудита: `docs/ROADMAP_ARCHIVE.md` §9.3 (R-148..R-161) и §12 открытые вопросы — решения владельца зафиксированы 30.11.2026 (см. §12.3 note + §13 OWNER-DECISIONS).
