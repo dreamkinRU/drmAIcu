@@ -6,7 +6,6 @@ import type {
   UpdateVersions,
 } from '../../types';
 import StatusChip from '../ui/StatusChip';
-import ProgressBar from '../ui/ProgressBar';
 import {
   activeStepLabel,
   formatDate,
@@ -186,7 +185,7 @@ export default function UpdateHeader({
           icon="🎨"
           title="Дизайн · UI shell"
           accent="text-sky-400"
-          chip={{ text: 'настроен', tone: 'idle' }}
+          chip={{ text: 'настроен', tone: 'ok' }}
         >
           <Kv k="Язык / тема / плотность" v={`${prefs.language.toUpperCase()} · ${prefs.theme === 'dark' ? 'Тёмная' : 'Светлая'} · ${prefs.view === 'compact' ? 'Компактная' : 'Комфортная'}`} />
           <Kv k="Блоки на экране" v={`${enabledBlocks}/7`} />
@@ -244,9 +243,8 @@ export default function UpdateHeader({
           <div>frontend dist: {frontendFactsLabel(diagnostics.frontend)}</div>
         </div>
       </details>}
-      {showProgress && <div role="status" className="space-y-2 text-sm text-cyan-200">
-        <div>{activeStepLabel(progress?.active_step, activity)}</div>
-        <ProgressBar label={activeStepLabel(progress?.active_step, activity)} active />
+      {showProgress && <div role="status" className="text-sm text-cyan-200">
+        {activeStepLabel(progress?.active_step, activity)}
       </div>}
       {upToDate && !localOnly && <div className="rounded-lg border border-emerald-500/30 p-2.5 text-xs text-emerald-200">По последней проверке входящих коммитов нет.</div>}
       {localOnly && <div className="rounded-lg border border-amber-500/40 p-2.5 text-xs text-amber-200">Нет входящих коммитов. Для публикации локальных изменений используйте <button onClick={onOpenRepositories} className="underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded">Репозитории</button>.</div>}
