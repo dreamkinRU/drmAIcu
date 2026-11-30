@@ -50,4 +50,5 @@ def test_workflow_registered():
 def test_input_defaults():
     inp = MonitorInput()
     assert inp.owner == "dreamkinRU" and inp.post_comments is False
+    assert inp.repos == [] and inp.focus_repo == "drmAIcu"
     assert RepoMonitorWorkflow is not None

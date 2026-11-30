@@ -17,8 +17,8 @@ FOCUS_ISSUES = [197, 198, 199, 200, 201, 202, 203, 204, 205, 206]
 
 class MonitorInput(BaseModel):
     owner: str = DEFAULT_OWNER
-    max_repos: int = Field(default=25, ge=1, le=100)
     focus_repo: str = FOCUS_REPO
+    repos: list[str] = Field(default_factory=list)
     post_comments: bool = False  # безопасный дефолт: read-only, без комментариев в GitHub
 
 
@@ -52,23 +52,6 @@ async def _get(client, path: str, params: Optional[dict] = None) -> Any:
     if r.status_code >= 400:
         return {"__error__": r.status_code}
     return r.json()
-
-
-@workflows.activity(name="list_repos")
-async def list_repos(owner: str, max_repos: int) -> list[dict]:
-    async with _client() as c:
-        data = await _get(c, f"/users/{owner}/repos", {"per_page": 100, "sort": "pushed", "direction": "desc", "type": "all"})
-    if not isinstance(data, list):
-        return []
-    out = []
-    for r in data[:max_repos]:
-        out.append({
-            "full_name": r.get("full_name", ""),
-            "default_branch": r.get("default_branch") or "main",
-            "private": bool(r.get("private")),
-            "pushed_at": r.get("pushed_at") or "",
-        })
-    return out
 
 
 @workflows.activity(name="snapshot_repo")
@@ -158,10 +141,10 @@ async def comment_on_pr(full_name: str, pr_number: int, body: str) -> bool:
 class RepoMonitorWorkflow:
     @workflows.workflow.entrypoint
     async def run(self, inp: MonitorInput) -> MonitorOutput:
-        repos = await list_repos(inp.owner, inp.max_repos)
+        targets = inp.repos or [f"{inp.owner}/{inp.focus_repo}"]
         snapshots = []
-        for r in repos:
-            snapshots.append(await snapshot_repo(r["full_name"]))
+        for full_name in targets:
+            snapshots.append(await snapshot_repo(full_name))
         built = await build_digest(snapshots, inp.focus_repo, FOCUS_PRS, FOCUS_ISSUES)
         if inp.post_comments:
             for s in snapshots:
