@@ -120,18 +120,36 @@ _RES_LOCK = threading.Lock()
 _CPU_PREV = {'ts': 0.0, 'total': 0.0, 'idle': 0.0}
 
 
+def _decode_console_bytes(raw):
+    """Decode console-tool stdout bytes: UTF-16 (wmic), OEM cp866 / ANSI cp1251 (netstat, powershell), UTF-8."""
+    if raw is None:
+        return ''
+    if isinstance(raw, str):
+        return raw
+    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return raw.decode('utf-16', errors='replace')
+    if b'\x00' in raw:
+        return raw.decode('utf-16-le', errors='replace')
+    for enc in ('utf-8', 'cp866', 'cp1251'):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode('utf-8', errors='replace')
+
+
 def _get_cpu_percent():
     """CPU load %, stdlib-only; delta-based on POSIX, WMI on Windows; None when unknown."""
     try:
         if sys.platform == 'win32':
-            r = subprocess.run(['wmic', 'cpu', 'get', 'loadpercentage'], capture_output=True, text=True, timeout=4, creationflags=0x08000000)
-            vals = [int(x) for x in (r.stdout or '').split() if x.isdigit()]
+            r = subprocess.run(['wmic', 'cpu', 'get', 'loadpercentage'], capture_output=True, timeout=4, creationflags=0x08000000)
+            vals = [int(x) for x in _decode_console_bytes(r.stdout).split() if x.isdigit()]
             if vals:
                 return round(float(vals[-1]), 1)
             cmd = ['powershell', '-NoProfile', '-Command',
                    '(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average']
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=6, creationflags=0x08000000)
-            out = (r.stdout or '').strip().replace(',', '.')
+            r = subprocess.run(cmd, capture_output=True, timeout=6, creationflags=0x08000000)
+            out = _decode_console_bytes(r.stdout).strip().replace(',', '.')
             return round(float(out), 1) if out else None
         with open('/proc/stat', encoding='ascii') as stream:
             parts = stream.readline().split()[1:]
@@ -166,9 +184,10 @@ def _get_disks():
         if sys.platform == 'win32':
             cmd = ['powershell', '-NoProfile', '-Command',
                    "Get-CimInstance Win32_LogicalDisk -Filter \"DriveType=3\" | Select-Object DeviceID,Size,FreeSpace | ConvertTo-Json -Compress"]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=6, creationflags=0x08000000)
+            r = subprocess.run(cmd, capture_output=True, timeout=6, creationflags=0x08000000)
             import json as _json
-            rows = _json.loads(r.stdout) if (r.stdout or '').strip() else []
+            _out = _decode_console_bytes(r.stdout)
+            rows = _json.loads(_out) if _out.strip() else []
             if isinstance(rows, dict):
                 rows = [rows]
             for row in rows:
@@ -220,8 +239,8 @@ def _get_net_bytes():
     """Cumulative network bytes {recv, sent}, stdlib-only; None when unknown."""
     try:
         if sys.platform == 'win32':
-            r = subprocess.run(['netstat', '-e'], capture_output=True, text=True, timeout=4, creationflags=0x08000000)
-            lines = (r.stdout or '').splitlines()
+            r = subprocess.run(['netstat', '-e'], capture_output=True, timeout=4, creationflags=0x08000000)
+            lines = _decode_console_bytes(r.stdout).splitlines()
 
             def _cols(line):
                 return [c.strip() for c in re.split(r'\s{2,}', line.strip()) if c.strip()]
@@ -284,8 +303,8 @@ def _get_uptime_seconds():
         if sys.platform == 'win32':
             cmd = ['powershell', '-NoProfile', '-Command',
                    '([datetime]::UtcNow - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime()).TotalSeconds']
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=4, creationflags=0x08000000)
-            out = (r.stdout or '').strip().replace(',', '.')
+            r = subprocess.run(cmd, capture_output=True, timeout=4, creationflags=0x08000000)
+            out = _decode_console_bytes(r.stdout).strip().replace(',', '.')
             return int(float(out)) if out else None
         with open('/proc/uptime', encoding='ascii') as stream:
             return int(float(stream.read().split()[0]))
@@ -351,8 +370,8 @@ def _get_vram_used_gb():
             'powershell', '-NoProfile', '-Command',
             '(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory | Measure-Object -Property DedicatedUsage -Sum).Sum'
         ]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=4, creationflags=0x08000000)
-        out = (r.stdout or '').strip().replace(',', '.')
+        r = subprocess.run(cmd, capture_output=True, timeout=4, creationflags=0x08000000)
+        out = _decode_console_bytes(r.stdout).strip().replace(',', '.')
         if out:
             val = float(out)
             return round(val / (1024 ** 3), 1)
