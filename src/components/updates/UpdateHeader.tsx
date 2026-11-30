@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type {
   UpdateDiagnostics,
   UpdateJournal,
@@ -6,16 +7,58 @@ import type {
 } from '../../types';
 import StatusChip from '../ui/StatusChip';
 import ProgressBar from '../ui/ProgressBar';
-import Metric from './Metric';
 import {
   activeStepLabel,
+  formatDate,
+  formatFingerprint,
   formatMsk,
   frontendFactsLabel,
   stepTimings,
+  checkCountdown,
   formatDurationSec,
   updateStateLabel,
 } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
+import { POLL_INTERVALS } from '../../utils/constants';
+import { usePrefs } from '../../utils/prefs';
+
+interface GroupRowProps {
+  icon: string;
+  title: string;
+  accent: string;
+  chip?: { text: string; tone: 'ok' | 'warn' | 'idle' };
+  children: React.ReactNode;
+}
+
+function GroupRow({ icon, title, accent, chip, children }: GroupRowProps) {
+  return (
+    <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span aria-hidden="true" className="text-sm">{icon}</span>
+          <span className={`text-xs font-bold uppercase tracking-wider ${accent}`}>{title}</span>
+        </div>
+        {chip && (
+          <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border whitespace-nowrap ${
+            chip.tone === 'warn' ? 'border-amber-500/50 text-amber-300 bg-amber-500/10'
+            : chip.tone === 'ok' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
+            : 'border-gray-700 text-gray-400 bg-gray-800'
+          }`}>{chip.text}</span>
+        )}
+      </div>
+      <div className="mt-2 space-y-1 text-xs">{children}</div>
+    </div>
+  );
+}
+
+function Kv({ k, v, warn }: { k: string; v: string; warn?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 font-mono">
+      <span className="text-gray-500 shrink-0">{k}</span>
+      <span className={`text-gray-200 text-right break-all ${warn ? 'text-amber-300' : ''}`}>{v}</span>
+    </div>
+  );
+}
 
 export default function UpdateHeader({
   versions,
@@ -32,8 +75,11 @@ export default function UpdateHeader({
   upToDate,
   localOnly,
   canRecover,
+  canApply,
   steps,
   onOpenRepositories,
+  onApplyIncoming,
+  lastVersionCheckAt,
 }: {
   versions: UpdateVersions | null;
   updateAvailable: boolean | null;
@@ -49,46 +95,152 @@ export default function UpdateHeader({
   upToDate: boolean;
   localOnly: boolean;
   canRecover: boolean;
+  canApply: boolean;
   steps: UpdateStepView[];
   onOpenRepositories: () => void;
+  onApplyIncoming: () => void;
+  lastVersionCheckAt: number | null;
 }) {
+  const prefs = usePrefs();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
   const showProgress = busy || ['APPLYING', 'RESTORING', 'PREPARING'].includes(state);
   const live = progress?.events?.length ? progress : journal;
-  const timings = stepTimings(live, Date.now());
+  const timings = stepTimings(live, now);
   const dates = versions?.dates;
   const remoteLabel = versions?.cached_remote || '—';
+  const installedLabel = versions?.installed || '—';
+
+  const { pct: checkPct, secsLeft } = checkCountdown(lastVersionCheckAt, now, POLL_INTERVALS.UPDATE_CHECK);
+
+  const enabledBlocks = Object.values(prefs.blocks).filter(Boolean).length;
+  const incoming = (journal?.incoming_commits || []).slice(0, 3);
+
   return (
-    <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-5 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          {updateAvailable !== null && (
-            <StatusChip tone={updateAvailable ? 'warn' : 'ok'} label={updateAvailable ? `Доступна v${remoteLabel}` : `v${versions?.running || appVersion || '…'} актуальна`}>
-              {updateAvailable ? `⬇ Доступна v${remoteLabel}` : `✓ v${versions?.running || appVersion || '…'} актуальна`}
-            </StatusChip>
-          )}
-          <StatusChip
-            tone={state === 'COMPLETED' ? 'ok' : canRecover ? 'err' : 'idle'}
-            label={localOnly ? 'Локальные изменения' : upToDate ? 'Актуальная версия' : updateStateLabel(state)}
-          >
-            {localOnly ? 'Локальные изменения' : upToDate ? `Актуальная версия · проверено ${formatMsk(journal?.updated_at)} МСК` : `${updateStateLabel(state)} · ${formatMsk(journal?.updated_at)} МСК`}
+    <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
+      <div
+        className="h-[3px] rounded bg-gray-800 overflow-hidden"
+        role="progressbar"
+        aria-label="Автопроверка обновлений каждые 10 секунд"
+        aria-valuenow={Math.round(checkPct)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div
+          className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-[width] duration-1000 linear"
+          style={{ width: `${checkPct}%` }}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
+        <span className="text-[10px] font-mono text-gray-500 whitespace-nowrap">
+          автопроверка GitHub · каждые 10 с · следующая через {secsLeft === null ? '—' : secsLeft} с
+        </span>
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        {updateAvailable !== null && (
+          <StatusChip tone={updateAvailable ? 'warn' : 'ok'} label={updateAvailable ? `Доступна v${remoteLabel}` : 'актуальна'}>
+            {updateAvailable ? `⬇ Доступна v${remoteLabel}` : `✓ v${versions?.running || appVersion || '…'} актуальна`}
           </StatusChip>
-        </div>
+        )}
+        <StatusChip
+          tone={state === 'COMPLETED' ? 'ok' : canRecover ? 'err' : 'idle'}
+          label={localOnly ? 'Локальные изменения' : updateStateLabel(state)}
+        >
+          {localOnly ? 'Локальные изменения' : `${updateStateLabel(state)} · ${formatMsk(journal?.updated_at)} МСК`}
+        </StatusChip>
       </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        <Metric label="Запущенная версия" value={versions?.running || appVersion || journal?.running_version || 'Не определена'} sub={formatMsk(dates?.running) + ' МСК'} />
-        <Metric label="Установленная версия (Git)" value={versions ? versions.installed || 'HEAD недоступен' : versionError ? 'Нет данных' : 'Загрузка…'} sub={formatMsk(dates?.installed) + ' МСК'} />
-        <Metric label="GitHub (локальный origin/main)" value={versions ? versions.cached_remote || 'Нет локального ref' : versionError ? 'Нет данных' : 'Загрузка…'} sub={formatMsk(dates?.cached_remote) + ' МСК'} />
-        <Metric label="Frontend (фактическая сборка dist)" value={versions ? frontendFactsLabel(versions.frontend) : versionError ? 'Нет данных' : 'Загрузка…'} />
+
+      <div className="space-y-2">
+        <GroupRow
+          icon="🐍"
+          title="Бэкенд · version.py"
+          accent="text-emerald-400"
+          chip={updateAvailable ? { text: `▲ доступна v${remoteLabel}`, tone: 'warn' } : { text: 'актуальна', tone: 'ok' }}
+        >
+          <Kv k="Запущена" v={`v${versions?.running || appVersion || '—'} · ${formatMsk(dates?.running)} МСК`} />
+          <Kv k="Установлена (Git)" v={`v${installedLabel} · ${formatMsk(dates?.installed)} МСК`} />
+          <Kv k="Удалённая (GitHub origin/main)" warn={updateAvailable === true} v={`v${remoteLabel} · ${formatMsk(dates?.cached_remote)} МСК`} />
+          <Kv k="Коммиты" v={`behind ${journal?.behind ?? '—'} · ahead ${journal?.ahead ?? '—'}`} />
+          {incoming.length > 0 && (
+            <div className="text-[11px] text-gray-500 font-mono truncate" title={incoming.map(c => `${c.sha?.slice(0, 7)} ${c.subject}`).join('\n')}>
+              входящие: {incoming.map(c => `${String(c.sha || '').slice(0, 7)} ${c.subject}`).join(' · ')}
+            </div>
+          )}
+        </GroupRow>
+
+        <GroupRow
+          icon="⚛"
+          title="Фронтенд · dist/"
+          accent="text-cyan-400"
+          chip={{ text: versions?.frontend?.built ? 'собран' : 'не собран', tone: versions?.frontend?.built ? 'ok' : 'idle' }}
+        >
+          <Kv k="Сборка dist" v={`сборка ${formatMsk(versions?.frontend?.updated_at)} МСК · ${versions?.frontend?.assets ?? 0} ассетов`} />
+          <Kv k="Отпечаток" v={formatFingerprint(versions?.frontend?.fingerprint)} />
+        </GroupRow>
+
+        <GroupRow
+          icon="🎨"
+          title="Дизайн · UI shell"
+          accent="text-sky-400"
+          chip={{ text: 'настроен', tone: 'idle' }}
+        >
+          <Kv k="Язык / тема / плотность" v={`${prefs.language.toUpperCase()} · ${prefs.theme === 'dark' ? 'Тёмная' : 'Светлая'} · ${prefs.view === 'compact' ? 'Компактная' : 'Комфортная'}`} />
+          <Kv k="Блоки на экране" v={`${enabledBlocks}/7`} />
+          <Kv k="Рельс" v={prefs.railCollapsed ? 'свёрнут 56px' : `${prefs.railWidth}px (drag)`} />
+        </GroupRow>
+
+        <GroupRow icon="⏱" title="Шаги мастера" accent="text-gray-300" chip={{ text: showProgress ? 'выполняется' : 'ожидание', tone: showProgress ? 'warn' : 'idle' }}>
+          <div className="flex flex-wrap gap-1.5">
+            {steps.map((step, i) => {
+              const timing = timings[i];
+              const label = step.state === 'done'
+                ? `✓ за ${formatDurationSec(timing.durationSec)}`
+                : step.state === 'active'
+                ? `… прошло ${formatDurationSec(timing.elapsedSec)} · ETA ~${formatDurationSec(timing.etaSec)}`
+                : `ожидает · ETA ~${formatDurationSec(timing.etaSec)}`;
+              return (
+                <span
+                  key={step.number}
+                  className={`text-[10px] font-mono px-2 py-1 rounded-md border ${
+                    step.state === 'done' ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/5'
+                    : step.state === 'active' ? 'border-cyan-500/50 text-cyan-300 bg-cyan-500/10'
+                    : 'border-gray-700 text-gray-500 bg-gray-900/70'
+                  }`}
+                  title={`${step.number}. ${step.title}`}
+                >
+                  {step.number} {step.title} — {label}
+                </span>
+              );
+            })}
+          </div>
+        </GroupRow>
       </div>
+
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-800 bg-gray-900/70 px-3 py-2">
+        <span className={`text-xs font-mono ${updateAvailable ? 'text-amber-300' : 'text-gray-400'}`}>
+          {updateAvailable
+            ? `v${installedLabel} → v${remoteLabel} доступно на GitHub origin/main`
+            : `v${installedLabel} актуальна (проверено ${formatMsk(journal?.updated_at)} МСК)`}
+        </span>
+        <button
+          type="button"
+          onClick={onApplyIncoming}
+          disabled={!canApply || busy || restarting}
+          className="px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 whitespace-nowrap"
+        >
+          Применить обновление вручную
+        </button>
+      </div>
+
       {versionError && <p role="status" className="text-xs text-amber-300">Снимок Git-версии недоступен; повторяю попытку автоматически.</p>}
       {diagnostics && <details className="text-xs text-gray-400"><summary className="cursor-pointer text-cyan-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded">Диагностика Update Manager (структурированная, без вывода команд)</summary>
         <div className="mt-2 space-y-1 font-mono">
-          <div>journal: {diagnostics.journal?.state || '—'} · error: {diagnostics.journal?.error_code || '—'} · orphan tmp: {diagnostics.journal?.orphan_tmp ? 'да' : 'нет'} · lock file: {diagnostics.lock?.present ? 'на месте' : 'нет'} · history: {diagnostics.history_records ?? 0} · backup bundles: {diagnostics.backups?.bundles ?? 0} ({diagnostics.backups?.bytes ?? 0} байт)</div>
-          <div>git: {diagnostics.git?.branch || '—'} → {diagnostics.git?.upstream || '—'} · remote official: {diagnostics.git?.remote_official === false ? 'НЕТ' : 'да'} · head {diagnostics.git?.head?.slice(0, 12) || '—'}</div>
-          <div>restart: pending={String(diagnostics.restart?.pending ?? false)} · pid={diagnostics.restart?.pid ?? '—'} · alive={String(diagnostics.restart?.pid_alive ?? '—')} · verified={diagnostics.restart?.verified_at || '—'}</div>
+          <div>journal: {diagnostics.journal?.state || '—'} · error: {diagnostics.journal?.error_code || '—'} · history: {diagnostics.history_records ?? 0} · backups: {diagnostics.backups?.bundles ?? 0}</div>
+          <div>git: {diagnostics.git?.branch || '—'} → {diagnostics.git?.upstream || '—'} · head {diagnostics.git?.head?.slice(0, 12) || '—'}</div>
           <div>frontend dist: {frontendFactsLabel(diagnostics.frontend)}</div>
         </div>
       </details>}
@@ -96,45 +248,9 @@ export default function UpdateHeader({
         <div>{activeStepLabel(progress?.active_step, activity)}</div>
         <ProgressBar label={activeStepLabel(progress?.active_step, activity)} active />
       </div>}
-      {upToDate && !localOnly && <div className="rounded-lg border border-emerald-500/30 p-3 text-sm text-emerald-200">По последней проверке входящих коммитов нет.</div>}
-      {localOnly && <div className="rounded-lg border border-amber-500/40 p-3 text-sm text-amber-200">Нет входящих коммитов. Для публикации локальных изменений используйте <button onClick={onOpenRepositories} className="underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded">Репозитории</button>.</div>}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {steps.map((step, i) => {
-          const timing = timings[i];
-          return (
-            <div
-              key={step.number}
-              aria-current={step.state === 'active' ? 'step' : undefined}
-              className={`rounded-xl border p-3 ${
-                step.state === 'done'
-                  ? 'border-emerald-500/40 bg-emerald-500/5'
-                  : step.state === 'active'
-                  ? 'border-cyan-500/50 bg-cyan-500/10'
-                  : 'border-gray-700 bg-gray-900/70'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-gray-500">ШАГ {step.number}</span>
-                {step.state === 'done' && timing.durationSec !== null && (
-                  <span className="text-[10px] font-mono text-emerald-400/80">за {formatDurationSec(timing.durationSec)}</span>
-                )}
-                {step.state === 'active' && (
-                  <span className="text-[10px] font-mono text-cyan-300/90">
-                    прошло {formatDurationSec(timing.elapsedSec)} · ETA ~{formatDurationSec(timing.etaSec)}
-                  </span>
-                )}
-                {step.state === 'pending' && timing.etaSec !== null && (
-                  <span className="text-[10px] font-mono text-gray-500">ETA ~{formatDurationSec(timing.etaSec)}</span>
-                )}
-              </div>
-              <div className="font-semibold text-sm text-gray-100 mt-1">{step.title}</div>
-              <div className={`text-xs mt-2 ${step.state === 'done' ? 'text-emerald-300' : step.state === 'active' ? 'text-cyan-300' : 'text-gray-500'}`}>
-                {step.state === 'done' ? 'Завершён' : step.state === 'active' ? 'Выполняется…' : 'Ожидает выполнения'}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {upToDate && !localOnly && <div className="rounded-lg border border-emerald-500/30 p-2.5 text-xs text-emerald-200">По последней проверке входящих коммитов нет.</div>}
+      {localOnly && <div className="rounded-lg border border-amber-500/40 p-2.5 text-xs text-amber-200">Нет входящих коммитов. Для публикации локальных изменений используйте <button onClick={onOpenRepositories} className="underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded">Репозитории</button>.</div>}
+      <p className="text-[11px] text-gray-600">{formatDate(journal?.created_at) !== '—' ? `Последняя операция: ${formatDate(journal?.created_at)}. ` : ''}Обновление применяется только по вашей команде.</p>
     </div>
   );
 }

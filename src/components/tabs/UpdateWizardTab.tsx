@@ -8,12 +8,13 @@ import UpdateHistorySection from '../updates/UpdateHistorySection';
 import UpdateReport from '../updates/UpdateReport';
 import { cleanCommandOutput } from './updatePresentation';
 
-export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[] }) {
+export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog, lastVersionCheckAt }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[]; lastVersionCheckAt: number | null }) {
   const wiz = useUpdateWizard({ visible, incomingRequest, onBusyChange });
   const [recoverConfirmOpen, setRecoverConfirmOpen] = useState(false);
 
   return (
     <div className="space-y-5">
+      <div className="grid grid-cols-1 xl:grid-cols-[62%_1fr] gap-4 items-start">
       <UpdateHeader
         versions={wiz.versions}
         updateAvailable={wiz.updateAvailable}
@@ -29,11 +30,15 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         upToDate={wiz.upToDate}
         localOnly={wiz.localOnly}
         canRecover={wiz.canRecover}
+        canApply={wiz.canApply}
         steps={wiz.steps}
         onOpenRepositories={onOpenRepositories}
+        onApplyIncoming={() => void wiz.run('/api/updates/incoming')}
+        lastVersionCheckAt={lastVersionCheckAt}
       />
 
       <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} patchLog={patchLog} />
+      </div>
 
       {wiz.latestReport && <section className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 space-y-2">
         <h3 className="text-lg font-bold text-emerald-300">{wiz.state === 'COMPLETED' ? 'Обновление успешно завершено' : 'Последнее успешное обновление'}</h3>

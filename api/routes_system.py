@@ -216,21 +216,24 @@ def _get_net_bytes():
     try:
         if sys.platform == 'win32':
             r = subprocess.run(['netstat', '-e'], capture_output=True, text=True, timeout=4, creationflags=0x08000000)
-            recv = sent = None
-            for line in (r.stdout or '').splitlines():
+            lines = (r.stdout or '').splitlines()
+            header_idx = None
+            for i, line in enumerate(lines):
+                low = line.lower()
+                if ('received' in low and 'sent' in low) or ('получено' in low and 'отправлено' in low):
+                    header_idx = i
+                    break
+            if header_idx is not None:
+                for line in lines[header_idx + 1:]:
+                    nums = [int(x) for x in line.split() if x.replace(',', '').isdigit()]
+                    if len(nums) >= 2:
+                        return {'recv': nums[0], 'sent': nums[1]}
+            for line in lines:
                 low = line.lower()
                 if 'received' in low or 'получено' in low:
-                    nums = [int(x) for x in line.split() if x.isdigit()]
-                    if len(nums) >= 1:
-                        recv = nums[0]
-                if 'sent' in low or 'отправлено' in low:
-                    nums = [int(x) for x in line.split() if x.isdigit()]
-                    if len(nums) >= 2:
-                        sent = nums[1]
-                    elif len(nums) == 1:
-                        sent = nums[0]
-            if recv is not None or sent is not None:
-                return {'recv': recv or 0, 'sent': sent or 0}
+                    nums = [int(x) for x in line.split() if x.replace(',', '').isdigit()]
+                    if nums:
+                        return {'recv': nums[0], 'sent': nums[1] if len(nums) > 1 else 0}
             return None
         recv = sent = 0
         with open('/proc/net/dev', encoding='ascii', errors='replace') as stream:

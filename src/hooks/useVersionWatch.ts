@@ -8,6 +8,7 @@ export interface VersionWatch {
   remoteVersion: string | null;
   updateAvailable: boolean;
   toastVersion: string | null;
+  lastCheckAt: number | null;
   dismissToast: () => void;
   openUpdates: () => void;
 }
@@ -16,6 +17,7 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
   const [remoteVersion, setRemoteVersion] = useState<string | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [toastVersion, setToastVersion] = useState<string | null>(null);
+  const [lastCheckAt, setLastCheckAt] = useState<number | null>(null);
   const toastShownRef = useRef<Set<string>>(new Set(getSeenRemoteVersions()));
 
   useEffect(() => {
@@ -23,6 +25,7 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
     async function poll() {
       const versions = await fetchUpdateVersions();
       if (stopped || !versions) return;
+      setLastCheckAt(Date.now());
       const remote = versions.cached_remote || null;
       const installed = versions.installed || versions.running || null;
       setRemoteVersion(remote);
@@ -46,6 +49,7 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
     remoteVersion,
     updateAvailable,
     toastVersion,
+    lastCheckAt,
     dismissToast: () => setToastVersion(null),
     openUpdates: () => {
       setToastVersion(null);

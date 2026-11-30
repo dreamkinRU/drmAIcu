@@ -52,3 +52,21 @@ def test_posix_helpers_return_real_values():
 def test_cpu_percent_returns_number_or_none():
     value = rsys._get_cpu_percent()
     assert value is None or (0.0 <= value <= 100.0)
+
+
+def test_netstat_en_parse_header_row(monkeypatch):
+    out = "                Received            Sent\nBytes           12345               6789\n"
+    class R:
+        stdout = out
+    monkeypatch.setattr(rsys.sys, "platform", "win32")
+    monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
+    assert rsys._get_net_bytes() == {"recv": 12345, "sent": 6789}
+
+
+def test_netstat_ru_parse(monkeypatch):
+    out = "                Получено          Отправлено\nБайты           111               222\n"
+    class R:
+        stdout = out
+    monkeypatch.setattr(rsys.sys, "platform", "win32")
+    monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
+    assert rsys._get_net_bytes() == {"recv": 111, "sent": 222}

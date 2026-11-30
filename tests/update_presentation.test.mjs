@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel, formatMsk, formatDurationSec, stepTimings } from '../src/components/tabs/updatePresentation.ts';
+import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel, formatMsk, formatDurationSec, stepTimings, checkCountdown } from '../src/components/tabs/updatePresentation.ts';
 
 assert.equal(cleanCommandOutput('\x1b[32mPASS\x1b[0m\r\nnext'), 'PASS\nnext');
 assert.equal(cleanCommandOutput('\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\'), 'link');
@@ -122,3 +122,10 @@ assert.deepEqual(timingsIdle.map(t => t.durationSec), [null, null, null]);
 assert.equal(timingsIdle[0].elapsedSec, 0);
 
 console.log('UI shell presentation assertions passed (formatMsk/formatDurationSec/stepTimings)');
+
+// checkCountdown: 10s auto-check progress bar
+assert.deepEqual(checkCountdown(null, 1000, 10000), { pct: 0, secsLeft: null });
+assert.deepEqual(checkCountdown(1000, 1000, 10000), { pct: 0, secsLeft: 10 });
+assert.deepEqual(checkCountdown(1000, 6000, 10000), { pct: 50, secsLeft: 5 });
+assert.deepEqual(checkCountdown(1000, 11000, 10000), { pct: 100, secsLeft: 0 });
+console.log('checkCountdown assertions passed');
