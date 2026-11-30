@@ -1,6 +1,8 @@
 # drmAIcu — История изменений
 
-## v4.1.0 (в работе) — волна 9 (v4.1+, §9.4)
+## v4.1.0 — 30.11.2026 — волна 9 (v4.1+, §9.4) + UI shell «Бар B» (PR #214)
+
+- **UI-SHELL (PR #214, merge `c958108` + fix `047ecf5`)**: рельс «Бар B» 56↔240px (emerald/sky/fuchsia, RU Консоль/Агенты/Голос/Экран/Настройки, tooltip, бейджи, шестерёнка), шапка 32px (лого, таб, кластер дисков + sync-кнопка, колокольчик, чип версии, кнопка обновления), подвал 72px (метрики со спарклайнами, ряд статуса), i18n RU/EN + темы dark/light + редактор блоков (appearance-only); Updates variant 3 (KPI с датами МСК, шаги elapsed/ETA, единый журнал), фоновая проверка версий каждые 10 с + одноразовый toast, без автоприменения
 
 - **R-175 DOC-DRIFT-GATE DONE — PR #208 (lane50, issue #199, merge `8374f3c`, CI green 7/7):** `tests/test_docs_version_sync.py` — CI-gate дрейфа версий шапок 5 доков (README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES/HANDOFF) vs `version.py` (fail-closed, 10 тестов incl. negative).
 - **R-172 ROUTER-PROFILES DONE — PR #210 (lane49, issue #198, merge `3fe03c2`, CI green 7/7):** `core/router/profiles.py` — пресеты private/balanced/vibe_coding; `GET /api/router/profiles`; `POST /api/router/profile/select` (origin-guard + confirmation token, atomic `data/router/policy.json`, hot-reload по mtime); matrix soft-preference `local.coder`; UI-select в RouterTab; `tests/test_lane49_router_profiles.py` (10).
