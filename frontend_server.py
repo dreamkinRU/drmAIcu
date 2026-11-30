@@ -15,6 +15,18 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
        "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length"}
 
 
+class SnapshotStaticFiles(StaticFiles):
+    """Immutable per-process dist snapshot. HTML shells get Cache-Control: no-store so a
+    browser always revalidates and picks up the new hashed assets after an update;
+    content-hashed assets keep their cache."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+
 def create_app(directory):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -54,7 +66,7 @@ def create_app(directory):
         return StreamingResponse(chunks(), status_code=response.status_code,
                                  headers={k: v for k, v in response.headers.items() if k.lower() not in HOP})
 
-    app.mount("/", StaticFiles(directory=str(directory), html=True), name="frontend")
+    app.mount("/", SnapshotStaticFiles(directory=str(directory), html=True), name="frontend")
     return app
 
 
