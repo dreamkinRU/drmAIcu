@@ -92,3 +92,4 @@
 - 30.11.2026 (волна 9, §9.4): R-180 REAUDIT-GATE DONE — lane52, issue #201 → PR #207 (merge `a875f2e`): `tests/test_dod_audit.py` append — reaudit-gate §13/DOD_AUDIT (RELEASE-<VERSION>, даты, refs, fail-closed), 6 новых тестов.
 - 30.11.2026 (волна 9, §9.4): R-179 OBS-DASHBOARD DONE — lane51, issue #200 → PR #213 (merge `8a0d83b`): `core/obs_summary.py` + `GET /api/obs/summary` (read-only) + `tests/test_lane51_obs_summary.py` (9).
 - 30.11.2026 (волна 9, §9.4): R-174 E2E-REGRESSION DONE — lane54, issue #203 → PR #212 (merge `53979ac`): `tests/test_e2e_regression.py` (11 тестов) + CI-job `e2e-regression`.
+- 30.11.2026 (волна 9, §9.4): R-173 TASK-BENCH DONE — lane53, issue #202 → PR #216 (merge `93e6bfa`): `data/bench/tasks.json` + `core/vibe/bench.py` (worktree-изоляция, fail-closed) + `tests/test_lane53_task_bench.py` (17).
