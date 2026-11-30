@@ -102,6 +102,13 @@ def s_mcp_health_all():
     return JSONResponse(get_external_ops().health_all())
 
 
+@router.get('/api/mcp/domain/status')
+def s_mcp_domain_status():
+    """lane43 R-121 (issue #191): единый read-only доменный статус MCP — серверы, tools→capabilities mapping, метрики mcp.*, ресурсы. Без side-effects (не вызывает start_enabled)."""
+    from core.mcp.domain import mcp_domain_status
+    return JSONResponse({'success': True, **mcp_domain_status(get_mcp_manager())})
+
+
 @router.post('/api/mcp/servers')
 def s_mcp_server_upsert(payload: dict):
     """Lane13 MCP2 (R-077/R-078): upsert внешнего MCP-сервера (validate + persist в servers.json envelope; autostart — опционально)."""

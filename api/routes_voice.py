@@ -86,6 +86,15 @@ def s_voice_status(request: Request):
     })
 
 
+@router.get('/api/voice/domain/status')
+def s_voice_domain_status(request: Request):
+    """lane44 R-124+R-134 (issue #190): единый read-only доменный статус voice — backends/tiers, loop + e2e p50/p95, канал push-to-talk, consent, метрики voice.*, ресурсы. Только метаданные, audio не логируется."""
+    cid = _cid(request)
+    from core.voice.domain import voice_domain_status
+    _obs.emit('api.voice.domain_status', 'read voice domain status', correlation_id=cid, path='/api/voice/domain/status')
+    return JSONResponse({'success': True, 'correlation_id': cid, **voice_domain_status()})
+
+
 @router.get('/api/voice/models')
 def s_voice_models(request: Request):
     """Read-only: каталог моделей (data/voice/models.json) + флаг installed по файлам в data/voice/models/."""

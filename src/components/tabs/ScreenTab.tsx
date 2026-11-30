@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import ScreenUiaActionsPanel from './ScreenUiaActionsPanel';
+import DomainStatusPanel from '../ui/DomainStatusPanel';
 import type {
   ScreenCaptureResponse,
   ScreenContext,
@@ -255,6 +256,7 @@ export default function ScreenTab() {
 
   return (
     <div className="space-y-4">
+      <DomainStatusPanel title="Домен DESK (R-125/R-135) — backends / VLM-tier / gate-счётчики" url="/api/screen/domain/status" />
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h2 className="text-lg font-bold text-cyan-300">🖥 Экран — capture + локальная vision + OCR (R-046/R-047)</h2>
         <div className="flex gap-2 flex-wrap">

@@ -64,6 +64,14 @@ def vibe_status(request: Request):
     return ok(status=loop.status(), correlation_id=cid)
 
 
+@router.get('/autonomy/status')
+def vibe_autonomy_status(request: Request):
+    """lane46 R-126+R-136+R-147 (issue #194): read-only доменный статус автономии — реестр runs, лимиты, kill-switch, сценарии по mode, security-политика READ/WRITE/CRITICAL + deny-by-default, pending confirmations (redacted), метрики auto_loop.*."""
+    cid = _cid(request)
+    from core.vibe.autonomy import autonomy_status
+    return ok(correlation_id=cid, **autonomy_status())
+
+
 @router.get('/runs')
 def vibe_runs(request: Request, limit: int = 50):
     _cid(request)

@@ -55,3 +55,7 @@ Mutating-запросы из браузера проверяют `Origin`, `Sec-
 ## Что не входит в v1.0
 
 Удалённый Marketplace, автопубликация, автообновления, произвольная загрузка React-компонентов (frontend отображает только заранее определённые представления), песочница сторонних Python-плагинов, автономный AI-режим без подтверждений.
+
+## R-147 deny-by-default для unknown permissions — волна 8 (lane46, issue #194)
+
+Append-only additions: `core/plugins/permissions.py` — `UNKNOWN_PERMISSION_DEFAULT_LEVEL = CRITICAL`, `is_known_permission()`, `classify_permission()` (не бросает ValueError: unknown → CRITICAL); `guards.py` — `unknown_permission_guard()` (unknown → deny). Read-only REST `GET /api/security/permissions` (роутер `api/routes_system.py`): уровни READ/WRITE/CRITICAL, policy_by_level, critical_permissions, pending confirmations (только метаданные, redaction SEC-02). Аудит-отчёт: `core/audit.permission_policy_report()`. UI: панель «Домен AUTONOMY+SEC» в AutoTab. Тесты: `tests/test_lane46_autonomy_sec.py`.

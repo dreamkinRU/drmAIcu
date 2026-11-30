@@ -279,12 +279,12 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-118 | ROUTE | DONE — волна 7 (lane37, issue #179) |
 | R-119 | MEM | DONE — волна 7 (lane38, issue #180) |
 | R-120 | SKILL | DONE — волна 7 (lane37, issue #179) |
-| R-121 | MCP | Стандартизированный инструментальный слой (клиент + сервер) |
+| R-121 | MCP | Стандартизированный инструментальный слой (клиент + сервер) — DONE: волна 8 (lane43, issue #191): `core/mcp/domain.py` + `GET /api/mcp/domain/status` (read-only, без side-effects) + панель домена в McpTab |
 | R-122 | VIBE | DONE — волна 7 (lane38, issue #180) |
 | R-123 | OBS | DONE — волна 7 (lane38, issue #180) |
-| R-124 | VOICE | Голосовой интерфейс (push-to-talk в первую очередь, wake word позже) |
-| R-125 | DESK | Понимание экрана и управление ПК |
-| R-126 | AUTONOMY | BACKLOG — после волны 5 (triage v3.19.27, решение 2) |
+| R-124 | VOICE | Голосовой интерфейс (push-to-talk в первую очередь, wake word позже) — DONE: волна 8 (lane44, issue #190): `core/voice/domain.py` + `GET /api/voice/domain/status` (backends/loop/e2e p50-p95/канал PTT/метрики) + панель VoiceTab |
+| R-125 | DESK | Понимание экрана и управление ПК — DONE: волна 8 (lane45, issue #192): `core/screen/domain.py` + `GET /api/screen/domain/status` (backends, VLM-tier, метаданные shot, gate-счётчики) + панель ScreenTab |
+| R-126 | AUTONOMY | BACKLOG — после волны 5 (triage v3.19.27, решение 2) — DONE: волна 8 (lane46, issue #194): `core/vibe/autonomy.py` + `GET /api/vibe/autonomy/status` (runs/лимиты/kill-switch/журнал) |
 
 Десять этапов реализации (последовательность, не фазы с датами):
 
@@ -296,9 +296,9 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-131 | Этап 4. Skills | DONE — волна 6 (lane33, issue #163): набор 20 типовых e2e-задач `tests/test_e2e_typical_tasks.py` (REST без моков + fake-git-репо для repos.status; метрика ≥90% = 18/20, skip при отсутствии ollama/git); см. §13 LANE33-DOCTOR-E2E |
 | R-132 | Этап 5. MCP | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
 | R-133 | Этап 6. Vibe Coding | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
-| R-134 | Этап 7. Voice | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
-| R-135 | Этап 8. Desktop Agent | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
-| R-136 | Этап 9. Автономные сценарии | PLANNED — волна 7 (triage v3.19.29, решение владельца) |
+| R-134 | Этап 7. Voice | PLANNED — волна 7 (triage v3.19.29, решение владельца) — DONE: волна 8 (lane44, issue #190): доменный статус voice + PTT-индикация в UI |
+| R-135 | Этап 8. Desktop Agent | PLANNED — волна 7 (triage v3.19.29, решение владельца) — DONE: волна 8 (lane45, issue #192): доменный статус computer-use + панель в ScreenTab |
+| R-136 | Этап 9. Автономные сценарии | PLANNED — волна 7 (triage v3.19.29, решение владельца) — DONE: волна 8 (lane46, issue #194): сводка сценариев по mode в `GET /api/vibe/autonomy/status` |
 
 Критерии готовности каждой initiatives (10 полей, из §9 источника):
 
@@ -314,9 +314,13 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-145 | Rollback — отключение или откат функции |
 | R-146 | User Approval — действия, требующие участия пользователя |
 
+- **Статус (R-137..R-146):** DONE (аудит) — волна 8 (lane47, issue #193): `docs/DOD_AUDIT.md` (матрица lane × 10 полей DoD) + `tests/test_dod_audit.py`.
+
 Безопасность (модель уровней, из §7 источника) — применяется ко всем доменам:
 
 #### R-147 · Безопасность: READ/WRITE/CRITICAL + обязательные свойства
+
+- **Статус:** DONE — волна 8 (lane46, issue #194): deny-by-default для unknown permissions (`classify_permission` → CRITICAL, `guards.unknown_permission_guard`), `GET /api/security/permissions` (политика + pending confirmations, redacted), аудит в `core/audit`.
 - **Суть:** READ — чтение разрешённых данных/просмотр/поиск (разрешено только в scopes); WRITE — изменение файлов и данных (подтверждение + узкая политика); CRITICAL — удаление, необратимые операции, внешняя отправка, системные изменения (отдельное явное подтверждение). Точная классификация должна соответствовать существующей модели безопасности.
 - **Обязательные свойства:** deny-by-default для новых инструментов; минимальные полноценные разрешения; проверка scopes на стороне Gateway, не только в UI; отдельное подтверждение опасных действий; аудит агента и инструментов; защита от prompt injection в документах, страницах, результатах инструментов; ограничения доступа к файловой системе; изоляция выполнения кода и команд; безопасная обработка секретов; запрет неявного cloud fallback; возможность остановки; тесты разрешённых и повышенных прав.
 
@@ -480,6 +484,11 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | RELEASE-3.19.29 | 29.11.2026 | Хвост волн 5+6 (lane26, lane32; issue #156/#162 → PR #173/#172, CI green, merge в main): §8.6 R-092 DONE (self-check в песочнице), §8.2 R-073 DONE (llama.cpp провайдер); фикс flaky rag-теста; релиз v3.19.29 |
 | RELEASE-3.19.30 | 29.11.2026 | Волна 7 (lane34/lane36/lane37/lane38; issue #176/#178/#179/#180 → PR #182–#185, CI green, merge в main): §9.1 R-096 DONE (единый роутер route()+envelope sse-v1, no-cloud toggle), R-111 DONE (vibe pipeline: варианты → self-check → judge); §9.2 R-117/R-118/R-120 DONE (local health, router policy, skill run), R-119/R-122/R-123 DONE (memory, vibe presets, obs alerts); релиз v3.19.30 |
 | LANE38-DOMAINS-B | 29.11.2026 | Issue #180, ветка `vibe/lane38-domains-b-r119-r122-r123-df2011`: §9.2 R-119/R-122/R-123 → DONE — R-119 `core/memory/` (jsonl-память, remember/forget/search, REST /api/memory/*, gitignore state); R-122 `core/vibe/presets.py` (пресеты цикла, REST /api/vibe/presets, select в VibeTab); R-123 `core/alerts.py` (правила data/obs/alerts.json + check против метрик, REST /api/obs/alerts); `tests/test_lane38_domains.py` (3); CHANGELOG CRLF; версия НЕ повышена |
+| LANE43-MCP | 29.11.2026 | Issue #191, ветка `vibe/lane43-47-domains-4h-df2011` (draft PR): §9.2 R-121 → DONE — доменный статус MCP: `core/mcp/domain.py` (servers/tools→capabilities mapping/метрики mcp.*/targets §10.1, без side-effects), read-only `GET /api/mcp/domain/status`, панель в McpTab, `tests/test_lane43_mcp_domain.py` (3); docs append `docs/MCP_INTEGRATION.md`; версия НЕ повышена |
+| LANE44-VOICE | 29.11.2026 | Issue #190, ветка `vibe/lane43-47-domains-4h-df2011` (draft PR): §9.2 R-124+R-134 → DONE — доменный статус voice: `core/voice/domain.py` (backends/tiers, loop e2e p50/p95, канал PTT, consent redacted, метрики voice.*), read-only `GET /api/voice/domain/status`, панель в VoiceTab, `tests/test_lane44_voice_domain.py` (3); docs append `docs/VOICE.md`; версия НЕ повышена |
+| LANE45-DESK | 29.11.2026 | Issue #192, ветка `vibe/lane43-47-domains-4h-df2011` (draft PR): §9.2 R-125+R-135 → DONE — доменный статус computer-use: `core/screen/domain.py` (backends, активный VLM-tier, метаданные последнего shot без пикселей, gate/automation счётчики, computer_use_success_rate), read-only `GET /api/screen/domain/status`, панель в ScreenTab, `tests/test_lane45_screen_domain.py` (3); docs append `docs/SCREEN.md`; версия НЕ повышена |
+| LANE46-AUTONOMY-SEC | 29.11.2026 | Issue #194, ветка `vibe/lane43-47-domains-4h-df2011` (draft PR): §9.2 R-126+R-136+R-147 → DONE — `core/vibe/autonomy.py` + read-only `GET /api/vibe/autonomy/status` (runs/лимиты/kill-switch/журнал, сценарии по mode, security-политика, pending confirmations redacted); R-147 deny-by-default: append в `core/plugins/permissions.py` (`classify_permission`/`is_known_permission`, unknown → CRITICAL) + `guards.py` (`unknown_permission_guard`) + `core/audit` (`permission_policy_report`) + read-only `GET /api/security/permissions`; панель в AutoTab; `tests/test_lane46_autonomy_sec.py` (4); docs append; версия НЕ повышена |
+| LANE47-DOD-AUDIT | 29.11.2026 | Issue #193, ветка `vibe/lane43-47-domains-4h-df2011` (draft PR): §9.2 R-137..R-146 → DONE (аудит) — `docs/DOD_AUDIT.md` (матрица LANE × 10 полей DoD §10.2, ссылки на issue/PR/тесты) + `tests/test_dod_audit.py` (структурные инварианты §13/DOD_AUDIT); версия НЕ повышена |
 
 | LANE37-DOMAINS-A | 29.11.2026 | Issue #179, ветка `vibe/lane37-domains-a-r117-r118-r120-df2011`: §9.2 R-117/R-118/R-120 → DONE — R-117 `core/local.py` + `api/routes_local.py` (единый health локальных движков, REST read-only, чип в RouterTab); R-118 `core/router/policy.py` (data/router/policy.json, preferred_provider_by_kind/no_cloud/max_vram_gb, хук в matrix._evaluate, REST GET/POST /api/router/policy); R-120 `core/skills/runner.py` + `POST /api/skills/run` (origin-guard, redaction params, WRITE — с token) + кнопка Run в SkillsTab; `tests/test_lane37_domains.py` (6); CHANGELOG CRLF; версия НЕ повышена |
 

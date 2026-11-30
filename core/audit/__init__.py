@@ -280,3 +280,18 @@ def check_report(rid, base=None, min_lines=40):
 def audit_reports(base=None):
     """Проверка всех трёх отчётов lane10 -> {R-ID: [errors]}."""
     return {rid: check_report(rid, base) for rid in AUDIT_R_IDS}
+
+
+# ---------------------------------------------------------- lane46 R-147 (issue #194)
+
+def permission_policy_report():
+    """R-147: снимок политики READ/WRITE/CRITICAL + deny-by-default для unknown permissions (read-only)."""
+    from core.plugins import permissions as P
+    return {
+        'levels': list(LEVELS),
+        'policy_by_level': dict(POLICY_BY_LEVEL),
+        'unknown_permission_default_level': P.UNKNOWN_PERMISSION_DEFAULT_LEVEL,
+        'critical_permissions': sorted(P.CRITICAL_PERMISSIONS),
+        'classify_unknown_example': P.classify_permission('brand.new.action'),
+        'classify_known_example': P.classify_permission('repos.read'),
+    }

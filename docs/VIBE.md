@@ -110,3 +110,7 @@ UI: секция «AUTO (R-064)» в `VibeTab.tsx` — задача, лимит�
 ## 12. PIPELINE (R-111, lane36, issue #178) — варианты → self-check → судья
 
 `Orchestrator.run()`: каждый кандидат от своей модели проходит self-check (R-092, verdict dict с reasons попадает в report и в judge-listing), judge (AI-03) выбирает среди **прошедших** self-check; если никто не прошёл — fail-closed `no_winner`. REST: mutating `POST /api/vibe/pipeline/run` (origin-guard) — возвращает patch, но **не применяет** (дальше PATCHMASTER с confirm). UI: VibeTab режим `pipeline`. Тесты: `tests/test_vibe_pipeline.py` (5, моки llm/judge/self_check).
+
+## Домен AUTONOMY (R-126 + R-136) — волна 8 (lane46, issue #194)
+
+Read-only статус автономии: `core/vibe/autonomy.py` (`autonomy_status()`) + `GET /api/vibe/autonomy/status`. Реестр autonomous runs поверх `core/vibe/auto.py` (что делал/какие capabilities/лимиты max_tasks/max_hours/max_tasks_per_hour/kill-switch/journal), сводка сценариев по mode (R-136), security-политика (R-147), pending confirmations (redacted), метрики `auto_loop.*` из OBS-01, target `auto_loop_tasks_per_hour_max`. UI: панель в AutoTab. Тесты: `tests/test_lane46_autonomy_sec.py`.

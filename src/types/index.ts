@@ -3426,3 +3426,12 @@ export interface SkillRunResponse {
   error?: string;
   code?: string;
 }
+
+export interface DomainStatusResponse {
+  success: boolean;
+  domain?: string;
+  correlation_id?: string;
+  generated_at?: string;
+  error?: string;
+  [key: string]: unknown;
+}

@@ -150,6 +150,15 @@ def is_doc_rel(name):
     return len(parts) == 1 or parts[0] == 'docs'
 
 
+# lane46 R-147 (issue #194): deny-by-default guard для unknown permissions.
+def unknown_permission_guard(permission):
+    """-> str ошибки или None. Unknown permission -> deny (трактуется как CRITICAL, нужен confirmation)."""
+    from core.plugins.permissions import is_known_permission
+    if not is_known_permission(permission):
+        return 'unknown permission denied by default (CRITICAL): %r' % (permission,)
+    return None
+
+
 def validate_url(url, allowed_hosts=None):
     """SSRF-gate для исходящих HTTP-запросов. Возвращает (ok, reason).
 

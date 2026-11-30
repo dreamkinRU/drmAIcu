@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import DomainStatusPanel from '../ui/DomainStatusPanel';
 import type {
   VoiceAuditResponse,
   VoiceChannelState,
@@ -403,6 +404,7 @@ export default function VoiceTab() {
 
   return (
     <div className="space-y-6">
+      <DomainStatusPanel title="Домен Voice (R-124/R-134) — backends / loop e2e / PTT-канал / метрики" url="/api/voice/domain/status" />
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h2 className="text-2xl font-bold">🎙 Голосовой интерфейс</h2>
         <div className="flex items-center gap-2 flex-wrap">

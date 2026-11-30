@@ -46,3 +46,7 @@ Vision-контур + постоянная индексация экрана: с
 - UI: панель «Vision-индекс экрана (R-086)» в `ScreenTab.tsx` (status, «Обновить индекс (VLM)», query + matches с bbox_abs).
 - Метрики OBS: counter `screen.index.refresh` (result/tier), gauges `screen.index.last_ms` / `.elements.last` / `.vram_mb.last`; journal `kind=index`.
 - Тесты: `tests/test_screen_vision_index.py` (моки capture/vision/resources, без моделей и экрана; retention; VRAM-aware снапшоты; e2e REST slim-app).
+
+## Домен DESK (R-125 + R-135) — волна 8 (lane45, issue #192)
+
+Единый read-only доменный статус computer-use: `core/screen/domain.py` (`screen_domain_status()`) + `GET /api/screen/domain/status`. Backends capture/OCR/vision, активный VLM-tier (VRAM-aware `pick_tier`), метаданные последнего screenshot из journal (без пикселей), счётчики automation/gate `screen.*` из OBS-01, gauge `screen.computer_use_success_rate`, ресурсы, targets §10.1. Без новых OS-действий; CRITICAL-gate не ослабляется. UI: панель «Домен DESK» в ScreenTab (R-135 UX-этап). Тесты: `tests/test_lane45_screen_domain.py`.

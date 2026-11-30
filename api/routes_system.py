@@ -383,6 +383,23 @@ def s_security_audit(request: Request):
     return JSONResponse(audit_mutating_routes(request.app))
 
 
+@router.get('/api/security/permissions')
+def s_security_permissions(request: Request):
+    """lane46 R-147 (issue #194): read-only политика permissions — уровни READ/WRITE/CRITICAL, deny-by-default для unknown (CRITICAL), список CRITICAL-permissions, pending confirmations (только метаданные, redaction SEC-02)."""
+    from core import audit as audit_mod
+    report = audit_mod.permission_policy_report()
+    pending = []
+    try:
+        from core.plugins.routes import get_manager
+        m = get_manager()
+        if m is not None:
+            for it in m.pending_confirmations() or []:
+                pending.append({k: it.get(k) for k in ('id', 'plugin', 'capability', 'permission', 'policy', 'created', 'expires_in')})
+    except Exception:
+        pending = []
+    return JSONResponse({'success': True, **report, 'pending_confirmations': pending})
+
+
 # --- lane38 R-123 (OBS): алерты по метрикам ---
 
 @router.get('/api/obs/alerts')

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import StatusChip from '../ui/StatusChip';
+import DomainStatusPanel from '../ui/DomainStatusPanel';
 import NoticeBanner from '../ui/NoticeBanner';
 import {
   McpExportInfo,
@@ -240,6 +241,7 @@ export default function McpTab() {
 
   return (
     <div className="space-y-6">
+      <DomainStatusPanel title="Домен MCP (R-121) — servers / tools→capabilities / метрики" url="/api/mcp/domain/status" />
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-xl font-bold text-white">🔌 MCP — Model Context Protocol</h2>
