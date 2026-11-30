@@ -1,4 +1,4 @@
-import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult } from '../types';
+import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, MemoryExportResponse, MemoryForgetResponse, MemoryImportResponse, MemoryProfileWriteResponse, MemoryProfilesResponse, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult } from '../types';
 
 // ============================================================================
 // Агенты
@@ -890,5 +890,72 @@ export async function fixScreenBackends(): Promise<ScreenFixBackendsResult> {
     return await res.json();
   } catch {
     return { success: false, installed: [], failed: [], backends: {}, still_missing: [], error: 'Ошибка сети' };
+  }
+}
+
+// ============================================================================
+// lane57: R-178 MEMORY-PERSONA (issue #206) — /api/memory/profiles|export|profile|import|forget
+// ============================================================================
+
+export async function fetchMemoryProfiles(sessionId?: string): Promise<MemoryProfilesResponse | null> {
+  try {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
+    const res = await fetch(`/api/memory/profiles${qs}`);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function exportMemoryApi(): Promise<MemoryExportResponse | null> {
+  try {
+    const res = await fetch('/api/memory/export');
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function saveMemoryProfile(
+  body: { id?: string; name?: string; persona?: string; prefs?: Record<string, unknown>; styles?: Record<string, unknown>; set_active?: boolean },
+  confirmationToken?: string,
+): Promise<MemoryProfileWriteResponse> {
+  try {
+    const res = await fetch('/api/memory/profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, confirmation_token: confirmationToken || undefined }),
+    });
+    return await res.json();
+  } catch {
+    return { success: false, error: 'нет ответа от /api/memory/profile' };
+  }
+}
+
+export async function importMemoryApi(payload: unknown, confirmationToken?: string): Promise<MemoryImportResponse> {
+  try {
+    const res = await fetch('/api/memory/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payload, confirmation_token: confirmationToken || undefined }),
+    });
+    return await res.json();
+  } catch {
+    return { success: false, error: 'нет ответа от /api/memory/import' };
+  }
+}
+
+export async function forgetMemoryApi(body: { id?: string; expired?: boolean }, confirmationToken?: string): Promise<MemoryForgetResponse> {
+  try {
+    const res = await fetch('/api/memory/forget', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, confirmation_token: confirmationToken || undefined }),
+    });
+    return await res.json();
+  } catch {
+    return { success: false, error: 'нет ответа от /api/memory/forget' };
   }
 }

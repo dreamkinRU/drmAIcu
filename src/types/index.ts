@@ -3435,3 +3435,113 @@ export interface DomainStatusResponse {
   error?: string;
   [key: string]: unknown;
 }
+
+// lane57: R-178 MEMORY-PERSONA (issue #206) — профили памяти агента, export/import, TTL
+export interface MemoryProfile {
+  id: string;
+  name: string;
+  persona: string;
+  prefs: Record<string, unknown>;
+  styles: Record<string, unknown>;
+  created: number;
+  updated: number;
+  is_active: boolean;
+}
+
+export interface MemoryFact {
+  id: string;
+  text: string;
+  tags: string[];
+  ts: number;
+  ttl?: number | null;
+  expires_at?: number | null;
+}
+
+export interface MemoryPersona {
+  ok: boolean;
+  state?: string;
+  session_id: string;
+  profile_id: string;
+  name: string;
+  persona: string;
+  prefs: Record<string, unknown>;
+  styles: Record<string, unknown>;
+  prompt: string;
+}
+
+export interface MemoryProfilesResponse {
+  success: boolean;
+  state: string;
+  error?: string;
+  profiles: MemoryProfile[];
+  active_session: string;
+  active_profile: string;
+  default_profile: string;
+  persona?: MemoryPersona;
+  correlation_id?: string;
+}
+
+export interface MemoryExportPayload {
+  format: string;
+  version: number;
+  exported_at: number | string;
+  profiles: MemoryProfile[];
+  facts: MemoryFact[];
+}
+
+export interface MemoryExportResponse {
+  success: boolean;
+  ok?: boolean;
+  export?: MemoryExportPayload;
+  bytes?: number;
+  redacted?: number;
+  privacy_mode?: boolean;
+  scope?: string;
+  state?: string;
+  error?: string;
+  correlation_id?: string;
+}
+
+export interface MemoryConfirmation {
+  id: string;
+  plugin: string;
+  capability: string;
+  permission: string;
+  policy: string;
+  created: number;
+  expires_in: number;
+}
+
+export interface MemoryProfileWriteResponse {
+  success: boolean;
+  status?: string;
+  code?: string;
+  error?: string;
+  confirmation?: MemoryConfirmation;
+  profile?: MemoryProfile;
+  correlation_id?: string;
+}
+
+export interface MemoryImportResponse {
+  success: boolean;
+  status?: string;
+  code?: string;
+  error?: string;
+  ok?: boolean;
+  imported_profiles?: number;
+  imported_facts?: number;
+  skipped?: number;
+  confirmation?: MemoryConfirmation;
+  correlation_id?: string;
+}
+
+export interface MemoryForgetResponse {
+  success: boolean;
+  status?: string;
+  code?: string;
+  error?: string;
+  ok?: boolean;
+  removed?: number | string;
+  confirmation?: MemoryConfirmation;
+  correlation_id?: string;
+}
