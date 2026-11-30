@@ -168,7 +168,7 @@ def test_delete_removes_file_index_and_registry(env):
 
 def test_unknown_schema_fail_closed_no_overwrite(env):
     m = mm.LocalModelManager(_data_models(env), download_fn=_fake_fetch())
-    m.start_download('Org/M', 'a-q4_0.gguf')
+    m._save()
     path = m.state_path
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(storage_envelope('core/models/manager', {'jobs': {}, 'files': {}}, schema_version=99), f)
