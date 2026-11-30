@@ -1,0 +1,127 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Tooltip from '../ui/Tooltip';
+import { t } from '../../i18n';
+
+interface LiveMic {
+  stream: MediaStream;
+  ctx: AudioContext;
+  analyser: AnalyserNode;
+  raf: number;
+  buf: Uint8Array<ArrayBuffer>;
+}
+
+export default function MicBadge() {
+  const [on, setOn] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const [level, setLevel] = useState(0);
+  const liveRef = useRef<LiveMic | null>(null);
+
+  const stopAll = useCallback(() => {
+    const live = liveRef.current;
+    liveRef.current = null;
+    if (live) {
+      window.cancelAnimationFrame(live.raf);
+      try {
+        live.analyser.disconnect();
+      } catch {
+        void 0;
+      }
+      live.stream.getTracks().forEach(tr => tr.stop());
+      void live.ctx.close().catch(() => undefined);
+    }
+    setOn(false);
+    setLevel(0);
+  }, []);
+
+  const start = useCallback(async () => {
+    if (liveRef.current) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
+      const ctx = new AudioContext();
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      const live: LiveMic = { stream, ctx, analyser, raf: 0, buf };
+      liveRef.current = live;
+      const tick = () => {
+        const cur = liveRef.current;
+        if (!cur) return;
+        cur.analyser.getByteTimeDomainData(cur.buf);
+        let sum = 0;
+        for (let i = 0; i < cur.buf.length; i++) {
+          const v = (cur.buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        setLevel(Math.min(1, Math.sqrt(sum / cur.buf.length) * 3));
+        cur.raf = window.requestAnimationFrame(tick);
+      };
+      live.raf = window.requestAnimationFrame(tick);
+      setDenied(false);
+      setOn(true);
+    } catch {
+      setDenied(true);
+      setOn(false);
+      setLevel(0);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const perm = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+        if (!cancelled && perm.state === 'granted') void start();
+      } catch {
+        void 0;
+      }
+    })();
+    return () => {
+      cancelled = true;
+      stopAll();
+    };
+  }, [start, stopAll]);
+
+  const pct = Math.round(level * 100);
+  const tooltip = denied ? t('shell.micDenied') : on ? t('shell.micOn') : t('shell.micOff');
+  const fillW = on ? Math.max(8, pct) : 0;
+
+  return (
+    <Tooltip text={`${tooltip} · ${pct}%`} position="bottom">
+      <button
+        type="button"
+        onClick={() => (liveRef.current ? stopAll() : void start())}
+        aria-pressed={on}
+        aria-label={t('shell.mic')}
+        className="flex items-center gap-1.5 w-[120px] h-6 px-2 rounded-md bg-[#0b0f19] select-none"
+      >
+        {on ? (
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+            <rect x="9" y="2.5" width="6" height="11" rx="3" />
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" />
+          </svg>
+        ) : (
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+            <rect x="9" y="2.5" width="6" height="11" rx="3" />
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M3.5 3.5l17 17" />
+          </svg>
+        )}
+        <span className="relative flex-1 h-1.5 rounded-full overflow-visible" aria-hidden="true">
+          <span
+            className="absolute inset-y-0 left-0 rounded-full bg-[#22c55e]"
+            style={{ width: `${fillW}%` }}
+          />
+          {on && fillW > 0 && (
+            <span
+              className="absolute top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#4ade80]"
+              style={{ left: `calc(${fillW}% - 3px)` }}
+            />
+          )}
+        </span>
+      </button>
+    </Tooltip>
+  );
+}
