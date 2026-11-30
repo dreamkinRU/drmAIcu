@@ -14,6 +14,8 @@ export interface ResourceSample {
 let data: SystemResources | null = null;
 let history: ResourceSample[] = [];
 let prevNet: { recv: number; sent: number; t: number } | null = null;
+let lastCpu: number | null = null;
+let lastNetMbps: number | null = null;
 let timer: number | null = null;
 const listeners = new Set<() => void>();
 
@@ -34,8 +36,12 @@ async function poll(): Promise<void> {
     }
   }
   if (next.net) prevNet = { recv: next.net.recv, sent: next.net.sent, t: now };
+  if (next.cpu_percent != null) lastCpu = next.cpu_percent;
+  if (netMbps !== null) lastNetMbps = netMbps;
+  const cpu = next.cpu_percent ?? lastCpu;
+  const netShown = netMbps ?? lastNetMbps;
   data = next;
-  history = [...history, { t: now, ramPct, vramPct, cpu: next.cpu_percent ?? null, diskMinFreePct, netMbps }].slice(-60);
+  history = [...history, { t: now, ramPct, vramPct, cpu, diskMinFreePct, netMbps: netShown }].slice(-60);
   listeners.forEach(l => l());
 }
 

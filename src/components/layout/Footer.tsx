@@ -85,14 +85,13 @@ export default function Footer(props: FooterProps) {
   const ramSamples = history.map(s => ({ key: s.ramPct }));
   const vramSamples = history.map(s => ({ key: s.vramPct }));
   const cpuSamples = history.map(s => ({ key: s.cpu }));
-  const diskSamples = history.map(s => ({ key: s.diskMinFreePct }));
   const netSamples = history.map(s => ({ key: s.netMbps }));
 
   const ramPct = data && data.ram_total_gb > 0 ? (data.ram_used_gb / data.ram_total_gb) * 100 : null;
   const vramPct = data && data.vram_total_gb > 0 ? (data.vram_used_gb / data.vram_total_gb) * 100 : null;
-  const diskMinFree = data?.disks?.length ? Math.min(...data.disks.map(d => Math.max(0, 100 - d.percent))) : null;
   const lastLog = logs.length > 0 ? logs[logs.length - 1] : null;
   const lastNet = history.length > 1 ? history[history.length - 1].netMbps : null;
+  const lastCpu = history.length > 0 ? history[history.length - 1].cpu : null;
 
   return (
     <footer className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-800 bg-gray-900/95 backdrop-blur-sm" style={{ height: 72 }}>
@@ -116,17 +115,10 @@ export default function Footer(props: FooterProps) {
           />
           <MetricSeg
             label={t('metric.cpu')}
-            value={data?.cpu_percent != null ? `${data.cpu_percent.toFixed(0)}%` : '—'}
-            tooltip={`CPU: ${data?.cpu_percent != null ? data.cpu_percent.toFixed(1) + '%' : '—'}`}
+            value={lastCpu !== null ? `${lastCpu.toFixed(0)}%` : '—'}
+            tooltip={`CPU: ${lastCpu !== null ? lastCpu.toFixed(1) + '%' : '—'}`}
             color="#38bdf8"
             samples={cpuSamples}
-          />
-          <MetricSeg
-            label={t('metric.diskMin')}
-            value={diskMinFree !== null ? `${Math.round(diskMinFree)}% своб.` : '—'}
-            tooltip={data?.disks?.length ? data.disks.map(d => `${d.device} ${d.percent.toFixed(0)}% · ${d.used_gb.toFixed(0)}/${d.total_gb.toFixed(0)} ГБ`).join('\n') : '—'}
-            color="#f59e0b"
-            samples={diskSamples}
           />
           <MetricSeg
             label={t('metric.net')}

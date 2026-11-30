@@ -70,3 +70,21 @@ def test_netstat_ru_parse(monkeypatch):
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
     assert rsys._get_net_bytes() == {"recv": 111, "sent": 222}
+
+
+def test_netstat_bytes_row_fallback(monkeypatch):
+    out = "Interface Statistics\n\n                Received            Sent\nBytes       1 234 567        890\n"
+    class R:
+        stdout = out
+    monkeypatch.setattr(rsys.sys, "platform", "win32")
+    monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
+    assert rsys._get_net_bytes() == {"recv": 1234567, "sent": 890}
+
+
+def test_cpu_wmic_parse(monkeypatch):
+    out = "LoadPercentage\n42\n"
+    class R:
+        stdout = out
+    monkeypatch.setattr(rsys.sys, "platform", "win32")
+    monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
+    assert rsys._get_cpu_percent() == 42.0
