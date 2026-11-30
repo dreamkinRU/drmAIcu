@@ -4,6 +4,8 @@
 
 - **UI-SHELL-APPROVED**: подвал — динамическая высота по блокам footerMetrics/footerStatus (`footerHeightPx`, 36px/ряд; TabLayout/тосты от той же высоты), сегменты метрик с подложкой без рамки; шапка — MicBadge перед PRIVACY OFF (широкий блок 120px, чёрный фон, белая/красная иконка, зелёный уровень с точкой; клик = полное выключение микрофона, stop() треков); зелёная sync-кнопка с прогресс-дугой по собственной рамке (emerald #34d399, 10с по часовой) при отсутствии обновлений; amber-пилюля с пилюльным контуром при наличии; полоска автопроверки Updates 3px→2px; UI-gate тесты +5
 - **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.3 — автоапдейтер увидит 4.1.3 > 4.1.2; бейджи 5 доков → 4.1.3 (R-175); full pytest 1699 passed/1 skipped; tsc/build/test:frontend green
+- **SECURITY-LAYER1 (30.11.2026):** GitHub-hardening — `.github/CODEOWNERS` (`57ca780`), ruleset на `main` drmAIcu (PR+1 approve+code-owner+8 CI checks, no force-push/delete, bypass=dreamkinRU), ruleset `default-owner-approval` на дефолтных ветках публичных репо, app `mistralai` сужен до 3 selected repos.
+- **SECURITY-MERGE-GATE (PR #223, merge `66795e0`, CI green 8/8):** `studio/merge_gate/` — workflow `merge_gate`: merge только после owner-approve + green checks + OTP (`merge_otp`); деплой `drmaicu-merge-gate` (hardened), PAT `merge_bot_token` (only drmAIcu, PR RW + Checks R).
 
 ## v4.1.2 — 30.11.2026 — автопроверка версий реально опрашивает GitHub (ls-remote + fetch при сдвиге origin/main)
 
