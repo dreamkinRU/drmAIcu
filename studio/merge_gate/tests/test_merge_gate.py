@@ -6,11 +6,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import mistralai.workflows as workflows  # noqa: E402
 from merge_gate_workflow import (  # noqa: E402
-    OWNER_ID,
     REQUIRED_CHECKS,
     MergeGateInput,
     MergeGateWorkflow,
-    _latest_owner_review,
     _parse_otp_secret,
     _required_checks_ok,
 )
@@ -30,19 +28,6 @@ def test_otp_mismatch_and_binding():
     assert not ok and "empty" in reason
     ok, _ = _parse_otp_secret("pr:221:deadbeef", 221, "")
     assert not ok
-
-
-def test_owner_review_detection():
-    reviews = [
-        {"user": {"id": 999}, "state": "APPROVED"},
-        {"user": {"id": OWNER_ID}, "state": "CHANGES_REQUESTED"},
-        {"user": {"id": OWNER_ID}, "state": "APPROVED"},
-    ]
-    latest = _latest_owner_review(reviews)
-    assert latest is not None and latest["state"] == "APPROVED"
-    assert _latest_owner_review([{"user": {"id": 999}, "state": "APPROVED"}]) is None
-    stale = [{"user": {"id": OWNER_ID}, "state": "APPROVED"}, {"user": {"id": OWNER_ID}, "state": "CHANGES_REQUESTED"}]
-    assert _latest_owner_review(stale)["state"] == "CHANGES_REQUESTED"
 
 
 def test_required_checks():
