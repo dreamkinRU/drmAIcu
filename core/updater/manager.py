@@ -415,7 +415,7 @@ def _prs_via_gh():
         except (TypeError, ValueError):
             continue
         checks = []
-        checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket"])
+        checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket", "--limit", "100"])
         if checks_raw is not None:
             try:
                 for chk in json.loads(checks_raw):
@@ -425,6 +425,30 @@ def _prs_via_gh():
                     checks.append((str(chk.get("name") or "check"), bucket))
             except ValueError:
                 checks = []
+        if not checks:
+            # fallback: statusCheckRollup (шардированный CI даёт много check-runs; gh pr checks может не отдать все)
+            view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "statusCheckRollup"])
+            if view_raw is not None:
+                try:
+                    rollup = (json.loads(view_raw) or {}).get("statusCheckRollup") or []
+                    for cr in rollup:
+                        if not isinstance(cr, dict):
+                            continue
+                        status = str(cr.get("status") or "").lower()
+                        conclusion = str(cr.get("conclusion") or "").lower()
+                        if status != "completed":
+                            bucket = "pending"
+                        elif conclusion == "success":
+                            bucket = "success"
+                        elif conclusion in ("skipped", "neutral"):
+                            bucket = "neutral"
+                        elif conclusion == "failure":
+                            bucket = "failure"
+                        else:
+                            bucket = "pending"
+                        checks.append((str(cr.get("name") or "check"), bucket))
+                except ValueError:
+                    checks = []
         view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "createdAt,updatedAt,files"])
         created_at = updated_at = None
         paths = []
