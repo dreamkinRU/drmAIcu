@@ -48,6 +48,20 @@ def ready(port):
 
 
 def _pid_alive(pid):
+    # ВАЖНО: на Windows os.kill(pid, 0) семантически равен
+    # GenerateConsoleCtrlEvent(CTRL_C_EVENT=0, pid) и рассылает CTRL+C
+    # консольной группе (в т.ч. самому процессу) — см. issue #241.
+    # Поэтому на nt проверяем pid через OpenProcess, без os.kill.
+    if os.name == "nt":
+        import ctypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            return False
+        kernel32.CloseHandle(handle)
+        return True
     try:
         os.kill(pid, 0)
     except OSError:
