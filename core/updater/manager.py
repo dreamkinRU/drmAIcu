@@ -45,10 +45,11 @@ _TERMINAL_STATES = {"IDLE", "COMPLETED", "FAILED"}
 
 
 class UpdateError(RuntimeError):
-    def __init__(self, message, code="update_error", status=409):
+    def __init__(self, message, code="update_error", status=409, details=None):
         super().__init__(message)
         self.code = code
         self.status = status
+        self.details = details or {}
 
 
 def _now():
@@ -1117,8 +1118,13 @@ class UpdateManager:
             if remote_branch != "main":
                 raise UpdateError("Upstream-ветка: %s (нужна main)" % remote_branch, "not_main_upstream", 409)
             _validate_official_remote(remote)
-            if _git_ok(["status", "--porcelain"], timeout=10).strip():
-                raise UpdateError("Рабочее дерево не чистое — закоммитьте или stash перед слиянием PR.", "dirty_worktree", 409)
+            dirty = _git_ok(["status", "--porcelain"], timeout=10).strip()
+            if dirty:
+                files = [ln[3:].strip() for ln in dirty.splitlines() if ln[3:].strip()][:20]
+                raise UpdateError(
+                    "Рабочее дерево не чистое — закоммитьте или stash перед слиянием PR. Мешают файлы: " + ", ".join(files),
+                    "dirty_worktree", 409, details={"files": files},
+                )
             prs = _open_prs(force=True)
             pr = next((item for item in prs if item.get("number") == number), None)
             if pr is None:
@@ -1139,7 +1145,13 @@ class UpdateManager:
                 except UpdateError:
                     pass
                 raise UpdateError("Не удалось слить PR #%d: %s" % (number, str(exc)[:400]), "merge_failed", 409)
-            _git_ok(["push", remote, "main:main"], timeout=60)
+            try:
+                _git_ok(["push", remote, "main:main"], timeout=60)
+            except UpdateError as exc:
+                raise UpdateError(
+                    "Push в origin/main отклонён (ruleset/merge_gate): PR с green checks мержится через merge_gate + одноразовый OTP (бейдж в шапке). Детали: %s" % str(exc)[:300],
+                    "push_rejected_use_merge_gate", 409,
+                )
             return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title}
 
     def versions(self, refresh_remote=False):
