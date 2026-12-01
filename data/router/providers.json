@@ -58,6 +58,7 @@
   },
   "groq": {
    "tier": "cloud",
+   "no_training": true,
    "base_url": "https://api.groq.com/openai/v1",
    "models": [
     {
@@ -72,6 +73,7 @@
   },
   "openrouter": {
    "tier": "cloud",
+   "no_training": false,
    "base_url": "https://openrouter.ai/api/v1",
    "models": [
     {
@@ -90,6 +92,7 @@
   },
   "together": {
    "tier": "cloud",
+   "no_training": true,
    "base_url": "https://api.together.xyz/v1",
    "models": [
     {
@@ -104,6 +107,7 @@
   },
   "huggingface": {
    "tier": "cloud",
+   "no_training": true,
    "base_url": "https://api-inference.huggingface.co",
    "models": [
     {
@@ -118,6 +122,7 @@
   },
   "gemini": {
    "tier": "cloud",
+   "no_training": true,
    "base_url": "https://generativelanguage.googleapis.com/v1beta",
    "models": [
     {
