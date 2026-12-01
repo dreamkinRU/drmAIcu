@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
+import { setMicPowerMuted } from '../../services/api';
+import { isMicMuted, setMicMuted, onMicMuteChange } from '../../utils/micMute';
 
 interface LiveMic {
   stream: MediaStream;
@@ -10,10 +12,43 @@ interface LiveMic {
   buf: Uint8Array<ArrayBuffer>;
 }
 
+const isHardDeny = (err: any) => err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
+
+async function acquireMicStream(): Promise<MediaStream> {
+  const md = navigator.mediaDevices;
+  try {
+    return await md.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    });
+  } catch (err: any) {
+    if (isHardDeny(err)) throw err;
+  }
+  try {
+    return await md.getUserMedia({ audio: true });
+  } catch (err: any) {
+    if (isHardDeny(err)) throw err;
+  }
+  let inputs: MediaDeviceInfo[] = [];
+  try {
+    inputs = (await md.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId);
+  } catch {
+    inputs = [];
+  }
+  for (const dev of inputs) {
+    try {
+      return await md.getUserMedia({ audio: { deviceId: { exact: dev.deviceId } } });
+    } catch (err: any) {
+      if (isHardDeny(err)) throw err;
+    }
+  }
+  throw new DOMException('no usable microphone', 'NotFoundError');
+}
+
 export default function MicBadge() {
   const [on, setOn] = useState(false);
   const [denied, setDenied] = useState<true | 'nodevice' | false>(false);
   const [level, setLevel] = useState(0);
+  const [muted, setMuted] = useState(() => isMicMuted());
   const liveRef = useRef<LiveMic | null>(null);
 
   const stopAll = useCallback(() => {
@@ -42,9 +77,7 @@ export default function MicBadge() {
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-      });
+      const stream = await acquireMicStream();
       const ctx = new AudioContext();
       if (ctx.state === 'suspended') {
         try {
@@ -88,7 +121,7 @@ export default function MicBadge() {
     (async () => {
       try {
         const perm = await navigator.permissions.query({ name: 'microphone' as PermissionName });
-        if (!cancelled && perm.state === 'granted') void start();
+        if (!cancelled && perm.state === 'granted' && !isMicMuted()) void start();
       } catch {
         void 0;
       }
@@ -99,15 +132,31 @@ export default function MicBadge() {
     };
   }, [start, stopAll]);
 
+  useEffect(() => onMicMuteChange((m) => {
+    setMuted(m);
+    if (m) stopAll();
+  }), [stopAll]);
+
   const pct = Math.round(level * 100);
-  const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : t('shell.micOff');
+  const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : muted ? t('shell.micMuted') : t('shell.micOff');
+  const onToggle = () => {
+    if (liveRef.current) {
+      setMicMuted(true);
+      stopAll();
+      void setMicPowerMuted(true);
+    } else {
+      setMicMuted(false);
+      void setMicPowerMuted(false);
+      void start();
+    }
+  };
   const fillW = on ? Math.max(8, pct) : 0;
 
   return (
     <Tooltip text={`${tooltip} · ${pct}%`} position="bottom">
       <button
         type="button"
-        onClick={() => (liveRef.current ? stopAll() : void start())}
+        onClick={onToggle}
         aria-pressed={on}
         aria-label={t('shell.mic')}
         className="flex items-center gap-1.5 w-[120px] h-6 px-2 rounded-md bg-[#0b0f19] select-none"

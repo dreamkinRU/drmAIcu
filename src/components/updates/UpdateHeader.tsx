@@ -21,7 +21,7 @@ import type { UpdateStepView } from '../tabs/updatePresentation';
 import { POLL_INTERVALS } from '../../utils/constants';
 import { usePrefs } from '../../utils/prefs';
 import { t } from '../../i18n';
-import { pushMain } from '../../services/api';
+import { pushMain, mergePr } from '../../services/api';
 
 interface GroupRowProps {
   icon: string;
@@ -131,6 +131,20 @@ export default function UpdateHeader({
     setPushMsg(res?.success ? (res.pushed ? `\u2713 ${t('shell.pushedOk')} (${res.count})` : t('shell.nothingToPush')) : `\u2717 ${res?.error || t('shell.pushFailed')}`);
   };
 
+  const prs = versions?.open_prs ?? [];
+  const greenPrsCount = prs.filter(p => p.checks === 'green').length;
+  const [mergeBusy, setMergeBusy] = useState<number | null>(null);
+  const [mergeMsg, setMergeMsg] = useState<Record<number, string>>({});
+  const onMergePr = async (number: number) => {
+    if (mergeBusy !== null) return;
+    setMergeBusy(number);
+    setMergeMsg(m => ({ ...m, [number]: '' }));
+    const res = await mergePr(number);
+    setMergeBusy(null);
+    setMergeMsg(m => ({ ...m, [number]: res?.success ? `\u2713 ${t('shell.mergedOk')} #${res.number} (${String(res.head || '').slice(0, 7)})` : `\u2717 ${res?.error || t('shell.mergeFailed')}` }));
+    if (res?.success) onApplyIncoming();
+  };
+
   return (
     <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
       <div
@@ -208,6 +222,45 @@ export default function UpdateHeader({
               {pushBusy ? '…' : `↑ ${t('shell.pushMain')}`}
             </button>
             {pushMsg && <span className={`text-[11px] font-mono ${pushMsg.startsWith('✓') ? 'text-emerald-300' : 'text-red-300'}`}>{pushMsg}</span>}
+          </div>
+        </GroupRow>
+        )}
+
+        {prs.length > 0 && (
+        <GroupRow
+          icon="\ud83d\udd00"
+          title={`${t('shell.prs')} · ${prs.length}`}
+          accent="text-emerald-400"
+          chip={greenPrsCount > 0 ? { text: `${greenPrsCount} \u2713 ${t('shell.prGreen')}`, tone: 'ok' } : { text: `${prs.length} open`, tone: 'idle' }}
+        >
+          <div className="space-y-1.5 max-h-40 overflow-y-auto">
+            {prs.map(pr => (
+              <div key={pr.number} className="rounded-lg border border-gray-800 bg-gray-900/60 p-2 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono text-gray-200 truncate" title={pr.title}>#{pr.number} {pr.title}</span>
+                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full border whitespace-nowrap ${
+                    pr.checks === 'green' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
+                    : pr.checks === 'red' ? 'border-red-500/50 text-red-300 bg-red-500/10'
+                    : pr.checks === 'pending' ? 'border-amber-500/50 text-amber-300 bg-amber-500/10'
+                    : 'border-gray-700 text-gray-400 bg-gray-800'
+                  }`}>{pr.checks === 'green' ? `\u2713 ${t('shell.prGreen')}` : pr.checks === 'red' ? `\u2717 ${t('shell.prRed')}` : pr.checks === 'pending' ? `\u2026 ${t('shell.prPending')}` : t('shell.prNone')}</span>
+                </div>
+                <div className="text-[10px] font-mono text-gray-500 truncate">{pr.head}{pr.sha ? ` · ${pr.sha.slice(0, 7)}` : ''}{pr.url ? ` · ${pr.url}` : ''}</div>
+                {pr.checks === 'green' && (
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => void onMergePr(pr.number)}
+                      disabled={mergeBusy !== null}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-emerald-500/60 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 whitespace-nowrap"
+                    >
+                      {mergeBusy === pr.number ? '\u2026' : `\ud83d\udd00 ${t('shell.mergePrUpdate')}`}
+                    </button>
+                    {mergeMsg[pr.number] ? <span className={`text-[11px] font-mono ${mergeMsg[pr.number].startsWith('\u2713') ? 'text-emerald-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</span> : null}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         </GroupRow>
         )}

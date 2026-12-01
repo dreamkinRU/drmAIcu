@@ -1,8 +1,18 @@
 import importlib
 
+import pytest
+
 updater = importlib.import_module("core.updater.manager")
 
 FRONTEND = {"built": True, "index_path": "dist/index.html", "fingerprint": "ab" * 32, "assets": 3, "updated_at": "2026-11-28T10:00:00+00:00"}
+
+_REAL_OPEN_PRS = updater._open_prs
+
+
+@pytest.fixture(autouse=True)
+def _stub_open_prs(monkeypatch):
+    monkeypatch.setattr(updater, "_open_prs", lambda force=False: [])
+    monkeypatch.setattr(updater, "_PR_CACHE", {"ts": 0.0, "busy": False, "data": []})
 
 
 def test_versions_independent_of_journal(monkeypatch):
@@ -18,6 +28,7 @@ def test_versions_independent_of_journal(monkeypatch):
     assert updater.manager.versions()["versions"] == {
         "running": updater.RUNNING_VERSION, "installed": "3.19.8", "cached_remote": "3.19.9", "frontend": FRONTEND,
         "unpushed": None,
+        "open_prs": [],
         "dates": {"running": None, "installed": None, "cached_remote": None}}
 
 
@@ -199,3 +210,135 @@ def test_push_main_refuses_non_main_branch(monkeypatch):
         raise AssertionError("must refuse non-main")
     except updater.UpdateError as exc:
         assert exc.code == "not_main_branch"
+
+
+def test_open_prs_in_versions_payload(monkeypatch):
+    prs = [{"number": 9, "title": "x", "head": "h", "url": "u", "sha": None, "checks": "green", "checks_list": []}]
+    monkeypatch.setattr(updater, "_open_prs", lambda force=False: prs)
+    def git(args, timeout=30):
+        return {"HEAD": "local", "refs/remotes/origin/main": "remote"}[args[-1]]
+    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: "4.1.5")
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
+    monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
+    v = updater.manager.versions()["versions"]
+    assert v["open_prs"] == prs
+
+
+def test_pr_status_from_checks_mapping():
+    assert updater._pr_status_from_checks([]) == "none"
+    assert updater._pr_status_from_checks([("a", "success"), ("b", "neutral")]) == "green"
+    assert updater._pr_status_from_checks([("a", "success"), ("b", "failure")]) == "red"
+    assert updater._pr_status_from_checks([("a", "pending")]) == "pending"
+
+
+def test_prs_via_gh_parses(monkeypatch):
+    def gh(args, timeout=20):
+        if args[0] == "pr" and args[1] == "list":
+            return '[{"number": 7, "title": "t", "headRefName": "b", "url": "u", "headRefOid": "' + "c" * 40 + '"}]'
+        if args[1] == "checks":
+            return '[{"name": "ci", "bucket": "success"}]'
+        return None
+    monkeypatch.setattr(updater, "_gh_run", gh)
+    prs = updater._prs_via_gh()
+    assert prs and prs[0]["number"] == 7 and prs[0]["checks"] == "green" and prs[0]["sha"] == "c" * 40
+
+
+def test_open_prs_throttled_cache(monkeypatch):
+    monkeypatch.setattr(updater, "_open_prs", _REAL_OPEN_PRS)
+    calls = []
+    monkeypatch.setattr(updater, "_PR_CACHE", {"ts": 0.0, "busy": False, "data": None})
+    monkeypatch.setattr(updater, "_list_open_prs", lambda: calls.append(1) or [{"number": 1}])
+    first = updater._open_prs()
+    second = updater._open_prs()
+    forced = updater._open_prs(force=True)
+    assert first == second == forced == [{"number": 1}]
+    assert len(calls) == 2
+
+
+def test_open_prs_failure_returns_empty_and_caches(monkeypatch):
+    monkeypatch.setattr(updater, "_open_prs", _REAL_OPEN_PRS)
+    monkeypatch.setattr(updater, "_PR_CACHE", {"ts": 0.0, "busy": False, "data": None})
+    calls = []
+    def boom():
+        calls.append(1)
+        return None
+    monkeypatch.setattr(updater, "_list_open_prs", boom)
+    assert updater._open_prs() == []
+    assert updater._open_prs() == []
+    assert len(calls) == 1
+
+
+def _merge_pr_stubs(monkeypatch, prs):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    monkeypatch.setattr(updater, "_open_prs", lambda force=False: prs)
+    calls = []
+    def git(args, timeout=30):
+        calls.append(list(args))
+        if args[:2] == ["status", "--porcelain"]:
+            return ""
+        if args[:2] == ["rev-parse", "FETCH_HEAD"]:
+            return "a" * 40
+        return ""
+    monkeypatch.setattr(updater, "_git_ok", git)
+    return calls
+
+
+GREEN_PR = {"number": 225, "title": "feat x", "head": "vibe/x", "url": "u", "sha": "a" * 40, "checks": "green", "checks_list": []}
+
+
+def test_merge_pr_happy_path(monkeypatch):
+    calls = _merge_pr_stubs(monkeypatch, [GREEN_PR])
+    res = updater.manager.merge_pr(225)
+    assert res["success"] is True and res["merged"] is True and res["pushed"] is True and res["number"] == 225
+    assert any(c[:4] == ["fetch", "--no-tags", "origin", "pull/225/head"] for c in calls)
+    assert any(c[:2] == ["merge", "--no-ff"] and "FETCH_HEAD" in c for c in calls)
+    assert any(c[0] == "push" and c[1] == "origin" and c[2] == "main:main" for c in calls)
+
+
+def test_merge_pr_rejects_non_green(monkeypatch):
+    pr = dict(GREEN_PR, checks="red")
+    _merge_pr_stubs(monkeypatch, [pr])
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.manager.merge_pr(225)
+    assert exc.value.code == "pr_checks_not_green"
+
+
+def test_merge_pr_rejects_unknown(monkeypatch):
+    _merge_pr_stubs(monkeypatch, [])
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.manager.merge_pr(999)
+    assert exc.value.code == "pr_not_open"
+
+
+def test_merge_pr_rejects_dirty_tree(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    monkeypatch.setattr(updater, "_git_ok", lambda args, timeout=30: " M file.py" if args[:2] == ["status", "--porcelain"] else "")
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.manager.merge_pr(225)
+    assert exc.value.code == "dirty_worktree"
+
+
+def test_merge_pr_rejects_non_main_branch(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("vibe/x", "origin/x", "origin", "x"))
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.manager.merge_pr(225)
+    assert exc.value.code == "not_main_branch"
+
+
+def test_merge_pr_rejects_head_mismatch(monkeypatch):
+    _merge_pr_stubs(monkeypatch, [GREEN_PR])
+    monkeypatch.setattr(updater, "_git_ok", lambda args, timeout=30: "b" * 40 if args[:2] == ["rev-parse", "FETCH_HEAD"] else "")
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.manager.merge_pr(225)
+    assert exc.value.code == "pr_head_mismatch"
+
+
+def test_merge_pr_invalid_number():
+    for bad in (0, -1, "225", True, None, 10 ** 7):
+        with pytest.raises(updater.UpdateError) as exc:
+            updater.manager.merge_pr(bad)
+        assert exc.value.code == "invalid_pr_number"

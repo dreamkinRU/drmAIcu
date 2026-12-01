@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """api.routes_system — статус, версия, логи, ресурсы, документация, рестарт."""
+import json
 import os
 import re
 import subprocess
@@ -378,6 +379,98 @@ def _get_vram_used_gb():
     except Exception:
         pass
     return 0.0
+
+
+_MIC_POWER_ACTIONS = ('query', 'mute', 'unmute')
+
+
+def _mic_power_script(action):
+    """PowerShell-скрипт для PnP-устройства записи (микрофон, класс AudioEndpoint).
+    action — внутренняя константа из _MIC_POWER_ACTIONS, не пользовательский ввод."""
+    if action not in _MIC_POWER_ACTIONS:
+        raise ValueError('bad mic-power action')
+    select = ("$d = Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | "
+              "Where-Object { $_.FriendlyName -match '(?i)микрофон|microphone' } | Select-Object -First 1; ")
+    if action == 'query':
+        body = ("if (-not $d) { Write-Output '{\"supported\":false,\"muted\":null,\"device\":null}'; exit 0 }; "
+                "$muted = ($d.Status -ne 'OK'); "
+                "$name = ($d.FriendlyName -replace '[^\x20-\x7E]', '?'); "
+                "Write-Output ('{\"supported\":true,\"muted\":' + ($muted ? 'true' : 'false') + ',\"device\":\"' + $name + '\"}')")
+    else:
+        verb = 'Disable-PnpDevice' if action == 'mute' else 'Enable-PnpDevice'
+        body = ("if (-not $d) { Write-Output 'NO_DEVICE'; exit 3 }; "
+                "try { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop; Write-Output 'OK' } "
+                "catch { Write-Output ('ERR:' + $_.Exception.Message); exit 4 }" % verb)
+    return "$ErrorActionPreference='Stop'; " + select + body
+
+
+def _run_powershell(script, timeout=20):
+    """win32 only; None когда недоступно. Возвращает (stdout_text, returncode)."""
+    if sys.platform != 'win32':
+        return None
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script],
+                           capture_output=True, timeout=timeout, creationflags=0x08000000)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return _decode_console_bytes(r.stdout).strip(), r.returncode
+
+
+def mic_power_state():
+    """win32: статус PnP-устройства записи (микрофон). Не win32 — supported=False."""
+    if sys.platform != 'win32':
+        return {'supported': False, 'muted': None, 'device': None}
+    out = _run_powershell(_mic_power_script('query'), timeout=15)
+    if not out:
+        return {'supported': True, 'muted': None, 'device': None, 'error': 'powershell_unavailable'}
+    text = out[0]
+    try:
+        data = json.loads(text.splitlines()[-1])
+        return {'supported': bool(data.get('supported')), 'muted': data.get('muted'), 'device': data.get('device')}
+    except (ValueError, IndexError, AttributeError):
+        return {'supported': True, 'muted': None, 'device': None, 'error': text[-200:]}
+
+
+def mic_power_set(muted):
+    """win32: системно выключить/включить устройство записи (как «Выключить» в настройках звука).
+    Требует прав администратора; ошибки PowerShell возвращаются наружу кодом."""
+    if sys.platform != 'win32':
+        return {'success': False, 'code': 'not_windows', 'error': 'Системное отключение микрофона доступно только на Windows.', 'supported': False}
+    action = 'mute' if muted else 'unmute'
+    out = _run_powershell(_mic_power_script(action), timeout=25)
+    if not out:
+        return {'success': False, 'code': 'powershell_unavailable', 'error': 'PowerShell недоступен.', 'supported': True}
+    text, _code = out
+    last = text.splitlines()[-1] if text else ''
+    if last == 'OK':
+        return {'success': True, 'muted': bool(muted), 'supported': True, **mic_power_state()}
+    if last == 'NO_DEVICE':
+        return {'success': False, 'code': 'no_device', 'error': 'Устройство записи (микрофон) не найдено в PnP.', 'supported': True}
+    return {'success': False, 'code': 'ps_failed', 'error': last[:300] or text[-300:], 'supported': True}
+
+
+@router.get('/api/system/mic-power')
+def s_mic_power(request: Request):
+    try:
+        check_local_browser_request(request, require_origin=False)
+    except GuardRejected as e:
+        return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    return JSONResponse({'success': True, **mic_power_state()})
+
+
+@router.post('/api/system/mic-mute')
+async def s_mic_mute(request: Request):
+    try:
+        check_local_browser_request(request, require_origin=True)
+        payload = await request.json()
+        muted = payload.get('muted') if isinstance(payload, dict) else None
+        if not isinstance(muted, bool):
+            return JSONResponse({'success': False, 'code': 'invalid_muted', 'error': 'Некорректный параметр muted (нужен boolean).'}, status_code=422)
+        return JSONResponse(mic_power_set(muted))
+    except GuardRejected as e:
+        return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    except Exception as e:
+        return JSONResponse({'success': False, 'code': 'internal_error', 'error': str(e)}, status_code=500)
 
 
 @router.get('/api/system/resources')

@@ -544,6 +544,38 @@ export default function App() {
         </div>
       )}
 
+      {versionWatch.prToast && (
+        <div className="fixed right-5 z-50 w-80 rounded-xl border border-emerald-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 + (versionWatch.toastVersion ? 190 : 0) }}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-sm font-bold text-emerald-300">
+              🔀 {t('toast.prGreen')} · #{versionWatch.prToast.number}
+            </div>
+            <button type="button" onClick={versionWatch.dismissPr} className="text-gray-500 hover:text-white text-sm leading-none">
+              ✕
+            </button>
+          </div>
+          <p className="text-xs text-gray-400 font-mono truncate" title={versionWatch.prToast.title}>{versionWatch.prToast.title}</p>
+          {versionWatch.mergeResult && (
+            <p className={`text-xs font-mono ${versionWatch.mergeResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
+              {versionWatch.mergeResult.success
+                ? `✓ ${t('shell.mergedOk')} #${versionWatch.mergeResult.number} (${String(versionWatch.mergeResult.head || '').slice(0, 7)})`
+                : `✗ ${versionWatch.mergeResult.error || t('shell.mergeFailed')}`}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={versionWatch.dismissPr} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
+              {t('toast.close')}
+            </button>
+            <button type="button" onClick={versionWatch.openUpdates} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
+              {t('toast.details')}
+            </button>
+            <button type="button" onClick={() => void versionWatch.doMergePr(versionWatch.prToast!.number)} disabled={versionWatch.merging} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50">
+              {versionWatch.merging ? '…' : `🔀 ${t('toast.mergePr')}`}
+            </button>
+          </div>
+        </div>
+      )}
+
       {versionWatch.toastVersion && (
         <div className="fixed right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 }}>
           <div className="flex items-start justify-between gap-2">

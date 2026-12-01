@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { fetchUpdateVersions, pushMain, type PushMainResult } from '../services/api';
+import { fetchUpdateVersions, pushMain, mergePr, type PushMainResult, type MergePrResult } from '../services/api';
 import { POLL_INTERVALS } from '../utils/constants';
-import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed } from '../utils/prefs';
+import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed } from '../utils/prefs';
 import type { TabId } from '../types';
 
 export interface UnpushedToast {
   count: number;
   head: string;
+}
+
+export interface PrToast {
+  number: number;
+  title: string;
 }
 
 export interface VersionWatch {
@@ -17,9 +22,14 @@ export interface VersionWatch {
   unpushedToast: UnpushedToast | null;
   pushResult: PushMainResult | null;
   pushing: boolean;
+  prToast: PrToast | null;
+  mergeResult: MergePrResult | null;
+  merging: boolean;
   dismissToast: () => void;
   dismissUnpushed: () => void;
+  dismissPr: () => void;
   doPushMain: () => Promise<void>;
+  doMergePr: (number: number) => Promise<void>;
   openUpdates: () => void;
 }
 
@@ -31,8 +41,12 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
   const [unpushedToast, setUnpushedToast] = useState<UnpushedToast | null>(null);
   const [pushResult, setPushResult] = useState<PushMainResult | null>(null);
   const [pushing, setPushing] = useState(false);
+  const [prToast, setPrToast] = useState<PrToast | null>(null);
+  const [mergeResult, setMergeResult] = useState<MergePrResult | null>(null);
+  const [merging, setMerging] = useState(false);
   const toastShownRef = useRef<Set<string>>(new Set(getSeenRemoteVersions()));
   const unpushedDismissedRef = useRef<Set<string>>(new Set(getDismissedUnpushedHeads()));
+  const prDismissedRef = useRef<Set<string>>(new Set(getDismissedPrs()));
 
   useEffect(() => {
     let stopped = false;
@@ -58,6 +72,9 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
       } else {
         setUnpushedToast(null);
       }
+      const greenPrs = (versions.open_prs || []).filter(p => p.checks === 'green');
+      const visiblePr = greenPrs.find(p => !prDismissedRef.current.has('#' + p.number)) || null;
+      setPrToast(visiblePr ? { number: visiblePr.number, title: visiblePr.title } : null);
     }
     void poll();
     const timer = window.setInterval(() => void poll(), POLL_INTERVALS.UPDATE_CHECK);
@@ -75,7 +92,17 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
     unpushedToast,
     pushResult,
     pushing,
+    prToast,
+    mergeResult,
+    merging,
     dismissToast: () => setToastVersion(null),
+    dismissPr: () => {
+      if (prToast) {
+        prDismissedRef.current.add('#' + prToast.number);
+        markPrDismissed(prToast.number);
+      }
+      setPrToast(null);
+    },
     dismissUnpushed: () => {
       if (unpushedToast) {
         unpushedDismissedRef.current.add(unpushedToast.head);
@@ -96,9 +123,23 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
         setUnpushedToast(null);
       }
     },
+    doMergePr: async (number: number) => {
+      if (merging) return;
+      setMerging(true);
+      setMergeResult(null);
+      const res = await mergePr(number);
+      setMergeResult(res);
+      setMerging(false);
+      if (res?.success) {
+        prDismissedRef.current.add('#' + number);
+        markPrDismissed(number);
+        setPrToast(null);
+      }
+    },
     openUpdates: () => {
       setToastVersion(null);
       setUnpushedToast(null);
+      setPrToast(null);
       setActiveTab('updates');
     },
   };

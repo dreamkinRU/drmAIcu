@@ -719,12 +719,28 @@ export interface UnpushedCommits {
   commits: { sha: string; subject: string }[];
 }
 
+export interface OpenPrCheck {
+  name: string;
+  bucket: string;
+}
+
+export interface OpenPr {
+  number: number;
+  title: string;
+  head: string;
+  url: string;
+  sha?: string | null;
+  checks: 'none' | 'pending' | 'green' | 'red';
+  checks_list?: OpenPrCheck[];
+}
+
 export interface UpdateVersions {
   running?: string;
   installed?: string | null;
   cached_remote?: string | null;
   frontend?: UpdateFrontendFacts;
   unpushed?: UnpushedCommits | null;
+  open_prs?: OpenPr[] | null;
   dates?: UpdateVersionDates;
 }
 
