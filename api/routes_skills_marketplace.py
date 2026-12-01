@@ -70,6 +70,14 @@ def marketplace_chain(package_id: str):
     return ok(package_id=package_id, chain=get_marketplace().chain(package_id))
 
 
+@router.get('/backups/{package_id}')
+def marketplace_backups(package_id: str):
+    r = get_marketplace().list_package_backups(package_id)
+    if r.get('code') == 'not_found':
+        return JSONResponse(r, status_code=404)
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
+
 # --- mutating (origin-guard SEC-01) ---
 
 @router.post('/sign')
@@ -107,6 +115,15 @@ async def marketplace_install(request: Request):
 async def marketplace_revoke(request: Request):
     body = await _json(request)
     r = get_marketplace().revoke(body.get('package_id'), reason=body.get('reason') or '')
+    if r.get('code') == 'not_found':
+        return JSONResponse(r, status_code=404)
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
+
+@router.post('/rollback')
+async def marketplace_rollback(request: Request):
+    body = await _json(request)
+    r = get_marketplace().rollback_package(body.get('package_id'), reason=body.get('reason') or '')
     if r.get('code') == 'not_found':
         return JSONResponse(r, status_code=404)
     return JSONResponse(r, status_code=200 if r.get('success') else 422)
