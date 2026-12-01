@@ -5,7 +5,6 @@ import base64
 import hashlib
 import json
 import os
-import secrets as pysecrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -50,7 +49,24 @@ class IssueOtpInput(BaseModel):
 
 
 class IssueOtpOutput(BaseModel):
-    otp: str
+    # DEPRECATED: секрет больше НЕ возвращается в result (видно всем в workspace).
+    # Используйте register_otp: владелец генерирует OTP локально и присылает только sha256.
+    note: str
+    pr: int
+    exp: str
+    state_repo: str
+    state_path: str
+
+
+class RegisterOtpInput(BaseModel):
+    pr: int = Field(ge=1)
+    otp_hash: str = ""  # sha256 hex от OTP, сгенерированного локально владельцем
+    ttl_minutes: int = Field(default=DEFAULT_TTL_MINUTES, ge=1, le=1440)
+
+
+class RegisterOtpOutput(BaseModel):
+    ok: bool
+    reason: str
     pr: int
     exp: str
     state_repo: str
@@ -158,15 +174,24 @@ async def _write_otp_state(client, state: dict) -> None:
 
 @workflows.activity(name="mint_otp")
 async def mint_otp(pr: int, ttl_minutes: int) -> dict:
+    # DEPRECATED: генерация секрета на стороне сервиса больше не используется —
+    # секрет не должен попадать в result выполнения (его видит весь workspace).
+    raise RuntimeError("issue_otp is deprecated: generate OTP locally and use register_otp with its sha256 hash")
+
+
+@workflows.activity(name="register_otp_hash")
+async def register_otp_hash(pr: int, otp_hash: str, ttl_minutes: int) -> dict:
     if not (os.environ.get("MERGE_BOT_TOKEN") or "").strip():
         raise RuntimeError("MERGE_BOT_TOKEN missing")
-    otp = pysecrets.token_hex(32)
+    h = (otp_hash or "").strip().lower()
+    if len(h) != 64 or any(c not in "0123456789abcdef" for c in h):
+        raise RuntimeError("otp_hash must be a 64-char sha256 hex digest of your locally generated OTP")
     now = datetime.now(timezone.utc)
     exp = now + timedelta(minutes=ttl_minutes)
-    state = {"hash": _hash_otp(otp), "pr": pr, "exp": exp.isoformat()}
+    state = {"hash": h, "pr": pr, "exp": exp.isoformat()}
     async with _client() as c:
         await _write_otp_state(c, state)
-    return {"otp": otp, "pr": pr, "exp": exp.isoformat(), "state_repo": OTP_STATE_REPO, "state_path": OTP_STATE_PATH}
+    return {"ok": True, "reason": "registered", "pr": pr, "exp": exp.isoformat(), "state_repo": OTP_STATE_REPO, "state_path": OTP_STATE_PATH}
 
 
 @workflows.activity(name="verify_gate")
@@ -220,11 +245,25 @@ async def burn_otp() -> dict:
 class IssueOtpWorkflow:
     @workflows.workflow.entrypoint
     async def run(self, inp: IssueOtpInput) -> IssueOtpOutput:
+        # Секрет не выпускается и не возвращается: только напоминание о новом flow.
+        return IssueOtpOutput(
+            note="deprecated: generate OTP locally (e.g. `python -c \"import secrets;print(secrets.token_hex(32))\"`), register sha256(OTP) via register_otp, then call merge_gate with the OTP itself",
+            pr=inp.pr,
+            exp="",
+            state_repo=OTP_STATE_REPO,
+            state_path=OTP_STATE_PATH,
+        )
+
+
+@workflows.workflow.define(name="register_otp")
+class RegisterOtpWorkflow:
+    @workflows.workflow.entrypoint
+    async def run(self, inp: RegisterOtpInput) -> RegisterOtpOutput:
         try:
-            out = await mint_otp(inp.pr, inp.ttl_minutes)
-            return IssueOtpOutput(**out)
+            out = await register_otp_hash(inp.pr, inp.otp_hash, inp.ttl_minutes)
+            return RegisterOtpOutput(**out)
         except Exception as e:
-            raise RuntimeError(f"issue_otp failed: {e}")
+            return RegisterOtpOutput(ok=False, reason=f"register_otp failed: {e}", pr=inp.pr, exp="", state_repo=OTP_STATE_REPO, state_path=OTP_STATE_PATH)
 
 
 @workflows.workflow.define(name="merge_gate")

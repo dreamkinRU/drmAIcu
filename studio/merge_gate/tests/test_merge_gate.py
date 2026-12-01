@@ -9,9 +9,13 @@ import mistralai.workflows as workflows  # noqa: E402
 from merge_gate_workflow import (  # noqa: E402
     REQUIRED_CHECKS,
     IssueOtpInput,
+    IssueOtpOutput,
     IssueOtpWorkflow,
     MergeGateInput,
     MergeGateWorkflow,
+    RegisterOtpInput,
+    RegisterOtpOutput,
+    RegisterOtpWorkflow,
     _hash_otp,
     _otp_state_ok,
     _parse_exp,
@@ -82,6 +86,23 @@ def test_workflows_registered():
     assert spec2.name == "issue_otp", spec2.name
     assert spec2.input_schema["title"] == "IssueOtpInput"
     assert spec2.output_schema["title"] == "IssueOtpOutput"
+    spec3 = workflows.get_workflow_definition(RegisterOtpWorkflow)
+    assert spec3.name == "register_otp", spec3.name
+    assert spec3.input_schema["title"] == "RegisterOtpInput"
+    assert spec3.output_schema["title"] == "RegisterOtpOutput"
+
+
+def test_issue_otp_output_never_carries_secret():
+    out = IssueOtpOutput(note="deprecated", pr=226, exp="", state_repo="r", state_path="p")
+    assert "otp" not in out.model_dump(), "IssueOtpOutput must not contain the secret"
+    assert "otp" not in IssueOtpOutput.model_fields
+
+
+def test_register_otp_input_validates_hash_shape():
+    inp = RegisterOtpInput(pr=226, otp_hash=_hash_otp("locally-generated-secret"))
+    assert len(inp.otp_hash) == 64 and all(c in "0123456789abcdef" for c in inp.otp_hash)
+    out = RegisterOtpOutput(ok=True, reason="registered", pr=226, exp="2026-12-01T12:15:00+00:00", state_repo="r", state_path="p")
+    assert out.ok and "otp" not in out.model_dump()
 
 
 def test_input_defaults():
@@ -89,4 +110,4 @@ def test_input_defaults():
     assert inp.repo == "dreamkinRU/drmAIcu" and inp.pr == 226 and inp.otp == "x"
     otp_in = IssueOtpInput(pr=226)
     assert otp_in.ttl_minutes == 15
-    assert MergeGateWorkflow is not None and IssueOtpWorkflow is not None
+    assert MergeGateWorkflow is not None and IssueOtpWorkflow is not None and RegisterOtpWorkflow is not None
