@@ -176,3 +176,12 @@ def test_pr_areas_and_emoji_icon_wired():
     assert i18n.count("shell.prUpdated") == 2
     for a in ("backend", "frontend", "design", "updater", "docs", "studio"):
         assert i18n.count("shell.area.%s" % a) == 2
+def test_mic_admin_hint_wired():
+    routes = _read("api/routes_system.py")
+    assert "гарнитура" in routes and "headset" in routes and "'admin': _is_admin()" in routes
+    mic = _read("src/components/layout/MicBadge.tsx")
+    assert "micNeedsAdmin" in mic and "r.admin === false" in mic
+    api = _read("src/services/api.ts")
+    assert "admin?: boolean" in api and "devices?" in api
+    i18n = _read("src/i18n.ts")
+    assert i18n.count("shell.micNeedsAdmin") == 2

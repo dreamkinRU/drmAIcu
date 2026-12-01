@@ -147,7 +147,13 @@ export default function MicBadge() {
   const onToggle = () => {
     const applySys = (muted: boolean) => {
       void setMicPowerMuted(muted).then(r => {
-        setSysErr(r && !r.success ? (r.code || 'sys') : '');
+        if (!r || r.success) {
+          setSysErr('');
+        } else if (r.code === 'ps_failed' && r.admin === false) {
+          setSysErr(t('shell.micNeedsAdmin'));
+        } else {
+          setSysErr(r.code || 'sys');
+        }
       });
     };
     if (liveRef.current) {
