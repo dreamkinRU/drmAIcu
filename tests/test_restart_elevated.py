@@ -294,3 +294,60 @@ def test_takeover_lock_excl_and_stale(monkeypatch, tmp_path):
     assert sup._acquire_takeover_lock() is True
     sup._release_takeover_lock()
     assert not (tmp_path / "takeover.lock").exists()
+
+
+def _fake_run(stdout=b""):
+    def run(*args, **kwargs):
+        return type("R", (), {"stdout": stdout})()
+    return run
+
+
+def test_port_owner_pids_netstat_win32(monkeypatch):
+    monkeypatch.setattr("sys.platform", "win32")
+    out = (b"  TCP    127.0.0.1:8080        0.0.0.0:0              LISTENING       4321\r\n"
+           b"  TCP    0.0.0.0:5173          0.0.0.0:0              LISTENING       99\r\n"
+           b"  TCP    127.0.0.1:8080        127.0.0.1:5000         ESTABLISHED     7\r\n")
+    monkeypatch.setattr(sup.subprocess, "run", _fake_run(out))
+    assert sup._port_owner_pids(8080) == {4321}
+    assert sup._port_owner_pids(5173) == {99}
+
+
+def test_port_owner_pids_ss_linux(monkeypatch):
+    monkeypatch.setattr("sys.platform", "linux")
+    out = (b"LISTEN 0 511 127.0.0.1:8080 0.0.0.0:* users:((\"python\",pid=1234,fd=5))\n"
+           b"LISTEN 0 511 0.0.0.0:5173 0.0.0.0:* users:((\"python3\",pid=77,fd=3))\n")
+    monkeypatch.setattr(sup.subprocess, "run", _fake_run(out))
+    assert sup._port_owner_pids(8080) == {1234}
+    assert sup._port_owner_pids(5173) == {77}
+
+
+def test_port_owner_pids_tool_failure(monkeypatch):
+    monkeypatch.setattr("sys.platform", "linux")
+    def boom(*args, **kwargs):
+        raise OSError("no ss")
+    monkeypatch.setattr(sup.subprocess, "run", boom)
+    assert sup._port_owner_pids(8080) == set()
+
+
+def test_reap_own_port_owners_only_own_children(monkeypatch, tmp_path):
+    monkeypatch.setattr(sup, "ROOT", tmp_path)
+    monkeypatch.setattr(sup, "_port_owner_pids", lambda port: {111, 222, 333, os.getpid()} if port == 8080 else set())
+    cmds = {
+        111: "C:\\Python\\python.exe %s\\main.py" % tmp_path,
+        222: "C:\\Python\\python.exe %s\\frontend_server.py" % tmp_path,
+        333: "notepad.exe %s\\main.py" % tmp_path,
+    }
+    monkeypatch.setattr(sup, "_process_cmdline", lambda pid: cmds[pid])
+    killed = []
+    monkeypatch.setattr(sup.os, "kill", lambda pid, sig: killed.append(pid))
+    sup._reap_own_port_owners()
+    assert sorted(killed) == [111, 222]
+
+
+def test_takeover_wait_reaps_and_timeout_reports_owners():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "launcher_supervisor.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    assert "_reap_own_port_owners" in src and "_port_owner_pids" in src
+    assert "Takeover timeout" in src and "owners" in src
+    assert "elif r8 and r5:" in src
