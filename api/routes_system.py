@@ -386,8 +386,12 @@ _MIC_POWER_ACTIONS = ('query', 'mute', 'unmute')
 _MIC_PNP_FILTER = ("$ds = @(Get-PnpDevice -ErrorAction SilentlyContinue | "
                    "Where-Object { $_.Present -and $_.FriendlyName -match '(?i)микрофон|microphone|гарнитура|headset|массив|\\barray\\b|\\bmic\\b' }); ")
 _MIC_PRIVACY_PATH = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"
+_MIC_PRIVACY_HKCU_PATH = "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"
 _MIC_PRIVACY_ALLOW = ("try { $p='%s'; if (-not (Test-Path $p)) { New-Item -Path $p -Force -ErrorAction Stop | Out-Null }; "
                       "Set-ItemProperty -Path $p -Name 'Value' -Value 'Allow' -ErrorAction Stop } catch {}" % _MIC_PRIVACY_PATH)
+_MIC_PRIVACY_DENY_HKCU = ("try { $p='%s'; if (-not (Test-Path $p)) { New-Item -Path $p -Force -ErrorAction Stop | Out-Null }; "
+                      "Set-ItemProperty -Path $p -Name 'Value' -Value 'Deny' -ErrorAction Stop } catch {}" % _MIC_PRIVACY_HKCU_PATH)
+_MIC_PRIVACY_RESTORE_HKCU = ("try { Remove-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue } catch {}" % _MIC_PRIVACY_HKCU_PATH)
 
 
 def _mic_power_script(action):
@@ -397,7 +401,7 @@ def _mic_power_script(action):
         raise ValueError('bad mic-power action')
     if action == 'query':
         body = ("if ($ds.Count -eq 0) { Write-Output '{\"supported\":false,\"muted\":null,\"device\":null,\"devices\":[],\"privacy\":null}'; exit 0 }; "
-                "$devices = @($ds | ForEach-Object { [pscustomobject]@{ name = ($_.FriendlyName -replace '[^\x20-\x7E]', '?'); ok = ($_.Status -eq 'OK') } }); "
+                "$devices = @($ds | ForEach-Object { [pscustomobject]@{ name = ($_.FriendlyName -replace '[^\x20-\x7E]', '?'); ok = ($_.ConfigManagerErrorCode -eq 0) } }); "
                 "$active = @($devices | Where-Object { $_.ok }).Count; "
                 "$privacy = (Get-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue).Value; " % _MIC_PRIVACY_PATH +
                 "[pscustomobject]@{ supported = $true; muted = ($active -eq 0); device = $devices[0].name; devices = $devices; privacy = $privacy } | ConvertTo-Json -Compress")
@@ -406,12 +410,12 @@ def _mic_power_script(action):
         op = 'eq' if action == 'mute' else 'ne'
         body = ("if ($ds.Count -eq 0) { Write-Output 'NO_DEVICE'; exit 3 }; "
                 "$ids = @($ds.InstanceId); "
-                "$targets = @($ds | Where-Object { $_.Status -%s 'OK' }); " % op +
+                "$targets = @($ds | Where-Object { $_.ConfigManagerErrorCode -%s 0 }); " % op +
                 "try { "
                 "foreach ($d in $targets) { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop }; "
                 "Start-Sleep -Milliseconds 700; "
                 "foreach ($d in $targets) { try { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction SilentlyContinue } catch {} }; "
-                "$still = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.Present -and ($ids -contains $_.InstanceId) -and $_.Status -%s 'OK' }).Count; " % (verb, verb, op) +
+                "$still = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.Present -and ($ids -contains $_.InstanceId) -and $_.ConfigManagerErrorCode -%s 0 }).Count; " % (verb, verb, op) +
                 "if ($still -gt 0) { Write-Output 'PARTIAL' } else { Write-Output 'OK' } "
                 "} catch { Write-Output ('ERR:' + $_.Exception.Message); exit 4 }")
     return "$ErrorActionPreference='Stop'; " + _MIC_PNP_FILTER + body
@@ -460,8 +464,12 @@ def mic_power_set(muted):
     admin = _is_admin()
     action = 'mute' if muted else 'unmute'
     script = _mic_power_script(action)
-    if action == 'unmute' and admin:
-        script += ' ' + _MIC_PRIVACY_ALLOW
+    if action == 'mute':
+        script += ' ' + _MIC_PRIVACY_DENY_HKCU
+    else:
+        script += ' ' + _MIC_PRIVACY_RESTORE_HKCU
+        if admin:
+            script += ' ' + _MIC_PRIVACY_ALLOW
     out = _run_powershell(script, timeout=30)
     if not out:
         return {'success': False, 'code': 'powershell_unavailable', 'error': 'PowerShell недоступен.', 'supported': True, 'admin': admin}
