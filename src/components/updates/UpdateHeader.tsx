@@ -115,7 +115,7 @@ export default function UpdateHeader({
   const remoteLabel = versions?.cached_remote || '—';
   const installedLabel = versions?.installed || '—';
 
-  const { pct: checkPct, secsLeft } = checkCountdown(lastVersionCheckAt, now, POLL_INTERVALS.UPDATE_CHECK);
+  const { secsLeft } = checkCountdown(lastVersionCheckAt, now, POLL_INTERVALS.UPDATE_CHECK);
 
   const enabledBlocks = Object.values(prefs.blocks).filter(Boolean).length;
   const incoming = (journal?.incoming_commits || []).slice(0, 3);
@@ -147,19 +147,6 @@ export default function UpdateHeader({
 
   return (
     <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
-      <div
-        className="h-[2px] rounded bg-gray-800 overflow-hidden"
-        role="progressbar"
-        aria-label="Автопроверка обновлений каждые 10 секунд"
-        aria-valuenow={Math.round(checkPct)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <div
-          className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-[width] duration-1000 linear"
-          style={{ width: `${checkPct}%` }}
-        />
-      </div>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
         <span className="text-[10px] font-mono text-gray-500 whitespace-nowrap">

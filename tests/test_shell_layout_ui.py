@@ -38,9 +38,11 @@ def test_header_update_button_own_border_progress():
     assert "CheckRing" not in header
 
 
-def test_updates_progress_bar_thinner():
+def test_updates_no_horizontal_timer_bar():
     uh = _read("src/components/updates/UpdateHeader.tsx")
-    assert "h-[2px]" in uh and "h-[3px]" not in uh
+    assert 'role="progressbar"' not in uh
+    assert "h-[2px]" not in uh and "h-[3px]" not in uh
+    assert "secsLeft" in uh
 
 
 def test_updates_wizard_keeps_versions_on_poll_error():
@@ -52,7 +54,7 @@ def test_updates_wizard_keeps_versions_on_poll_error():
 def test_updates_wizard_has_no_horizontal_progress_strip():
     header = _read("src/components/updates/UpdateHeader.tsx")
     assert "ProgressBar" not in header
-    assert "h-[2px]" in header
+    assert "h-[2px]" not in header and 'role="progressbar"' not in header
 
 
 def test_design_row_chip_green_when_configured():
@@ -122,12 +124,14 @@ def test_mic_system_mute_wired():
     assert "BroadcastChannel" in util and "drmMicMuted" in util
     mic = _read("src/components/layout/MicBadge.tsx")
     assert "setMicMuted" in mic and "onMicMuteChange" in mic and "isMicMuted" in mic and "setMicPowerMuted" in mic
+    assert "if (isMicMuted()) return;" in mic and "onended" in mic
     voice = _read("src/components/tabs/VoiceTab.tsx")
-    assert "isMicMuted" in voice and "onMicMuteChange" in voice
+    assert "isMicMuted" in voice and "onMicMuteChange" in voice and "onended" in voice
     api = _read("src/services/api.ts")
     assert "/api/system/mic-mute" in api and "/api/system/mic-power" in api
     routes = _read("api/routes_system.py")
     assert "@router.post('/api/system/mic-mute')" in routes and "@router.get('/api/system/mic-power')" in routes
     assert "Disable-PnpDevice" in routes and "Enable-PnpDevice" in routes
+    assert "foreach" in routes and "AudioEndpoint" not in routes
     i18n = _read("src/i18n.ts")
     assert "shell.micMuted" in i18n

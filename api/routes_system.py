@@ -382,26 +382,27 @@ def _get_vram_used_gb():
 
 
 _MIC_POWER_ACTIONS = ('query', 'mute', 'unmute')
+_MIC_PNP_FILTER = ("$ds = @(Get-PnpDevice -ErrorAction SilentlyContinue | "
+                   "Where-Object { $_.Present -and $_.FriendlyName -match '(?i)микрофон|microphone' }); ")
 
 
 def _mic_power_script(action):
-    """PowerShell-скрипт для PnP-устройства записи (микрофон, класс AudioEndpoint).
+    """PowerShell-скрипт для ВСЕХ PnP-устройств записи (любые классы, имя содержит микрофон/microphone).
     action — внутренняя константа из _MIC_POWER_ACTIONS, не пользовательский ввод."""
     if action not in _MIC_POWER_ACTIONS:
         raise ValueError('bad mic-power action')
-    select = ("$d = Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | "
-              "Where-Object { $_.FriendlyName -match '(?i)микрофон|microphone' } | Select-Object -First 1; ")
     if action == 'query':
-        body = ("if (-not $d) { Write-Output '{\"supported\":false,\"muted\":null,\"device\":null}'; exit 0 }; "
-                "$muted = ($d.Status -ne 'OK'); "
-                "$name = ($d.FriendlyName -replace '[^\x20-\x7E]', '?'); "
-                "Write-Output ('{\"supported\":true,\"muted\":' + ($muted ? 'true' : 'false') + ',\"device\":\"' + $name + '\"}')")
+        body = ("if ($ds.Count -eq 0) { Write-Output '{\"supported\":false,\"muted\":null,\"device\":null,\"devices\":[]}'; exit 0 }; "
+                "$devices = @($ds | ForEach-Object { [pscustomobject]@{ name = ($_.FriendlyName -replace '[^\x20-\x7E]', '?'); ok = ($_.Status -eq 'OK') } }); "
+                "$active = @($devices | Where-Object { $_.ok }).Count; "
+                "[pscustomobject]@{ supported = $true; muted = ($active -eq 0); device = $devices[0].name; devices = $devices } | ConvertTo-Json -Compress")
     else:
         verb = 'Disable-PnpDevice' if action == 'mute' else 'Enable-PnpDevice'
-        body = ("if (-not $d) { Write-Output 'NO_DEVICE'; exit 3 }; "
-                "try { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop; Write-Output 'OK' } "
-                "catch { Write-Output ('ERR:' + $_.Exception.Message); exit 4 }" % verb)
-    return "$ErrorActionPreference='Stop'; " + select + body
+        body = ("if ($ds.Count -eq 0) { Write-Output 'NO_DEVICE'; exit 3 }; "
+                "$targets = @($ds | Where-Object { $_.Status -%s 'OK' }); " % ('eq' if action == 'mute' else 'ne') +
+                "try { foreach ($d in $targets) { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop }; Write-Output 'OK' } " % verb +
+                "catch { Write-Output ('ERR:' + $_.Exception.Message); exit 4 }")
+    return "$ErrorActionPreference='Stop'; " + _MIC_PNP_FILTER + body
 
 
 def _run_powershell(script, timeout=20):
@@ -417,27 +418,33 @@ def _run_powershell(script, timeout=20):
 
 
 def mic_power_state():
-    """win32: статус PnP-устройства записи (микрофон). Не win32 — supported=False."""
+    """win32: статусы ВСЕХ PnP-устройств записи (микрофоны). Не win32 — supported=False."""
     if sys.platform != 'win32':
-        return {'supported': False, 'muted': None, 'device': None}
-    out = _run_powershell(_mic_power_script('query'), timeout=15)
+        return {'supported': False, 'muted': None, 'device': None, 'devices': []}
+    out = _run_powershell(_mic_power_script('query'), timeout=20)
     if not out:
-        return {'supported': True, 'muted': None, 'device': None, 'error': 'powershell_unavailable'}
+        return {'supported': True, 'muted': None, 'device': None, 'devices': [], 'error': 'powershell_unavailable'}
     text = out[0]
     try:
         data = json.loads(text.splitlines()[-1])
-        return {'supported': bool(data.get('supported')), 'muted': data.get('muted'), 'device': data.get('device')}
+        devices = data.get('devices') if isinstance(data.get('devices'), list) else []
+        return {
+            'supported': bool(data.get('supported')),
+            'muted': data.get('muted'),
+            'device': data.get('device'),
+            'devices': [{'name': str(d.get('name')), 'ok': bool(d.get('ok'))} for d in devices if isinstance(d, dict)][:20],
+        }
     except (ValueError, IndexError, AttributeError):
-        return {'supported': True, 'muted': None, 'device': None, 'error': text[-200:]}
+        return {'supported': True, 'muted': None, 'device': None, 'devices': [], 'error': text[-200:]}
 
 
 def mic_power_set(muted):
-    """win32: системно выключить/включить устройство записи (как «Выключить» в настройках звука).
+    """win32: системно выключить/включить ВСЕ устройства записи (как «Выключить» в настройках звука).
     Требует прав администратора; ошибки PowerShell возвращаются наружу кодом."""
     if sys.platform != 'win32':
         return {'success': False, 'code': 'not_windows', 'error': 'Системное отключение микрофона доступно только на Windows.', 'supported': False}
     action = 'mute' if muted else 'unmute'
-    out = _run_powershell(_mic_power_script(action), timeout=25)
+    out = _run_powershell(_mic_power_script(action), timeout=30)
     if not out:
         return {'success': False, 'code': 'powershell_unavailable', 'error': 'PowerShell недоступен.', 'supported': True}
     text, _code = out
@@ -445,7 +452,7 @@ def mic_power_set(muted):
     if last == 'OK':
         return {'success': True, 'muted': bool(muted), 'supported': True, **mic_power_state()}
     if last == 'NO_DEVICE':
-        return {'success': False, 'code': 'no_device', 'error': 'Устройство записи (микрофон) не найдено в PnP.', 'supported': True}
+        return {'success': False, 'code': 'no_device', 'error': 'Устройства записи (микрофоны) не найдены в PnP.', 'supported': True}
     return {'success': False, 'code': 'ps_failed', 'error': last[:300] or text[-300:], 'supported': True}
 
 

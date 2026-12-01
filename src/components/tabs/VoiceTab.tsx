@@ -235,6 +235,7 @@ export default function VoiceTab() {
       src.connect(proc);
       proc.connect(ctx.destination);
       micRef.current = { ctx, stream, src, proc };
+      stream.getTracks().forEach((t) => { t.onended = () => stopMic(); });
       setMicOn(true);
       setNotice('Микрофон включён (R-081): VAD ловит речь, удерживайте PTT для push-to-talk — аудио только локально');
     } catch {
