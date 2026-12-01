@@ -215,7 +215,7 @@ export default function UpdateHeader({
 
         {prs.length > 0 && (
         <GroupRow
-          icon="\ud83d\udd00"
+          icon="🔀"
           title={`${t('shell.prs')} · ${prs.length}`}
           accent="text-emerald-400"
           chip={greenPrsCount > 0 ? { text: `${greenPrsCount} \u2713 ${t('shell.prGreen')}`, tone: 'ok' } : { text: `${prs.length} open`, tone: 'idle' }}
@@ -233,6 +233,12 @@ export default function UpdateHeader({
                   }`}>{pr.checks === 'green' ? `\u2713 ${t('shell.prGreen')}` : pr.checks === 'red' ? `\u2717 ${t('shell.prRed')}` : pr.checks === 'pending' ? `\u2026 ${t('shell.prPending')}` : t('shell.prNone')}</span>
                 </div>
                 <div className="text-[10px] font-mono text-gray-500 truncate">{pr.head}{pr.sha ? ` · ${pr.sha.slice(0, 7)}` : ''}{pr.url ? ` · ${pr.url}` : ''}</div>
+                <div className="flex items-center gap-1 flex-wrap">
+                  {(pr.areas || []).map(a => (
+                    <span key={a} className="text-[9px] font-mono px-1.5 py-px rounded-full border border-cyan-500/40 text-cyan-300 bg-cyan-500/10">{t(`shell.area.${a}`)}</span>
+                  ))}
+                  <span className="text-[9px] font-mono text-gray-500">{t('shell.prUpdated')} {formatMsk(pr.updated_at)}</span>
+                </div>
                 {pr.checks === 'green' && (
                   <div className="flex items-center gap-2 pt-0.5">
                     <button

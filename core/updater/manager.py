@@ -361,7 +361,27 @@ def _pr_status_from_checks(checks):
     return "pending"
 
 
-def _pr_entry(number, title, head, url, sha, checks):
+def _pr_areas(paths):
+    """Области влияния PR по изменённым файлам: backend/frontend/design/updater/docs."""
+    areas = set()
+    for raw in paths:
+        p = str(raw or "").replace("\\", "/").lower()
+        if p.endswith(".py"):
+            areas.add("backend")
+        if p.startswith("src/") or p.startswith("dist/") or p in ("package.json", "package-lock.json"):
+            areas.add("frontend")
+        if p.startswith("src/components/layout/") or p in ("src/i18n.ts", "src/utils/layout.ts"):
+            areas.add("design")
+        if p.startswith("core/updater/") or p == "api/routes_updates.py":
+            areas.add("updater")
+        if p.startswith("docs/") or p == "readme.md":
+            areas.add("docs")
+        if p.startswith("studio/") or p.startswith(".github/"):
+            areas.add("studio")
+    return sorted(areas)
+
+
+def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at=None, areas=None):
     return {
         "number": number,
         "title": str(title or "")[:200],
@@ -370,6 +390,9 @@ def _pr_entry(number, title, head, url, sha, checks):
         "sha": sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40,64}", sha) else None,
         "checks": _pr_status_from_checks(checks),
         "checks_list": [{"name": name, "bucket": bucket} for name, bucket in checks[:20]],
+        "created_at": created_at,
+        "updated_at": updated_at,
+        "areas": areas or [],
     }
 
 
@@ -401,8 +424,22 @@ def _prs_via_gh():
                     checks.append((str(chk.get("name") or "check"), bucket))
             except ValueError:
                 checks = []
+        view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "createdAt,updatedAt,files"])
+        created_at = updated_at = None
+        paths = []
+        if view_raw is not None:
+            try:
+                view = json.loads(view_raw)
+                created_at = view.get("createdAt")
+                updated_at = view.get("updatedAt")
+                files = view.get("files")
+                if isinstance(files, list):
+                    paths = [f.get("path") for f in files if isinstance(f, dict)]
+            except ValueError:
+                pass
         result.append(_pr_entry(number, item.get("title"), item.get("headRefName"),
-                                item.get("url"), item.get("headRefOid"), checks))
+                                item.get("url"), item.get("headRefOid"), checks,
+                                created_at, updated_at, _pr_areas(paths)))
     return result
 
 
@@ -439,8 +476,16 @@ def _prs_via_api():
                     checks.append((str(run.get("name") or "check"), bucket))
             except Exception:
                 checks = []
+        paths = []
+        try:
+            files = _http_json(base + "/pulls/%d/files?per_page=100" % number)
+            if isinstance(files, list):
+                paths = [f.get("filename") for f in files if isinstance(f, dict)]
+        except Exception:
+            paths = []
         result.append(_pr_entry(number, pull.get("title"), head.get("ref"),
-                                pull.get("html_url"), sha, checks))
+                                pull.get("html_url"), sha, checks,
+                                pull.get("created_at"), pull.get("updated_at"), _pr_areas(paths)))
     return result
 
 

@@ -732,6 +732,9 @@ export interface OpenPr {
   sha?: string | null;
   checks: 'none' | 'pending' | 'green' | 'red';
   checks_list?: OpenPrCheck[];
+  created_at?: string | null;
+  updated_at?: string | null;
+  areas?: string[];
 }
 
 export interface UpdateVersions {

@@ -766,8 +766,10 @@ export async function mergePr(number: number): Promise<MergePrResult | null> {
 export interface MicPowerState {
   success: boolean;
   supported?: boolean;
+  admin?: boolean;
   muted?: boolean | null;
   device?: string | null;
+  devices?: { name: string; ok: boolean }[];
   error?: string;
   code?: string;
 }

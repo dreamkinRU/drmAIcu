@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v4.1.9 — 01.12.2026 — диагностика системного mute микрофона (admin/devices, подсказка UAC) + детали открытых PR (даты, области влияния) + фикс битой иконки — ветки vibe/mic-admin-hint-c8d0a0 + vibe/pr-areas-c8d0a0
+
+- **UI-MIC-ADMIN-HINT**: ответы /api/system/mic-power|mic-mute содержат admin и devices[]; PnP-фильтр шире (микрофон|microphone|гарнитура|headset); при ps_failed без admin — подсказка «нужен admin — Рестарт (UAC)» в ответе и в тултипе бейджа микрофона
+- **UI-PR-AREAS**: в блоке «Открытые PR» у каждого PR даты created/updated (МСК) и чипы областей влияния по изменённым файлам (бэк/фронт/дизайн/обновления/доки/merge-gate); фикс иконки 🔀 (JSX-атрибут не разбирал \u-эскейп)
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.9; бейджи 5 доков → 4.1.9 (R-175); тесты +3, UI-gate +2
+
 ## v4.1.8 — 30.11.2026 — Рестарт с правами администратора через UAC (панель поднимается elevated, работает системный mute микрофона) — ветка vibe/restart-elevated-c8d0a0
 
 - **SECURITY-MERGE-GATE v3 (PR #227, merge `84cd488` через gate+OTP):** `issue_otp` mint OTP → hash в приватный `drmaicu-gate-state`; `merge_gate` проверяет hash+pr+TTL и сжигает после merge. Без redeploy/secret-ручных правок.
@@ -1146,3 +1152,5 @@
 - **UI-MIC-MUTE-ALL-DEVICES** (30.11.2026 — ветка `vibe/fix-timer-mic-c8d0a0`): системный mute теперь выключает/включает ВСЕ PnP-устройства записи (все классы, имя микрофон/microphone), а не первое в AudioEndpoint; `start()` не открывает микрофон при isMicMuted(); `track.onended` → stopAll/stopMic, т.е. выключение устройства в системе сразу глушит бейдж и Voice; тесты обновлены
 - **UI-RESTART-ELEVATED** (30.11.2026 — ветка `vibe/restart-elevated-c8d0a0`): кнопка Рестарт на Windows без admin прав перезапускает всю панель через UAC (ShellExecuteW runas → launcher.bat --takeover): старый супервизор по restart-elevated.flag останавливает детей и завершается, elevated-экземпляр ждёт порты и поднимает детей с admin (работает системный mute микрофона); отмена UAC → ошибка, панель не падает; уже admin → обычный рестарт; GET /api/system/elevation + тултип кнопки; тесты +9, UI-gate +1
 - **UI-RESTART-ELEVATED-V2** (30.11.2026 — ветка `vibe/restart-elevated-c8d0a0`): UAC-релонч через PowerShell `Start-Process -Verb RunAs` как основной путь (отмена UAC → CANCELLED → 409 uac_cancelled), ShellExecuteW фолбэком с корректной проверкой SE_ERR_CANCELLED=1223 (>32, раньше считался успехом); при отказе рестарт-UI не зависает — красный бейдж с ошибкой; тултип микрофона показывает код ошибки PnP-mute; тесты +6, UI-gate +1
+- **UI-PR-AREAS** (30.11.2026 — ветка `vibe/pr-areas-c8d0a0`): иконка 🔀 в блоке «Открытые PR» больше не битая (настоящий символ вместо \u-эскейпа в JSX-атрибуте); у каждого PR — даты created/updated и чипы областей влияния (бэк/фронт/дизайн/обновления/доки/merge-gate) по списку изменённых файлов + «обновлён … МСК»; тесты +2, UI-gate +1
+- **UI-MIC-ADMIN-HINT** (30.11.2026 — ветка `vibe/mic-admin-hint-c8d0a0`): диагностика системного mute: `admin`+`devices[]` в ответах /api/system/mic-*, фильтр PnP шире (гарнитуры/headset), при ps_failed без admin — подсказка про Рестарт (UAC) прямо в ответе и в тултипе бейджа микрофона; тесты +1, UI-gate +1
