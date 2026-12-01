@@ -182,6 +182,8 @@ def main():
     takeover = "--takeover" in sys.argv
     lock_held = False
     children = []
+    supervised = False
+    loser_exit = False
     try:
         if takeover:
             lock_held = _acquire_takeover_lock()
@@ -208,12 +210,15 @@ def main():
                 owners = {p: sorted(_port_owner_pids(p)) for p in busy}
                 raise SystemExit("Takeover timeout: old instance still holds the ports %s (owners %s)." % (busy, owners))
             if ready(8080) or ready(5173):
+                loser_exit = True
                 raise SystemExit(0)
             time.sleep(1)
             if ready(8080) or ready(5173):
+                loser_exit = True
                 raise SystemExit(0)
         opened = False
         first = True
+        supervised = True
         while True:
             if not first and ELEVATED_FLAG.exists():
                 ELEVATED_FLAG.unlink(missing_ok=True)
@@ -242,6 +247,8 @@ def main():
             time.sleep(1)
     finally:
         stop(children)
+        if takeover and not supervised and not loser_exit:
+            ELEVATED_FLAG.unlink(missing_ok=True)
         if lock_held:
             _release_takeover_lock()
 
