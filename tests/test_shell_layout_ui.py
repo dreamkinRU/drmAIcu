@@ -59,3 +59,30 @@ def test_design_row_chip_green_when_configured():
     header = _read("src/components/updates/UpdateHeader.tsx")
     i = header.index("UI shell")
     assert "tone: 'ok'" in header[i:i + 600]
+
+
+def test_footer_restart_button_2px_higher():
+    footer = _read("src/components/layout/Footer.tsx")
+    assert "-top-0.5" in footer
+
+
+def test_mic_badge_guards_and_resume():
+    mic = _read("src/components/layout/MicBadge.tsx")
+    assert "navigator.mediaDevices" in mic
+    assert "ctx.resume()" in mic
+    assert "tr.stop()" in mic
+
+
+def test_unpushed_push_feature_wired():
+    api = _read("src/services/api.ts")
+    assert "/api/updates/push-main" in api and "pushMain" in api
+    routes = _read("api/routes_updates.py")
+    assert '@router.post("/api/updates/push-main")' in routes
+    manager = _read("core/updater/manager.py")
+    assert "def push_main(self)" in manager and "def _unpushed_commits()" in manager
+    watch = _read("src/hooks/useVersionWatch.ts")
+    assert "unpushedToast" in watch and "doPushMain" in watch
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    assert "shell.unpushed" in header and "pushMain" in header
+    app = _read("src/App.tsx")
+    assert "unpushedToast" in app and "toast.pushMain" in app and "toast.details" in app

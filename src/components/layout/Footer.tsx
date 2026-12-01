@@ -165,7 +165,7 @@ export default function Footer(props: FooterProps) {
               onClick={onRestart}
               disabled={restarting}
               title={t('shell.restart')}
-              className="text-xs px-2 h-6 rounded-md border border-[#b87e4d]/70 text-[#d8935a] hover:bg-[#1e2938] disabled:opacity-50 whitespace-nowrap"
+              className="relative -top-0.5 text-xs px-2 h-6 rounded-md border border-[#b87e4d]/70 text-[#d8935a] hover:bg-[#1e2938] disabled:opacity-50 whitespace-nowrap"
             >
               {restarting ? t('shell.restarting') : `⟳ ${t('shell.restart')}`}
             </button>

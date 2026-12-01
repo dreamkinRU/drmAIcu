@@ -11,11 +11,13 @@ def test_versions_independent_of_journal(monkeypatch):
     monkeypatch.setattr(updater, "_git_ok", git)
     monkeypatch.setattr(updater, "_version_or_none", lambda head: {"local": "3.19.8", "remote": "3.19.9"}[head])
     monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
     def forbidden():
         raise AssertionError("must not read journal")
     monkeypatch.setattr(updater, "_load_journal", forbidden)
     assert updater.manager.versions()["versions"] == {
         "running": updater.RUNNING_VERSION, "installed": "3.19.8", "cached_remote": "3.19.9", "frontend": FRONTEND,
+        "unpushed": None,
         "dates": {"running": None, "installed": None, "cached_remote": None}}
 
 
@@ -27,6 +29,7 @@ def test_versions_dates_from_commit_times(monkeypatch):
     monkeypatch.setattr(updater, "_git_ok", git)
     monkeypatch.setattr(updater, "_version_or_none", lambda head: {"local": "4.0.1", "remote": "4.0.2"}[head])
     monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
     versions = updater.manager.versions()["versions"]
     assert versions["dates"] == {
         "running": "2026-11-30T12:00:00+00:00",
@@ -43,6 +46,7 @@ def test_versions_missing_remote(monkeypatch):
     monkeypatch.setattr(updater, "_git_ok", git)
     monkeypatch.setattr(updater, "_version_or_none", lambda head: "3.19.8")
     monkeypatch.setattr(updater, "_frontend_facts", lambda: {"built": False, "index_path": "dist/index.html", "fingerprint": None, "assets": 0, "updated_at": None})
+    monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
     result = updater.manager.versions()["versions"]
     assert result["installed"] == "3.19.8"
     assert result["cached_remote"] is None
@@ -56,6 +60,7 @@ def _reset_remote_refresh(monkeypatch):
     monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
     monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
     monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
 
 
 def test_versions_refresh_fetches_when_remote_head_moved(monkeypatch):
@@ -128,3 +133,69 @@ def test_versions_default_no_network(monkeypatch):
     monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
     v = updater.manager.versions()["versions"]
     assert v["cached_remote"] == "4.1.1"
+
+
+def test_unpushed_commits_parsed_into_versions(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    def git(args, timeout=30):
+        if args[:2] == ["rev-list", "--count"]:
+            return "2"
+        if args[:2] == ["rev-list", "--format=%H%x1f%s"]:
+            return "a" * 40 + "\x1ffix one\n" + "b" * 40 + "\x1ffix two"
+        if args[:2] == ["rev-parse", "--verify"]:
+            return "local"
+        raise updater.UpdateError("unexpected %s" % args, "git_failed", 409)
+    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: "4.1.4")
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
+    v = updater.manager.versions()["versions"]
+    assert v["unpushed"]["count"] == 2
+    assert v["unpushed"]["commits"][0] == {"sha": "a" * 40, "subject": "fix one"}
+    assert v["unpushed"]["commits"][1]["subject"] == "fix two"
+
+
+def test_unpushed_none_on_error(monkeypatch):
+    def boom():
+        raise updater.UpdateError("no upstream", "upstream_invalid")
+    monkeypatch.setattr(updater, "_branch_and_upstream", boom)
+    assert updater._unpushed_commits() is None
+
+
+def test_push_main_pushes_when_ahead(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    calls = []
+    def git(args, timeout=30):
+        calls.append(list(args))
+        if args[:2] == ["rev-list", "--count"]:
+            return "1"
+        if args[0] == "push":
+            return ""
+        return "c" * 40
+    monkeypatch.setattr(updater, "_git_ok", git)
+    res = updater.manager.push_main()
+    assert res["success"] is True and res["pushed"] is True and res["count"] == 1
+    assert any(c[0] == "push" and c[1] == "origin" and c[2] == "main:main" for c in calls)
+
+
+def test_push_main_nothing_to_push(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    def git(args, timeout=30):
+        if args[:2] == ["rev-list", "--count"]:
+            return "0"
+        return "c" * 40
+    monkeypatch.setattr(updater, "_git_ok", git)
+    res = updater.manager.push_main()
+    assert res["pushed"] is False
+
+
+def test_push_main_refuses_non_main_branch(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("vibe/x", "origin/x", "origin", "x"))
+    try:
+        updater.manager.push_main()
+        raise AssertionError("must refuse non-main")
+    except updater.UpdateError as exc:
+        assert exc.code == "not_main_branch"
