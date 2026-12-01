@@ -7,6 +7,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 FLAG = ROOT / "restart.flag"
+ELEVATED_FLAG = ROOT / "restart-elevated.flag"
+
+
+def flags_pending():
+    return FLAG.exists() or ELEVATED_FLAG.exists()
 
 
 def stop(children):
@@ -30,13 +35,23 @@ def ready(port):
 
 
 def main():
+    takeover = "--takeover" in sys.argv
     if ready(8080) or ready(5173):
-        raise SystemExit("Existing server detected. Stop the old launcher/core/UI before starting.")
+        if not takeover:
+            raise SystemExit("Existing server detected. Stop the old launcher/core/UI before starting.")
+        for _ in range(120):
+            if not ready(8080) and not ready(5173):
+                break
+            time.sleep(0.5)
+        else:
+            raise SystemExit("Takeover timeout: old instance still holds the ports.")
+        time.sleep(1)
     opened = False
     children = []
     try:
         while True:
             FLAG.unlink(missing_ok=True)
+            ELEVATED_FLAG.unlink(missing_ok=True)
             children = []
             for script in ("main.py", "frontend_server.py"):
                 children.append(subprocess.Popen([sys.executable, str(ROOT / script)], cwd=ROOT))
@@ -52,8 +67,13 @@ def main():
                 import webbrowser
                 webbrowser.open("http://127.0.0.1:5173")
                 opened = True
-            while not FLAG.exists() and all(child.poll() is None for child in children):
+            while not flags_pending() and all(child.poll() is None for child in children):
                 time.sleep(1)
+            if ELEVATED_FLAG.exists():
+                ELEVATED_FLAG.unlink(missing_ok=True)
+                stop(children)
+                children = []
+                raise SystemExit(0)
             stop(children)
             children = []
             time.sleep(1)

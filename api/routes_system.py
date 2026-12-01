@@ -456,6 +456,43 @@ def mic_power_set(muted):
     return {'success': False, 'code': 'ps_failed', 'error': last[:300] or text[-300:], 'supported': True}
 
 
+def _is_admin():
+    if sys.platform != 'win32':
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _elevated_relaunch():
+    """win32: перезапуск всего лончера (launcher.bat --takeover) через UAC 'runas'. (ok, code, error)."""
+    if sys.platform != 'win32':
+        return False, 'not_windows', 'Запуск с правами администратора доступен только на Windows.'
+    bat = os.path.join(BASE, 'launcher.bat')
+    if not os.path.isfile(bat):
+        return False, 'no_launcher', 'Не найден launcher.bat рядом с панелью.'
+    try:
+        import ctypes
+        ret = int(ctypes.windll.shell32.ShellExecuteW(None, 'runas', bat, '--takeover', BASE, 1))
+    except Exception as e:
+        return False, 'shell_failed', str(e)
+    if ret <= 32:
+        return False, 'uac_cancelled', 'UAC отклонён (код %d): рестарт с правами администратора отменён.' % ret
+    return True, None, None
+
+
+@router.get('/api/system/elevation')
+def s_elevation(request: Request = None):
+    if request is not None:
+        try:
+            check_local_browser_request(request, require_origin=False)
+        except GuardRejected as e:
+            return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    return JSONResponse({'success': True, 'supported': sys.platform == 'win32', 'admin': _is_admin()})
+
+
 @router.get('/api/system/mic-power')
 def s_mic_power(request: Request):
     try:
@@ -769,14 +806,31 @@ def s_obs_summary(request: Request):
     return JSONResponse({'success': True, 'correlation_id': cid, **data})
 
 
+ELEVATED_RESTART_FLAG = os.path.join(BASE, 'restart-elevated.flag')
+
+
 @router.post('/api/system/restart')
-def s_restart():
+def s_restart(request: Request = None):
+    if request is not None:
+        try:
+            check_local_browser_request(request, require_origin=True)
+        except GuardRejected as e:
+            return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
     log('RESTART via panel', 'WARNING')
-    with open(RESTART_FLAG, 'w') as f:
-        f.write('restart')
-    # The launcher owns its children and handles restart.flag; never kill by title.
+    elevated = False
+    if sys.platform == 'win32' and not _is_admin():
+        ok, code, err = _elevated_relaunch()
+        if not ok:
+            return JSONResponse({'success': False, 'code': code, 'error': err}, status_code=409)
+        with open(ELEVATED_RESTART_FLAG, 'w') as f:
+            f.write('elevated')
+        elevated = True
+    else:
+        with open(RESTART_FLAG, 'w') as f:
+            f.write('restart')
+    # The launcher owns its children and handles the flags; never kill by title.
     def bye():
         time.sleep(1.5)
         os._exit(0)
     threading.Thread(target=bye, daemon=True).start()
-    return JSONResponse({'success': True, 'message': 'Перезапуск инициирован'})
+    return JSONResponse({'success': True, 'elevated': elevated, 'message': 'Перезапуск инициирован' + (' с правами администратора' if elevated else '')})

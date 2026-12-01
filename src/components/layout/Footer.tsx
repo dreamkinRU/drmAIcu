@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import type { TabId, LogEntry } from '../../types';
+import { fetchElevation } from '../../services/api';
 import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
 import { usePrefs } from '../../utils/prefs';
@@ -80,6 +82,10 @@ function ServiceDot({ ok, label, tooltip }: { ok: boolean | null; label: string;
 
 export default function Footer(props: FooterProps) {
   const { setActiveTab, restarting, onRestart, logs, selectedModel, patchStats, agentsActive, agentsTotal, ollamaStatus } = props;
+  const [elev, setElev] = useState<{ supported?: boolean; admin?: boolean } | null>(null);
+  useEffect(() => {
+    void fetchElevation().then(setElev);
+  }, []);
   const prefs = usePrefs();
   const { data, history } = useSystemResources();
 
@@ -164,7 +170,7 @@ export default function Footer(props: FooterProps) {
               type="button"
               onClick={onRestart}
               disabled={restarting}
-              title={t('shell.restart')}
+              title={elev?.supported && elev.admin === false ? t('shell.restartAdmin') : t('shell.restart')}
               className="relative -top-0.5 text-xs px-2 h-6 rounded-md border border-[#b87e4d]/70 text-[#d8935a] hover:bg-[#1e2938] disabled:opacity-50 whitespace-nowrap"
             >
               {restarting ? t('shell.restarting') : `⟳ ${t('shell.restart')}`}

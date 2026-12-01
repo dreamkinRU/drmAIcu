@@ -807,12 +807,30 @@ export async function fetchUpdateVersions(): Promise<UpdateVersions | null> {
   }
 }
 
-export async function restartSystem(): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function restartSystem(): Promise<{ success: boolean; message?: string; error?: string; elevated?: boolean }> {
   try {
     const res = await fetch('/api/system/restart', { method: 'POST' });
     return await res.json();
   } catch {
     return { success: false, error: 'Ошибка сети. Система, возможно, перезапускается...' };
+  }
+}
+
+export interface ElevationState {
+  success: boolean;
+  supported?: boolean;
+  admin?: boolean;
+  error?: string;
+  code?: string;
+}
+
+export async function fetchElevation(): Promise<ElevationState | null> {
+  try {
+    const res = await fetch('/api/system/elevation', { cache: 'no-store' });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
   }
 }
 

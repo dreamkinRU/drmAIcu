@@ -43,5 +43,5 @@ if not exist "patch" mkdir "patch"
 if not exist "logs" mkdir "logs"
 echo [OK] Systems ready.
 echo.
-python launcher_supervisor.py
+python launcher_supervisor.py %*
 if errorlevel 1 pause
