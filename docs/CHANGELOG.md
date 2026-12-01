@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v4.1.5 — 30.11.2026 — тост о непушенных коммитах с «в main»/«Подробности» + push в мастере; Рестарт +2px; микрофон надёжнее
+
+- **UI-UNPUSHED-PUSH**: при HEAD впереди origin/main — тост (sky) с кнопками «↑ в main» (POST /api/updates/push-main, origin-guard, push origin main:main) и «Подробности» (→ Updates); в мастере — список коммитов + «Пушить в main»; versions().unpushed (rev-list, без сети); Рестарт на 2px выше; MicBadge: guard mediaDevices + resume + ретрит + NotFound/NotAllowed; тесты +5 backend, +4 UI-gate
+
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.5; бейджи 5 доков → 4.1.5 (R-175)
+
 ## v4.1.4 — 30.11.2026 — UI-WIZARD-FIXES: нет «—» при npm ci, убран горизонтальный ProgressBar, чип Дизайн зелёный
 
 - **UI-WIZARD-FIXES**: useUpdateWizard при ошибке полла не сбрасывает versions (carry-forward); из «Мастер обновления» удалена горизонтальная полоса прогресса шага (ProgressBar), текстовый статус остался, верхняя 2px полоска отсчёта на месте; чип «Дизайн · UI shell» зелёный; UI-gate +3 (8/8)
