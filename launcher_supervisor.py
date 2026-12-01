@@ -85,6 +85,57 @@ def _release_takeover_lock():
         pass
 
 
+def _port_owner_pids(port):
+    pids = set()
+    try:
+        if sys.platform == "win32":
+            out = subprocess.run(["netstat", "-ano"], capture_output=True, timeout=10).stdout.decode("utf-8", "replace")
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) >= 5 and parts[0] == "TCP" and parts[3] == "LISTENING" and parts[1].rsplit(":", 1)[-1] == str(port):
+                    pids.add(int(parts[4]))
+        else:
+            out = subprocess.run(["ss", "-ltnp"], capture_output=True, timeout=10).stdout.decode("utf-8", "replace")
+            for line in out.splitlines():
+                if (":%d " % port) not in line:
+                    continue
+                for chunk in line.split("pid=")[1:]:
+                    digits = chunk.split(",")[0].split(")")[0]
+                    if digits.isdigit():
+                        pids.add(int(digits))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return pids
+
+
+def _process_cmdline(pid):
+    try:
+        if sys.platform == "win32":
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                 "(Get-CimInstance Win32_Process -Filter 'ProcessId = %d').CommandLine" % pid],
+                capture_output=True, timeout=10).stdout
+            return out.decode("utf-8", "replace")
+        with open("/proc/%d/cmdline" % pid, "rb") as fh:
+            return fh.read().replace(b"\0", b" ").decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def _reap_own_port_owners():
+    root = str(ROOT)
+    for port in (8080, 5173):
+        for pid in _port_owner_pids(port):
+            if pid == os.getpid():
+                continue
+            cmd = _process_cmdline(pid)
+            if root in cmd and "python" in cmd.lower() and ("main.py" in cmd or "frontend_server.py" in cmd):
+                try:
+                    os.kill(pid, 15)
+                except OSError:
+                    pass
+
+
 def _spawn_children():
     children = []
     for script in ("main.py", "frontend_server.py"):
@@ -124,18 +175,24 @@ def main():
             if not takeover:
                 raise SystemExit("Existing server detected. Stop the old launcher/core/UI before starting.")
             deadline = time.time() + 90
+            last_reap = 0.0
             while time.time() < deadline:
                 r8, r5 = ready(8080), ready(5173)
-                if r8 and r5 and not lock_held:
-                    break
-                if not r8 and not r5:
-                    if not lock_held:
-                        lock_held = _acquire_takeover_lock()
-                    if lock_held:
+                if not lock_held:
+                    lock_held = _acquire_takeover_lock()
+                if lock_held:
+                    if not r8 and not r5:
                         break
+                    if time.time() - last_reap >= 10:
+                        last_reap = time.time()
+                        _reap_own_port_owners()
+                elif r8 and r5:
+                    break
                 time.sleep(0.5)
             else:
-                raise SystemExit("Takeover timeout: old instance still holds the ports.")
+                busy = [p for p in (8080, 5173) if ready(p)]
+                owners = {p: sorted(_port_owner_pids(p)) for p in busy}
+                raise SystemExit("Takeover timeout: old instance still holds the ports %s (owners %s)." % (busy, owners))
             if ready(8080) or ready(5173):
                 raise SystemExit(0)
             time.sleep(1)
