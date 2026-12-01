@@ -70,6 +70,21 @@ def marketplace_chain(package_id: str):
     return ok(package_id=package_id, chain=get_marketplace().chain(package_id))
 
 
+# --- R-181 (lane58, issue #232, волна 10): витрина / verify-installed (read-only) ---
+
+@router.get('/packs')
+def marketplace_packs():
+    return get_marketplace().packs()
+
+
+@router.get('/installed/{package_id}')
+def marketplace_verify_installed(package_id: str):
+    r = get_marketplace().verify_installed(package_id)
+    if not r.get('success'):
+        return JSONResponse(r, status_code=422)
+    return JSONResponse(r, status_code=200 if r.get('ok') else 422)
+
+
 # --- mutating (origin-guard SEC-01) ---
 
 @router.post('/sign')
@@ -99,7 +114,35 @@ async def marketplace_install(request: Request):
     path, e = _path(body)
     if e:
         return e
-    r = get_skill_manager().install_marketplace_package(path)
+    tok = body.get('review_token')
+    r = get_marketplace().install_package(path, mgr=get_skill_manager(),
+                                          review_token=tok if isinstance(tok, str) and tok else None)
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
+
+# --- R-181 (b, lane58, issue #232): preview (single-use review_token) + rollback_pack (origin-guard) ---
+
+@router.post('/install/preview')
+async def marketplace_install_preview(request: Request):
+    body = await _json(request)
+    path, e = _path(body)
+    if e:
+        return e
+    r = get_marketplace().preview_install(path, mgr=get_skill_manager())
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
+
+
+@router.post('/rollback')
+async def marketplace_rollback(request: Request):
+    body = await _json(request)
+    pid = body.get('package_id')
+    if not isinstance(pid, str) or not pid.strip():
+        return err('package_id required', 'invalid_package_id')
+    rev = body.get('rev')
+    r = get_marketplace().rollback_pack(pid.strip(), rev=rev if isinstance(rev, str) and rev else None,
+                                        mgr=get_skill_manager())
+    if r.get('code') == 'not_found':
+        return JSONResponse(r, status_code=404)
     return JSONResponse(r, status_code=200 if r.get('success') else 422)
 
 

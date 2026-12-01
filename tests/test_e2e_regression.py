@@ -17,7 +17,12 @@ fake-UIA фабрика, DRMAICU_BASE в tmp — память/политики �
   07 mcp.domain_status       (R-121) fake MCP start → GET /api/mcp/domain/status → tools/call read → stop;
   08 vibe.selfcheck_status   (R-092) GET /api/vibe/selfcheck/status;
   09 providers.availability  (v4.0.1) GET /api/providers/availability (без секретов);
-  10 obs.summary             (R-179 thermometer: /api/obs/summary пока нет → /api/obs/metrics + /api/obs/events).
+  10 obs.summary             (R-179 thermometer: /api/obs/summary покажет → /api/obs/metrics + /api/obs/events);
+  11 marketplace.packs       (R-181, issue #232) GET /api/skills/marketplace + /packs read-only;
+  12 marketplace.install_token (R-181) sign → POST /install/preview (single-use review_token) → POST /install
+     с token → 200 reviewed; повтор token → 422 review_token_invalid; GET /installed/{pid} ok;
+  13 marketplace.update_rollback (R-181) update v2 с token → update=True; POST /rollback → restored rev,
+     контент навыка снова v1, verify ok; update без token → 422 review_token_required.
 
 Fail-closed (R-144): никаких skip — fake-server/фабрика недоступны → scenario = FAIL с пометкой.
 Метрики (R-143): counter e2e.regression.scenario_passed/_failed + gauge e2e.regression.duration (сек на сценарий)
@@ -30,6 +35,7 @@ import json
 import os
 import sys
 import time
+import types
 from types import SimpleNamespace
 
 import pytest
@@ -52,8 +58,10 @@ from core.mcp.client import McpClientManager, save_servers, servers_file  # noqa
 from core.plugins.routes import plugin_router  # noqa: E402
 from core.screen import uia_audit as _uia  # noqa: E402
 from core.skills import manager as skills_manager_mod  # noqa: E402
+from core.skills import marketplace as skills_mkt_mod  # noqa: E402
 from core.skills import runner as skills_runner_mod  # noqa: E402
 from core.skills.manager import SkillManager  # noqa: E402
+from core.skills.marketplace import Marketplace, set_marketplace  # noqa: E402
 from mcp_fake_server import fake_stdio_cfg, write_fake_server  # noqa: E402
 
 GOOD_ORIGIN = {'Origin': 'http://localhost:5173', 'Sec-Fetch-Site': 'same-site'}
@@ -65,7 +73,7 @@ SKILL_MD = (
 SKILL_SCHEMA = '{"type":"object","properties":{}}'
 
 _RESULTS = {'passed': 0, 'failed': 0}
-_SCENARIO_COUNT = 10
+_SCENARIO_COUNT = 13
 
 
 def scenario(fn):
@@ -188,6 +196,26 @@ def env(tmp_path_factory):
     smgr = SkillManager(str(tmp), skills_dir=str(skills_dir))
     old_sm = skills_manager_mod._manager
     skills_manager_mod.set_skill_manager(smgr)
+    # R-181 (lane58, issue #232): marketplace singleton на tmp + fake sandbox-контракт
+    # (verify_package читает manifest.json пакета и возвращает его hash — как настоящий sandbox)
+    mkt = Marketplace(str(tmp))
+    old_mp = skills_mkt_mod._marketplace
+    set_marketplace(mkt)
+
+    def _fake_sandbox_verify(p):
+        try:
+            rp = os.path.realpath(str(p))
+            if os.path.isdir(rp):
+                with open(os.path.join(rp, 'manifest.json'), 'rb') as f:
+                    m = json.loads(f.read().decode('utf-8'))
+                return {'ok': True, 'reason': 'ok', 'signer': m['signature']['key_id'], 'hash': m['hash']}
+        except Exception:
+            pass
+        return {'ok': False, 'reason': 'sandbox_error'}
+
+    _sb = types.ModuleType('core.sandbox')
+    _sb.verify_package = _fake_sandbox_verify
+    mp.setitem(sys.modules, 'core.sandbox', _sb)
     # run_skill при skills_mgr=None импортирует SkillManager из модуля в момент вызова — подменяем на seeded
     mp.setattr(skills_manager_mod, 'SkillManager', lambda base_dir='.', skills_dir=None: smgr)
     # /api/skills/run отдаёт output['capabilities'] как SkillCapability-объекты — не JSON-сериализуемы;
@@ -220,10 +248,11 @@ def env(tmp_path_factory):
     routes_mcp.set_mcp_manager(manager)
 
     client = TestClient(build_app(), base_url='http://localhost:8080')
-    yield {'client': client, 'tmp': tmp, 'mcp': manager, 'gw': gw, 'skills': smgr}
+    yield {'client': client, 'tmp': tmp, 'mcp': manager, 'gw': gw, 'skills': smgr, 'mkt': mkt}
 
     routes_mcp.set_mcp_manager(None)
     skills_manager_mod.set_skill_manager(old_sm)
+    set_marketplace(old_mp)
     R.reset()
     obs.reset()
     mp.undo()
@@ -443,8 +472,76 @@ def test_scenario_10_obs_summary(env):
     assert any(e['fields'].get('scenario', '').startswith('test_scenario_') for e in events)
 
 
+# --- 11 · marketplace packs (R-181, issue #232, волна 10) ---
+
+MKT_MD = ("---\nname: e2e-mkt\nversion: {v}\ndescription: e2e marketplace pack\nauthor: e2e\n"
+          "capabilities: [demo.read]\n---\n\n# e2e-mkt v{v}\n")
+
+
+def _mkt_pkg(env, version):
+    d = env['tmp'] / 'pkg' / ('e2e-mkt-%s' % version)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / 'skill.md').write_text(MKT_MD.format(v=version), encoding='utf-8')
+    (d / 'tool.schema.json').write_text(SKILL_SCHEMA, encoding='utf-8')
+    return str(d)
+
+
+@scenario
+def test_scenario_11_marketplace_packs(env):
+    c = env['client']
+    r = c.get('/api/skills/marketplace')
+    assert r.status_code == 200 and r.json()['success'] is True
+    assert isinstance(r.json()['marketplace']['packages'], dict)
+    r = c.get('/api/skills/marketplace/packs')
+    assert r.status_code == 200 and r.json()['success'] is True
+    assert isinstance(r.json()['packs'], list)
+
+
+# --- 12 · marketplace install со single-use review-token (R-181) ---
+
+@scenario
+def test_scenario_12_marketplace_install_review_token(env):
+    c = env['client']
+    src = _mkt_pkg(env, '1.0.0')
+    s = env['mkt'].sign_package(src, 'e2e-key')
+    assert s['success'] is True
+    pv = c.post('/api/skills/marketplace/install/preview', json={'path': src}, headers=GOOD_ORIGIN)
+    assert pv.status_code == 200 and pv.json()['success'] is True
+    tok = pv.json()['review_token']
+    assert isinstance(tok, str) and tok and pv.json()['update'] is False
+    r = c.post('/api/skills/marketplace/install', json={'path': src, 'review_token': tok}, headers=GOOD_ORIGIN)
+    assert r.status_code == 200 and r.json()['success'] is True and r.json()['reviewed'] is True
+    # single-use: повтор → 422 review_token_invalid
+    r2 = c.post('/api/skills/marketplace/install', json={'path': src, 'review_token': tok}, headers=GOOD_ORIGIN)
+    assert r2.status_code == 422 and r2.json()['code'] == 'review_token_invalid'
+    vi = c.get('/api/skills/marketplace/installed/e2e-mkt@1.0.0')
+    assert vi.status_code == 200 and vi.json()['ok'] is True
+
+
+# --- 13 · marketplace update (token обязателен) + rollback_pack (R-181) ---
+
+@scenario
+def test_scenario_13_marketplace_update_rollback(env):
+    c = env['client']
+    src2 = _mkt_pkg(env, '2.0.0')
+    assert env['mkt'].sign_package(src2, 'e2e-key')['success'] is True
+    # update без review_token → fail closed
+    r_no = c.post('/api/skills/marketplace/install', json={'path': src2}, headers=GOOD_ORIGIN)
+    assert r_no.status_code == 422 and r_no.json()['code'] == 'review_token_required'
+    pv = c.post('/api/skills/marketplace/install/preview', json={'path': src2}, headers=GOOD_ORIGIN)
+    assert pv.status_code == 200 and pv.json()['update'] is True
+    r = c.post('/api/skills/marketplace/install', json={'path': src2, 'review_token': pv.json()['review_token']},
+               headers=GOOD_ORIGIN)
+    assert r.status_code == 200 and r.json()['update'] is True and r.json()['version'] == '2.0.0'
+    rb = c.post('/api/skills/marketplace/rollback', json={'package_id': 'e2e-mkt@2.0.0'}, headers=GOOD_ORIGIN)
+    assert rb.status_code == 200 and rb.json()['success'] is True and rb.json()['restored_rev']
+    assert rb.json()['verify']['ok'] is True
+    md = (env['tmp'] / 'skills' / 'e2e-mkt' / 'skill.md').read_text(encoding='utf-8')
+    assert 'v1.0.0' in md and 'v2.0.0' not in md
+
+
 def test_e2e_regression_pack_metrics():
-    """R-141/R-143: pack прошёл целиком — 10/10 именованных сценариев, метрики в obs."""
+    """R-141/R-143: pack прошёл целиком — 13/13 именованных сценариев, метрики в obs."""
     assert _RESULTS['failed'] == 0, 'R-174 fail-closed: failed=%d passed=%d' % (_RESULTS['failed'], _RESULTS['passed'])
     assert _RESULTS['passed'] == _SCENARIO_COUNT
     snap = obs.snapshot_metrics()

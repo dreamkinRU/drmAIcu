@@ -34,6 +34,15 @@ def rollback_page():
     return {'error': 'rollback.html not found'}
 
 
+@router.get('/marketplace')
+def marketplace_page():
+    """R-181 (c, lane58, issue #232): витрина skill-пакетов — отдельная страница, без правки UI-shell."""
+    page = os.path.join(BASE, 'marketplace.html')
+    if os.path.exists(page):
+        return FileResponse(page)
+    return {'error': 'marketplace.html not found'}
+
+
 @router.get('/api/status')
 def s_status():
     cfg = load_cfg()

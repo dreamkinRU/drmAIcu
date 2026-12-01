@@ -582,7 +582,9 @@ class SkillManager:
         return {'success': True, 'name': name, 'diff': ''.join(diff_parts), 'errors': errors,
                 'changed': bool(diff_parts)}
 
-    def rollback_skill(self, name):
+    def rollback_skill(self, name, rev=None):
+        """R-076 rollback; R-181 (lane58, issue #232): опциональный `rev` — восстановить конкретный backup
+        (по умолчанию последний)."""
         try:
             self.skill_path(name)
         except ValueError as e:
@@ -590,7 +592,11 @@ class SkillManager:
         revs = self.list_backups(name)
         if not revs:
             return {'success': False, 'code': 'no_backup', 'error': 'no backups for skill: %s' % name}
-        rev = revs[-1]
+        if rev is None:
+            rev = revs[-1]
+        elif rev not in revs:
+            return {'success': False, 'code': 'no_backup',
+                    'error': 'no backup rev %r for skill: %s (have: %s)' % (rev, name, ', '.join(revs))}
         self._restore_backup(name, rev)
         self._sync()
         rec = self._cache.get(name)
