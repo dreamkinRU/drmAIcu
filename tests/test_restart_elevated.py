@@ -351,3 +351,48 @@ def test_takeover_wait_reaps_and_timeout_reports_owners():
     assert "_reap_own_port_owners" in src and "_port_owner_pids" in src
     assert "Takeover timeout" in src and "owners" in src
     assert "elif r8 and r5:" in src
+
+
+def test_takeover_failure_clears_stale_elevated_flag(monkeypatch, tmp_path):
+    import sys
+    import pytest
+    flag = tmp_path / "restart-elevated.flag"
+    monkeypatch.setattr(sup, "ELEVATED_FLAG", flag)
+    monkeypatch.setattr(sup, "FLAG", tmp_path / "restart.flag")
+    monkeypatch.setattr(sup, "TAKEOVER_LOCK", tmp_path / "takeover.lock")
+    flag.write_text("elevated")
+    monkeypatch.setattr(sys, "argv", ["launcher_supervisor.py", "--takeover"])
+    monkeypatch.setattr(sup, "ready", lambda port: True)
+    monkeypatch.setattr(sup, "_acquire_takeover_lock", lambda: True)
+    monkeypatch.setattr(sup, "_release_takeover_lock", lambda: None)
+    monkeypatch.setattr(sup, "_reap_own_port_owners", lambda: None)
+    monkeypatch.setattr(sup, "_port_owner_pids", lambda port: set())
+    ticks = {"n": 0}
+    def fake_time():
+        ticks["n"] += 1
+        return ticks["n"] * 60.0
+    monkeypatch.setattr(sup.time, "time", fake_time)
+    monkeypatch.setattr(sup.time, "sleep", lambda s: None)
+    with pytest.raises(SystemExit):
+        sup.main()
+    assert not flag.exists()
+
+
+def test_takeover_loser_exit_keeps_elevated_flag(monkeypatch, tmp_path):
+    import sys
+    import pytest
+    flag = tmp_path / "restart-elevated.flag"
+    monkeypatch.setattr(sup, "ELEVATED_FLAG", flag)
+    monkeypatch.setattr(sup, "FLAG", tmp_path / "restart.flag")
+    monkeypatch.setattr(sup, "TAKEOVER_LOCK", tmp_path / "takeover.lock")
+    flag.write_text("elevated")
+    monkeypatch.setattr(sys, "argv", ["launcher_supervisor.py", "--takeover"])
+    monkeypatch.setattr(sup, "ready", lambda port: True)
+    monkeypatch.setattr(sup, "_acquire_takeover_lock", lambda: False)
+    monkeypatch.setattr(sup, "_release_takeover_lock", lambda: None)
+    monkeypatch.setattr(sup, "_reap_own_port_owners", lambda: None)
+    monkeypatch.setattr(sup.time, "sleep", lambda s: None)
+    with pytest.raises(SystemExit) as exc:
+        sup.main()
+    assert exc.value.code == 0
+    assert flag.exists()
