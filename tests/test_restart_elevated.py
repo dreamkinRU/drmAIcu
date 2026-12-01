@@ -117,7 +117,7 @@ def test_elevated_relaunch_ps_ok(monkeypatch, tmp_path):
     def fake_ps(script, timeout=30):
         calls.append(script)
         return ("OK", 0)
-    monkeypatch.setattr(rs, "_run_powershell", fake_ps)
+    monkeypatch.setattr(rs._win_elev, "_run_powershell", fake_ps)
     ok, code, _err = rs._elevated_relaunch()
     assert ok is True and code is None
     assert "Start-Process" in calls[0] and "-Verb RunAs" in calls[0] and "--takeover" in calls[0]
@@ -125,21 +125,21 @@ def test_elevated_relaunch_ps_ok(monkeypatch, tmp_path):
 
 def test_elevated_relaunch_ps_cancelled(monkeypatch, tmp_path):
     _win32_with_bat(monkeypatch, tmp_path)
-    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=30: ("CANCELLED:The operation was canceled by the user", 0))
+    monkeypatch.setattr(rs._win_elev, "_run_powershell", lambda script, timeout=30: ("CANCELLED:The operation was canceled by the user", 0))
     ok, code, err = rs._elevated_relaunch()
     assert ok is False and code == "uac_cancelled" and "UAC" in err
 
 
 def test_elevated_relaunch_ps_error(monkeypatch, tmp_path):
     _win32_with_bat(monkeypatch, tmp_path)
-    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=30: ("some powershell error", 1))
+    monkeypatch.setattr(rs._win_elev, "_run_powershell", lambda script, timeout=30: ("some powershell error", 1))
     ok, code, _err = rs._elevated_relaunch()
     assert ok is False and code == "shell_failed"
 
 
 def test_elevated_relaunch_fallback_shellexecute(monkeypatch, tmp_path):
     _sys = _win32_with_bat(monkeypatch, tmp_path)
-    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=30: None)
+    monkeypatch.setattr(rs._win_elev, "_run_powershell", lambda script, timeout=30: None)
 
     class FakeShell32:
         ret = 42
@@ -169,3 +169,62 @@ def test_elevated_relaunch_no_launcher(monkeypatch, tmp_path):
 
 def test_ps_quote():
     assert rs._ps_quote("C:\\a'b") == "'C:\\a''b'"
+
+
+mgr = importlib.import_module("core.updater.manager")
+we = importlib.import_module("core.win_elev")
+
+
+def _journal_ok(monkeypatch):
+    monkeypatch.setattr(mgr, "_load_journal", lambda: {"schema": 1, "state": "RESTART_REQUIRED", "id": "a" * 32})
+
+
+def test_request_restart_elevated_when_not_admin(monkeypatch, tmp_path):
+    _journal_ok(monkeypatch)
+    monkeypatch.setattr(mgr, "BASE", str(tmp_path))
+    monkeypatch.setattr(mgr.sys, "platform", "win32")
+    monkeypatch.setattr(we, "is_admin", lambda: False)
+    calls = []
+    monkeypatch.setattr(we, "elevated_relaunch", lambda base: calls.append(base) or (True, None, None))
+    res = mgr.manager.request_restart("a" * 32)
+    assert res["success"] is True and res["elevated"] is True
+    assert (tmp_path / "restart-elevated.flag").exists()
+    assert not (tmp_path / "restart.flag").exists()
+    assert calls == [str(tmp_path)]
+
+
+def test_request_restart_uac_cancelled_keeps_panel(monkeypatch, tmp_path):
+    _journal_ok(monkeypatch)
+    monkeypatch.setattr(mgr, "BASE", str(tmp_path))
+    monkeypatch.setattr(mgr.sys, "platform", "win32")
+    monkeypatch.setattr(we, "is_admin", lambda: False)
+    monkeypatch.setattr(we, "elevated_relaunch", lambda base: (False, "uac_cancelled", "отмена"))
+    import pytest
+    with pytest.raises(mgr.UpdateError) as exc:
+        mgr.manager.request_restart("a" * 32)
+    assert exc.value.code == "uac_cancelled"
+    assert not (tmp_path / "restart-elevated.flag").exists()
+    assert not (tmp_path / "restart.flag").exists()
+
+
+def test_request_restart_plain_when_admin(monkeypatch, tmp_path):
+    _journal_ok(monkeypatch)
+    monkeypatch.setattr(mgr, "BASE", str(tmp_path))
+    monkeypatch.setattr(mgr.sys, "platform", "win32")
+    monkeypatch.setattr(we, "is_admin", lambda: True)
+    res = mgr.manager.request_restart("a" * 32)
+    assert res["success"] is True and "elevated" not in res
+    assert (tmp_path / "restart.flag").exists()
+
+
+def test_win_elev_ps_quote_and_non_windows():
+    assert we.ps_quote("C:" + chr(92) + "a'b") == "'C:" + chr(92) + "a''b'"
+    import sys as _sys
+    old = _sys.platform
+    try:
+        _sys.platform = "linux"
+        assert we.is_admin() is False
+        ok, code, _ = we.elevated_relaunch("/nonexistent")
+        assert ok is False and code == "not_windows"
+    finally:
+        _sys.platform = old
