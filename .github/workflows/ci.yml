@@ -63,15 +63,15 @@ jobs:
           echo "CI-03 gate mode: $(grep '^mode=' "$GITHUB_OUTPUT" | cut -d= -f2)"
 
   engine:
-    # Full suite разбит на 4 шарда (issue #241): windows-раннер присылает SIGINT ~через 5 минут,
-    # целый suite не успевает — шард укладывается в лимит по времени.
-    name: Patch engine (pytest) — ${{ matrix.os }} — shard ${{ matrix.shard }}/4 — ${{ needs.change-scope.outputs.mode }}
+    # Full suite разбит на 10 равномерных шарда (issue #241): windows-раннер присылает SIGINT ~через 5 минут,
+    # целый suite не успевает — каждый шард (~148 из 1480 тестов) укладывается в лимит по времени.
+    name: Patch engine (pytest) — ${{ matrix.os }} — shard ${{ matrix.shard }}/10 — ${{ needs.change-scope.outputs.mode }}
     needs: change-scope
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -86,9 +86,9 @@ jobs:
       - name: Docs-only gate (docs/md-only PR, CI-03 path-filter)
         if: needs.change-scope.outputs.docs_only == 'true'
         run: python -m pytest tests/test_docs_hygiene.py tests/test_docs_api.py -v
-      - name: Run tests (full suite, shard ${{ matrix.shard }}/4)
+      - name: Run tests (full suite, shard ${{ matrix.shard }}/10)
         if: needs.change-scope.outputs.docs_only != 'true'
-        run: python -m pytest tests -v --splits 4 --group ${{ matrix.shard }}
+        run: python -m pytest tests -v --splits 10 --group ${{ matrix.shard }}
 
   # CI-02 (R-028): интеграционные/e2e API-тесты. Slim-deps без nicegui: сам тест собирает
   # FastAPI-приложение в fixtures и не импортирует main.py (см. tests/test_e2e_api.py).
