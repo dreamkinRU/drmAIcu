@@ -8,9 +8,13 @@ Merge PR в `main` только после: все required CI checks green + о
 ## Деплой (managed, hardened)
 - Deployment `drmaicu-merge-gate`, `hardened=true`, build_directory `studio/merge_gate`; биндинг только `merge_bot_token` → `MERGE_BOT_TOKEN`.
 
-## Flow на каждый merge (ноль кликов в UI, без redeploy)
-1. `execute_workflow(workflow_identifier="issue_otp", deployment_name="drmaicu-merge-gate", input={"pr": 226, "ttl_minutes": 15})` → в result выполнения возвращается `otp` (видно только инициатору).
-2. `execute_workflow(workflow_identifier="merge_gate", deployment_name="drmaicu-merge-gate", input={"repo": "dreamkinRU/drmAIcu", "pr": 226, "otp": "<hex>"})` → `{merged: true, merge_sha}`; OTP-файл удалён (single-use).
+## Flow наката merge (owner-only OTP, без redeploy)
+OTP генерируется **локально владельцем** и не проходит через result выполнения, видимый всему workspace:
+1. На своей машине: `OTP=$(python -c "import secrets;print(secrets.token_hex(32))")` → `HASH=$(printf '%s' "$OTP" | sha256sum | cut -d' ' -f1)`.
+2. `execute_workflow(workflow_identifier="register_otp", deployment_name="drmaicu-merge-gate", input={"pr": 226, "otp_hash": "<sha256 hex>", "ttl_minutes": 15})` → в state-репо пишется только хеш; в result секрета нет (`{ok, pr, exp, ...}`).
+3. `execute_workflow(workflow_identifier="merge_gate", deployment_name="drmaicu-merge-gate", input={"repo": "dreamkinRU/drmAIcu", "pr": 226, "otp": "<OTP>"})` → `{merged: true, merge_sha}`; OTP-файл удаляется (single-use). Этот шаг запускайте из личного окружения/API-токена, а не из общего UI — input выполнения виден в workspace.
+
+Старый `issue_otp` **deprecated**: он больше не выпускает и не возвращает секрет (output без поля `otp`), чтобы код не утекал через видимый всем result.
 
 Негатив: wrong/expired OTP, другой pr, закрытый PR, red checks → `{merged: false, reason}`.
 
@@ -21,5 +25,6 @@ python -m pytest tests -q
 ```
 
 ## Поток данных
-`issue_otp`: mint_otp → запись hash в приватный репо → `IssueOtpOutput{otp,...}`.
+`register_otp`: register_otp_hash (валидация sha256-hex + запись hash в приватный репо) → `RegisterOtpOutput{ok,...}` — секрета нет ни в одном поле.
+`issue_otp` (deprecated): возвращает только note, без секрета.
 `merge_gate`: verify_gate (MERGE_BOT_TOKEN + чтение otp-state + PR state + check-runs) → do_merge (`PUT /pulls/{n}/merge`) → burn_otp (DELETE файла) → `MergeGateOutput{merged, reason, merge_sha}`.

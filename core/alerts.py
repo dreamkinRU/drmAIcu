@@ -12,6 +12,16 @@ SCHEMA = 1
 DEFAULT_RULES = {'schema': SCHEMA, 'rules': [], 'updated_at': None}
 # rule: {'name', 'metric', 'op': 'gt'|'lt'|'ge'|'le', 'threshold', 'severity': 'info'|'warn'|'critical', 'enabled': True}
 
+#: R-183 (ADR-16, issue #231) builtin-алерты: check_alerts применяет их всегда, помимо пользовательских
+#: правил. Префикс-матч по ключам counters (key == prefix или key.startswith(prefix + ':')), т.к. счётчики
+#: с labels хранятся как 'name:k=v' — алерт при исчерпании cloud free-tier и при исчерпании failover-цепочки.
+BUILTIN_RULES = (
+    {'name': 'cloud-free-tier-exhausted', 'metric_prefix': 'router.quota.hard_stop',
+     'op': 'gt', 'threshold': 0, 'severity': 'critical'},
+    {'name': 'failover-chain-exhausted', 'metric_prefix': 'router.failover.exhausted',
+     'op': 'gt', 'threshold': 0, 'severity': 'critical'},
+)
+
 _lock = threading.RLock()
 _cache = {'mtime': None, 'data': None}
 
@@ -71,8 +81,28 @@ def save_rules(rules, base=None):
     return {'success': True, 'rules': norm}
 
 
+def _builtin_active(counters):
+    """R-183: builtin-алерты по префиксу счётчиков (cloud free-tier hard-stop, failover exhausted)."""
+    active = []
+    for r in BUILTIN_RULES:
+        prefix = str(r.get('metric_prefix') or '')
+        if not prefix:
+            continue
+        for key, value in (counters or {}).items():
+            if key != prefix and not key.startswith(prefix + ':'):
+                continue
+            try:
+                if _OPS[r['op']](float(value), float(r['threshold'])):
+                    active.append({'name': r['name'], 'metric': key, 'op': r['op'],
+                                   'threshold': r['threshold'], 'value': value,
+                                   'severity': r.get('severity', 'warn'), 'builtin': True})
+            except (TypeError, ValueError):
+                continue
+    return active
+
+
 def check_alerts(base=None):
-    """-> {'ok', 'active': [...], 'checked': n, 'at'}. Read-only."""
+    """-> {'ok', 'active': [...], 'checked': n, 'at'}. Read-only. В active входят и R-183 builtin-алерты."""
     from core import obs
     rules = load_rules(base).get('rules') or []
     snap = obs.snapshot_metrics() or {}
@@ -94,5 +124,6 @@ def check_alerts(base=None):
                                'threshold': r['threshold'], 'value': value, 'severity': r.get('severity', 'warn')})
         except (TypeError, ValueError):
             continue
+    active.extend(_builtin_active(counters))
     return {'ok': True, 'active': active, 'checked': len([r for r in rules if r.get('enabled', True)]),
             'at': time.time()}

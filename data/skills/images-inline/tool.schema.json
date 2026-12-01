@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "required": ["path"],
+  "properties": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "description": "Путь к файлу/каталогу внутри project base (confine через files.*): images-inline.read/list/search"
+    },
+    "limit": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 200,
+      "description": "Лимит результатов для list/search"
+    }
+  },
+  "additionalProperties": false
+}

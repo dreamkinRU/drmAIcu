@@ -419,6 +419,11 @@ class QuotaTracker:
         try:
             obs.emit('router.quota.headers', 'headers %s refreshed (%d keys)' % (pid, len(parsed)),
                      level='info', provider=pid, keys=len(parsed))
+            if rem.get('hard_stopped'):  # R-183: алерт при исчерпании free-tier, обнаруженном из headers (ADR-16)
+                code = str(rem.get('reason') or 'exhausted')
+                obs.inc('router.quota.hard_stop', provider=pid, code=code)
+                obs.emit('router.quota.hard_stop', 'hard-stop %s: %s (via rate-limit headers)' % (pid, code),
+                         level='warning', provider=pid, code=code)
         except Exception:
             pass
         return {'ok': True, 'parsed': len(parsed), 'saved': saved, 'remaining': rem}

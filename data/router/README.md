@@ -20,3 +20,7 @@ Failover-цепочка `local -> cloud free -> cloud paid` переключае
 - `matrix.json` — кэш capability matrix (R-050): модели, capabilities, VRAM, success-rate, счётчики. STORAGE_CONTRACT §8.1 envelope `{owner: "core/router", schema_version: 1, data}`; запись только через `guards.atomic_write_json` (tmp O_EXCL|O_NOFOLLOW → fsync → os.replace → fsync dir); чтение fail-closed через `guards.load_json_storage` (unknown schema_version → ошибка, без downgrade и без перезаписи).
 - `quota.json` — state cloud quota tracker (R-051): hour/day окна tokens/requests/cost per provider + оценки из rate-limit headers (ADR-16). Тот же envelope, та же защита.
 Секреты и API-ключи здесь НЕ хранятся (SEC-02): только OS credential store (`core/plugins/secrets.py`), в файлы и логи — только redaction через `api.shared.redact_text` / `core/obs.py`.
+
+## Allowlist приватности cloud-провайдеров (issue #230, §12.3 п.5, 01.12.2026)
+
+Решение владельца — вариант (a): cloud-доступ по умолчанию только к провайдерам без обучения на данных (no-training/zero-retention). В `providers.json` у cloud-провайдеров задано поле `no_training`: `groq`/`together`/`huggingface`/`gemini` = `true` (в allowlist), `openrouter` = `false` (вне allowlist, т.к. маршрутизирует на сторонние upstream). Расширение allowlist — только явным решением владельца (append-only запись в `docs/ROADMAP_CONSOLIDATED.md` §12.3). Без изменений кода.

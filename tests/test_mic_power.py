@@ -100,3 +100,54 @@ def test_mic_power_set_powershell_unavailable(monkeypatch):
     monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: None)
     res = rs.mic_power_set(True)
     assert res["success"] is False and res["code"] == "powershell_unavailable"
+
+
+def test_mic_power_filter_extended_terms_no_audioendpoint():
+    for action in ("query", "mute", "unmute"):
+        script = rs._mic_power_script(action)
+        assert "AudioEndpoint" not in script
+        assert "array" in script and "mic" in script and "\u043c\u0430\u0441\u0441\u0438\u0432" in script
+    assert "\\bmic\\b" in rs._mic_power_script("query")
+
+
+def test_mic_power_script_retry_and_partial_check():
+    for action in ("mute", "unmute"):
+        script = rs._mic_power_script(action)
+        assert script.count("Start-Sleep") == 1
+        assert "PARTIAL" in script and "$ids -contains $_.InstanceId" in script
+
+
+def test_mic_power_state_parses_privacy(monkeypatch):
+    monkeypatch.setattr(rs.sys, "platform", "win32")
+    monkeypatch.setattr(rs, "_is_admin", lambda: True)
+    payload = '{"supported":true,"muted":false,"device":"Mic","devices":[],"privacy":"Deny"}'
+    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: (payload, 0))
+    state = rs.mic_power_state()
+    assert state["privacy"] == "Deny" and state["admin"] is True
+
+
+def test_mic_power_set_partial_unmute_reboot_required(monkeypatch):
+    monkeypatch.setattr(rs.sys, "platform", "win32")
+    monkeypatch.setattr(rs, "_is_admin", lambda: True)
+    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=30: ("PARTIAL", 0))
+    monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": True, "devices": []})
+    res = rs.mic_power_set(False)
+    assert res["success"] is True and res["partial"] is True and res["reboot_required"] is True
+    res_m = rs.mic_power_set(True)
+    assert res_m["success"] is True and res_m["reboot_required"] is False
+
+
+def test_mic_power_set_unmute_admin_sets_privacy_allow(monkeypatch):
+    monkeypatch.setattr(rs.sys, "platform", "win32")
+    calls = []
+    def fake(script, timeout=30):
+        calls.append(script)
+        return ("OK", 0)
+    monkeypatch.setattr(rs, "_run_powershell", fake)
+    monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": False, "devices": []})
+    monkeypatch.setattr(rs, "_is_admin", lambda: True)
+    rs.mic_power_set(False)
+    assert "ConsentStore" in calls[0] and "'Allow'" in calls[0]
+    calls.clear()
+    rs.mic_power_set(True)
+    assert "ConsentStore" not in calls[0]

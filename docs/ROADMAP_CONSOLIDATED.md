@@ -416,7 +416,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 6. (из §12 источника) Handoff-пакет при переключении агента: цель, план, выполненные шаги, текущие диффы, открытые проблемы, ключевые файлы — всё в едином формате (это уже правило ADR-05, подтверждено).
 7. Список «реализованных» модулей — должен соответствовать существующим пунктам ROADMAP.md (добавлять ссылки «расширяет: ...»).
 8. Первые 30 дней: фокус на ядре (этап 1) — подтверждено владельцем как ПРИОРИТЕТ.
-- **Решения владельца (30.11.2026, v4.0.0+):** п.1 — доступность облачных провайдеров/ключей: read-only `GET /api/providers/availability` (ключи не раскрываются — только bool + квоты); п.2 — голосовой интерфейс ТОЛЬКО русский: `language` принудительно `ru` (core/voice/store.py + /api/voice/transcribe|turn); п.4 / §12.5 R-073 — встроенный llama.cpp и все локальные движки: `local_engines` в /api/providers/availability + `engine_modes()` (external_server/embedded) в core/providers/llamacpp.py; п.6 — handoff-пакет при переключении агента/IDE (issue #229, утверждён 01.12.2026): чек-лист из 6 обязательных полей (цель, план, выполненные шаги, текущий diff, открытые проблемы, ключевые файлы), формат MD, хранение append-only — см. `docs/HANDOFF.md` §10.
+- **Решение владельца (01.12.2026, issue #230):** п.5 — выбран вариант (a) allowlist: cloud-доступ по умолчанию ТОЛЬКО к провайдерам без обучения на данных (no-training/zero-retention); allowlist фиксируется в конфиге `data/router/providers.json` (поле `no_training` у cloud-провайдеров: `groq`/`together`/`huggingface`/`gemini` = true, `openrouter` = false — маршрутизирует на сторонние upstream); расширение allowlist — только явным решением владельца (append-only запись в этом разделе); полный запрет cloud для кодов/документов НЕ вводится — уже покрыт `privacy_mode` (R-099) + opt-in `allow_cloud` (ADR-09); блокер для R-183 (issue #231) снят. Без кода.
 
 ### 12.4 Открытые вопросы chatgpt §13 (5 рекомендаций, не утверждённых)
 
@@ -638,3 +638,4 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 7. `docs/roadmap/HANDOFF.md` — признан устаревшим (актуальное — `docs/HANDOFF.md`), не участвует.
 
 Конец документа. Append-only: новые записи — только вниз §13 и новые ID R-162+, существующие записи не переписываются (ADR-15).
+| RELEASE-4.1.12 | 01.12.2026 | Релиз v4.1.12: PR #248 (MIC-UNMUTE-ROBUST), PR #249 (UI-VERSION-LABELS-FOOTER-FIXED), PR #243 (TAKEOVER-ORPHAN-REAP) — version.py/package.json/package-lock.json → 4.1.12; бейджи 5 доков → 4.1.12 (R-175); CHANGELOG §v4.1.12 (CRLF) |
