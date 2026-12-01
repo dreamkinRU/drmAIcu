@@ -2,6 +2,8 @@
 
 ## v4.1.8 — 30.11.2026 — Рестарт с правами администратора через UAC (панель поднимается elevated, работает системный mute микрофона) — ветка vibe/restart-elevated-c8d0a0
 
+- **SECURITY-MERGE-GATE live-test (01.12.2026):** PR #226 смержен через `merge_gate` + OTP (merge `d4c0b87`); негативные тесты пройдены (wrong OTP / bad token / closed PR → refuse).
+
 - **UI-RESTART-ELEVATED**: win32 без admin → POST /api/system/restart (loopback origin-guard) поднимает launcher.bat --takeover через UAC (PowerShell Start-Process -Verb RunAs основной, ShellExecuteW фолбэк с SE_ERR_CANCELLED=1223); пишется restart-elevated.flag — старый супервизор гасит детей и выходит, elevated-экземпляр (--takeover) ждёт порты 8080/5173 и стартует детей с admin; отмена UAC → 409 uac_cancelled, панель не падает, UI показывает ошибку вместо зависшего спиннера; уже admin → обычный restart.flag; launcher.bat пробрасывает аргументы (%*)
 - **UI-RESTART-ELEVATED-V2**: хард: честная отмена UAC, тултип микрофона показывает код ошибки PnP-mute ([ps_failed] и др.); GET /api/system/elevation → {supported, admin}; тултип кнопки Рестарт «с правами администратора (UAC)»
 - **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.8; бейджи 5 доков → 4.1.8 (R-175); тесты +15, UI-gate +2
