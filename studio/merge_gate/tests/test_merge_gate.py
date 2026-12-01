@@ -1,37 +1,59 @@
-# Tests for merge_gate workflow: pure gate helpers + registration. External HTTP is mocked at activity level.
+# Tests for merge_gate + issue_otp workflows: pure helpers + registration. External HTTP is mocked at activity level.
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import mistralai.workflows as workflows  # noqa: E402
 from merge_gate_workflow import (  # noqa: E402
     REQUIRED_CHECKS,
+    IssueOtpInput,
+    IssueOtpWorkflow,
     MergeGateInput,
     MergeGateWorkflow,
-    _parse_otp_secret,
+    _hash_otp,
+    _otp_state_ok,
+    _parse_exp,
     _required_checks_ok,
 )
 
+NOW = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
 
-def test_otp_ok():
-    ok, reason = _parse_otp_secret("pr:221:deadbeef", 221, "deadbeef")
+
+def _state(pr=226, otp="a" * 64, exp=None):
+    return {"hash": _hash_otp(otp), "pr": pr, "exp": (exp or (NOW + timedelta(minutes=15))).isoformat()}
+
+
+def test_otp_state_ok():
+    ok, reason = _otp_state_ok(_state(), 226, "a" * 64, NOW)
     assert ok and reason == "ok"
 
 
-def test_otp_mismatch_and_binding():
-    ok, _ = _parse_otp_secret("pr:221:deadbeef", 221, "wrong")
+def test_otp_state_failures():
+    ok, _ = _otp_state_ok(_state(), 226, "b" * 64, NOW)
     assert not ok
-    ok, reason = _parse_otp_secret("pr:222:deadbeef", 221, "deadbeef")
-    assert not ok and "another pr" in reason
-    ok, reason = _parse_otp_secret("", 221, "deadbeef")
-    assert not ok and "empty" in reason
-    ok, _ = _parse_otp_secret("pr:221:deadbeef", 221, "")
+    ok, reason = _otp_state_ok(_state(pr=225), 226, "a" * 64, NOW)
+    assert not ok and "pr:225" in reason
+    ok, reason = _otp_state_ok(_state(exp=NOW - timedelta(minutes=1)), 226, "a" * 64, NOW)
+    assert not ok and "expired" in reason
+    ok, reason = _otp_state_ok(_state(), 226, "", NOW)
     assert not ok
+    ok, reason = _otp_state_ok({"hash": "x"}, 226, "a" * 64, NOW)
+    assert not ok
+    ok, reason = _otp_state_ok(None, 226, "a" * 64, NOW)
+    assert not ok
+
+
+def test_hash_and_exp_parse():
+    assert _hash_otp("abc") == _hash_otp("abc") and len(_hash_otp("abc")) == 64
+    assert _parse_exp("2026-12-01T12:00:00+00:00") is not None
+    assert _parse_exp("2026-12-01T12:00:00Z") is not None
+    assert _parse_exp("garbage") is None
 
 
 def test_required_checks():
-    runs = [{"name": c, "status": "completed", "conclusion": "success", "started_at": "2026-11-30T20:00:00Z"} for c in REQUIRED_CHECKS]
+    runs = [{"name": c, "status": "completed", "conclusion": "success", "started_at": "2026-12-01T12:00:00Z"} for c in REQUIRED_CHECKS]
     ok, _ = _required_checks_ok(runs, REQUIRED_CHECKS)
     assert ok
     bad = [dict(r) for r in runs]
@@ -51,14 +73,20 @@ def test_required_checks():
     assert not ok and "missing" in reason
 
 
-def test_workflow_registered():
+def test_workflows_registered():
     spec = workflows.get_workflow_definition(MergeGateWorkflow)
     assert spec.name == "merge_gate", spec.name
     assert spec.input_schema["title"] == "MergeGateInput"
     assert spec.output_schema["title"] == "MergeGateOutput"
+    spec2 = workflows.get_workflow_definition(IssueOtpWorkflow)
+    assert spec2.name == "issue_otp", spec2.name
+    assert spec2.input_schema["title"] == "IssueOtpInput"
+    assert spec2.output_schema["title"] == "IssueOtpOutput"
 
 
 def test_input_defaults():
-    inp = MergeGateInput(pr=221, otp="x")
-    assert inp.repo == "dreamkinRU/drmAIcu" and inp.pr == 221 and inp.otp == "x"
-    assert MergeGateWorkflow is not None
+    inp = MergeGateInput(pr=226, otp="x")
+    assert inp.repo == "dreamkinRU/drmAIcu" and inp.pr == 226 and inp.otp == "x"
+    otp_in = IssueOtpInput(pr=226)
+    assert otp_in.ttl_minutes == 15
+    assert MergeGateWorkflow is not None and IssueOtpWorkflow is not None

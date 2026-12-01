@@ -1,7 +1,12 @@
-# Merge gate: merges a PR only after green required checks + one-time OTP from workspace secret MERGE_OTP (owner-only secret = the human confirmation; GitHub blocks self-approval of own PRs, so OTP is the approval channel).
-# Secrets: MERGE_BOT_TOKEN (fine-grained PAT, only drmAIcu, Pull requests read/write + Checks read), MERGE_OTP (format pr:<n>:<hex>, owner-rotated after each merge).
-import hmac
+# Merge gate + OTP issuer: merge a PR only after green required checks + one-time OTP.
+# OTP state (sha256 hash + pr + exp) lives in a private-repo file; issue_otp mints it, merge_gate burns it after a successful merge.
+# Secrets: MERGE_BOT_TOKEN only (fine-grained PAT with access to drmAIcu + the OTP-state repo, Contents RW + Pull requests RW).
+import base64
+import hashlib
+import json
 import os
+import secrets as pysecrets
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field
@@ -10,6 +15,9 @@ import mistralai.workflows as workflows
 
 GITHUB_API = "https://api.github.com"
 DEFAULT_REPO = "dreamkinRU/drmAIcu"
+OTP_STATE_REPO = "dreamkinRU/dreamkin"
+OTP_STATE_PATH = ".merge-gate/otp.json"
+DEFAULT_TTL_MINUTES = 15
 REQUIRED_CHECKS = [
     "Change scope (CI-03 path-filter)",
     "Patch engine (pytest) — ubuntu-latest — full",
@@ -36,16 +44,41 @@ class MergeGateOutput(BaseModel):
     merge_sha: Optional[str] = None
 
 
-def _parse_otp_secret(secret: str, pr: int, otp: str) -> tuple[bool, str]:
-    secret = (secret or "").strip()
-    if not secret:
-        return False, "MERGE_OTP secret is empty (owner must set pr:<n>:<hex>)"
-    if not otp:
-        return False, "otp input is empty"
-    parts = secret.split(":")
-    if len(parts) != 3 or parts[0] != "pr" or parts[1] != str(pr):
-        return False, f"MERGE_OTP is bound to another pr (expected pr:{pr})"
-    if not hmac.compare_digest(parts[2], otp.strip()):
+class IssueOtpInput(BaseModel):
+    pr: int = Field(ge=1)
+    ttl_minutes: int = Field(default=DEFAULT_TTL_MINUTES, ge=1, le=1440)
+
+
+class IssueOtpOutput(BaseModel):
+    otp: str
+    pr: int
+    exp: str
+    state_repo: str
+    state_path: str
+
+
+def _hash_otp(otp: str) -> str:
+    return hashlib.sha256(otp.strip().encode()).hexdigest()
+
+
+def _parse_exp(exp: Any) -> Optional[datetime]:
+    try:
+        return datetime.fromisoformat(str(exp).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def _otp_state_ok(state: Any, pr: int, otp: str, now: datetime) -> tuple[bool, str]:
+    if not isinstance(state, dict):
+        return False, "otp state unreadable"
+    if state.get("pr") != pr:
+        return False, f"OTP is bound to pr:{state.get('pr')} (expected pr:{pr})"
+    exp_dt = _parse_exp(state.get("exp"))
+    if exp_dt is None:
+        return False, "otp state exp unparsable"
+    if now >= exp_dt:
+        return False, "otp expired"
+    if not otp or state.get("hash") != _hash_otp(otp):
         return False, "otp mismatch"
     return True, "ok"
 
@@ -91,14 +124,60 @@ async def _get(client, path: str, params: Optional[dict] = None) -> Any:
     return r.json()
 
 
+async def _read_otp_state(client) -> tuple[Optional[dict], Optional[str]]:
+    repo_info = await _get(client, f"/repos/{OTP_STATE_REPO}")
+    if not isinstance(repo_info, dict) or "default_branch" not in repo_info:
+        return None, None
+    branch = repo_info["default_branch"]
+    f = await _get(client, f"/repos/{OTP_STATE_REPO}/contents/{OTP_STATE_PATH}", {"ref": branch})
+    if not isinstance(f, dict) or "content" not in f:
+        return None, None
+    try:
+        state = json.loads(base64.b64decode(f["content"]).decode())
+    except Exception:
+        return None, None
+    return state, f.get("sha")
+
+
+async def _write_otp_state(client, state: dict) -> None:
+    repo_info = await _get(client, f"/repos/{OTP_STATE_REPO}")
+    branch = (repo_info.get("default_branch") if isinstance(repo_info, dict) else None) or "master"
+    existing = await _get(client, f"/repos/{OTP_STATE_REPO}/contents/{OTP_STATE_PATH}", {"ref": branch})
+    sha = existing.get("sha") if isinstance(existing, dict) else None
+    body = {
+        "message": "merge_gate: issue otp",
+        "content": base64.b64encode(json.dumps(state).encode()).decode(),
+        "branch": branch,
+    }
+    if sha:
+        body["sha"] = sha
+    r = await client.put(f"/repos/{OTP_STATE_REPO}/contents/{OTP_STATE_PATH}", json=body)
+    if r.status_code not in (200, 201):
+        raise RuntimeError(f"cannot write otp state: HTTP {r.status_code} {r.text[:200]}")
+
+
+@workflows.activity(name="mint_otp")
+async def mint_otp(pr: int, ttl_minutes: int) -> dict:
+    if not (os.environ.get("MERGE_BOT_TOKEN") or "").strip():
+        raise RuntimeError("MERGE_BOT_TOKEN missing")
+    otp = pysecrets.token_hex(32)
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(minutes=ttl_minutes)
+    state = {"hash": _hash_otp(otp), "pr": pr, "exp": exp.isoformat()}
+    async with _client() as c:
+        await _write_otp_state(c, state)
+    return {"otp": otp, "pr": pr, "exp": exp.isoformat(), "state_repo": OTP_STATE_REPO, "state_path": OTP_STATE_PATH}
+
+
 @workflows.activity(name="verify_gate")
 async def verify_gate(repo: str, pr: int, otp: str) -> dict:
     if not (os.environ.get("MERGE_BOT_TOKEN") or "").strip():
         return {"ok": False, "reason": "MERGE_BOT_TOKEN missing"}
-    ok, reason = _parse_otp_secret(os.environ.get("MERGE_OTP") or "", pr, otp)
-    if not ok:
-        return {"ok": False, "reason": reason}
     async with _client() as c:
+        state, _ = await _read_otp_state(c)
+        ok, reason = _otp_state_ok(state, pr, otp, datetime.now(timezone.utc))
+        if not ok:
+            return {"ok": False, "reason": reason}
         pull = await _get(c, f"/repos/{repo}/pulls/{pr}")
         if not isinstance(pull, dict) or "number" not in pull:
             return {"ok": False, "reason": f"cannot read PR #{pr}: {pull}"}
@@ -125,6 +204,29 @@ async def do_merge(repo: str, pr: int) -> dict:
     return {"merged": False, "sha": None, "reason": f"merge refused: HTTP {r.status_code} {r.text[:300]}"}
 
 
+@workflows.activity(name="burn_otp")
+async def burn_otp() -> dict:
+    async with _client() as c:
+        repo_info = await _get(c, f"/repos/{OTP_STATE_REPO}")
+        branch = (repo_info.get("default_branch") if isinstance(repo_info, dict) else None) or "master"
+        f = await _get(c, f"/repos/{OTP_STATE_REPO}/contents/{OTP_STATE_PATH}", {"ref": branch})
+        if not isinstance(f, dict) or not f.get("sha"):
+            return {"burned": False, "reason": "otp state file not found"}
+        r = await c.delete(f"/repos/{OTP_STATE_REPO}/contents/{OTP_STATE_PATH}", json={"message": "merge_gate: burn used otp", "sha": f["sha"], "branch": branch})
+    return {"burned": r.status_code == 200, "reason": f"HTTP {r.status_code}"}
+
+
+@workflows.workflow.define(name="issue_otp")
+class IssueOtpWorkflow:
+    @workflows.workflow.entrypoint
+    async def run(self, inp: IssueOtpInput) -> IssueOtpOutput:
+        try:
+            out = await mint_otp(inp.pr, inp.ttl_minutes)
+            return IssueOtpOutput(**out)
+        except Exception as e:
+            raise RuntimeError(f"issue_otp failed: {e}")
+
+
 @workflows.workflow.define(name="merge_gate")
 class MergeGateWorkflow:
     @workflows.workflow.entrypoint
@@ -134,6 +236,8 @@ class MergeGateWorkflow:
             if not v.get("ok"):
                 return MergeGateOutput(merged=False, reason=v.get("reason", "gate closed"), repo=inp.repo, pr=inp.pr)
             m = await do_merge(inp.repo, inp.pr)
+            if m.get("merged"):
+                await burn_otp()
             return MergeGateOutput(
                 merged=bool(m.get("merged")),
                 reason=m.get("reason", ""),
