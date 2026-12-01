@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v4.1.8 — 30.11.2026 — Рестарт с правами администратора через UAC (панель поднимается elevated, работает системный mute микрофона) — ветка vibe/restart-elevated-c8d0a0
+
+- **UI-RESTART-ELEVATED**: win32 без admin → POST /api/system/restart (loopback origin-guard) поднимает launcher.bat --takeover через UAC (PowerShell Start-Process -Verb RunAs основной, ShellExecuteW фолбэк с SE_ERR_CANCELLED=1223); пишется restart-elevated.flag — старый супервизор гасит детей и выходит, elevated-экземпляр (--takeover) ждёт порты 8080/5173 и стартует детей с admin; отмена UAC → 409 uac_cancelled, панель не падает, UI показывает ошибку вместо зависшего спиннера; уже admin → обычный restart.flag; launcher.bat пробрасывает аргументы (%*)
+- **UI-RESTART-ELEVATED-V2**: хард: честная отмена UAC, тултип микрофона показывает код ошибки PnP-mute ([ps_failed] и др.); GET /api/system/elevation → {supported, admin}; тултип кнопки Рестарт «с правами администратора (UAC)»
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.8; бейджи 5 доков → 4.1.8 (R-175); тесты +15, UI-gate +2
+
 ## v4.1.7 — 30.11.2026 — нет горизонтальной полосы таймера в мастере обновления; системный mute микрофона выключает ВСЕ устройства записи — ветка vibe/fix-timer-mic-c8d0a0
 
 - **UI-NO-TIMER-BAR**: из «Мастер обновления drmAIcu» убран верхний горизонтальный бар обратного отсчёта автопроверки (2px progressbar); остался текст «следующая проверка через N с»; UI-гейты переведены на отсутствие полосы
@@ -1134,3 +1140,5 @@
 - **UI-MIC-SYSTEM-MUTE** (30.11.2026 — ветка `vibe/mic-system-mute-c8d0a0`): полное отключение микрофона вместо per-tab: общий mute по всем вкладкам (localStorage + BroadcastChannel, MicBadge + VoiceTab), плюс на Windows системное выключение устройства записи через PnP (`/api/system/mic-mute`, Disable/Enable-PnpDevice, loopback-guard, требуется admin); клик по бейджу глушит всё; тесты +9, UI-gate +1
 - **UI-NO-TIMER-BAR** (30.11.2026 — ветка `vibe/fix-timer-mic-c8d0a0`): из «Мастер обновления» убран верхний горизонтальный бар таймера автопроверки (2px progressbar); остался текст «следующая через N с»; UI-гейты переведены на отсутствие полосы
 - **UI-MIC-MUTE-ALL-DEVICES** (30.11.2026 — ветка `vibe/fix-timer-mic-c8d0a0`): системный mute теперь выключает/включает ВСЕ PnP-устройства записи (все классы, имя микрофон/microphone), а не первое в AudioEndpoint; `start()` не открывает микрофон при isMicMuted(); `track.onended` → stopAll/stopMic, т.е. выключение устройства в системе сразу глушит бейдж и Voice; тесты обновлены
+- **UI-RESTART-ELEVATED** (30.11.2026 — ветка `vibe/restart-elevated-c8d0a0`): кнопка Рестарт на Windows без admin прав перезапускает всю панель через UAC (ShellExecuteW runas → launcher.bat --takeover): старый супервизор по restart-elevated.flag останавливает детей и завершается, elevated-экземпляр ждёт порты и поднимает детей с admin (работает системный mute микрофона); отмена UAC → ошибка, панель не падает; уже admin → обычный рестарт; GET /api/system/elevation + тултип кнопки; тесты +9, UI-gate +1
+- **UI-RESTART-ELEVATED-V2** (30.11.2026 — ветка `vibe/restart-elevated-c8d0a0`): UAC-релонч через PowerShell `Start-Process -Verb RunAs` как основной путь (отмена UAC → CANCELLED → 409 uac_cancelled), ShellExecuteW фолбэком с корректной проверкой SE_ERR_CANCELLED=1223 (>32, раньше считался успехом); при отказе рестарт-UI не зависает — красный бейдж с ошибкой; тултип микрофона показывает код ошибки PnP-mute; тесты +6, UI-gate +1

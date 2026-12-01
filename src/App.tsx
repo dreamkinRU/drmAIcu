@@ -127,6 +127,7 @@ export default function App() {
     return saved;
   });
   const [restarting, setRestarting] = useState(false);
+  const [restartError, setRestartError] = useState<string | null>(null);
   const [providerFilter, setProviderFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [newPatchPopup, setNewPatchPopup] = useState<any | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -183,8 +184,15 @@ export default function App() {
 
   const triggerSilentRestart = async () => {
     setRestarting(true);
+    setRestartError(null);
     try {
-      await restartSystemApi();
+      const r = await restartSystemApi();
+      if (r && r.success === false) {
+        setRestarting(false);
+        setRestartError(r.error || 'Рестарт не выполнен');
+        window.setTimeout(() => setRestartError(null), 8000);
+        return;
+      }
     } catch {
       // сервер уже перезапускается
     }
@@ -652,6 +660,12 @@ export default function App() {
         <div className="fixed right-5 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-orange-500/20 border border-orange-500/50 text-orange-300 text-sm font-bold shadow-2xl backdrop-blur-md animate-pulse" style={{ bottom: footerH + 8 }}>
           <span>🔄</span>
           <span>Выполняется перезагрузка панели...</span>
+        </div>
+      )}
+
+      {restartError && (
+        <div className="fixed right-5 z-50 px-4 py-2.5 rounded-xl bg-red-500/20 border border-red-500/50 text-red-300 text-sm font-bold shadow-2xl backdrop-blur-md" style={{ bottom: footerH + 8 }}>
+          <span>✕</span> {restartError}
         </div>
       )}
 

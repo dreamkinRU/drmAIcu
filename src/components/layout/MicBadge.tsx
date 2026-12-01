@@ -49,6 +49,7 @@ export default function MicBadge() {
   const [denied, setDenied] = useState<true | 'nodevice' | false>(false);
   const [level, setLevel] = useState(0);
   const [muted, setMuted] = useState(() => isMicMuted());
+  const [sysErr, setSysErr] = useState('');
   const liveRef = useRef<LiveMic | null>(null);
 
   const stopAll = useCallback(() => {
@@ -144,20 +145,25 @@ export default function MicBadge() {
   const pct = Math.round(level * 100);
   const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : muted ? t('shell.micMuted') : t('shell.micOff');
   const onToggle = () => {
+    const applySys = (muted: boolean) => {
+      void setMicPowerMuted(muted).then(r => {
+        setSysErr(r && !r.success ? (r.code || 'sys') : '');
+      });
+    };
     if (liveRef.current) {
       setMicMuted(true);
       stopAll();
-      void setMicPowerMuted(true);
+      applySys(true);
     } else {
       setMicMuted(false);
-      void setMicPowerMuted(false);
+      applySys(false);
       void start();
     }
   };
   const fillW = on ? Math.max(8, pct) : 0;
 
   return (
-    <Tooltip text={`${tooltip} · ${pct}%`} position="bottom">
+    <Tooltip text={`${tooltip} · ${pct}%${sysErr ? ` [${sysErr}]` : ''}`} position="bottom">
       <button
         type="button"
         onClick={onToggle}

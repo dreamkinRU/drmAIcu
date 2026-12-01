@@ -135,3 +135,29 @@ def test_mic_system_mute_wired():
     assert "foreach" in routes and "AudioEndpoint" not in routes
     i18n = _read("src/i18n.ts")
     assert "shell.micMuted" in i18n
+
+
+def test_restart_elevated_wired():
+    routes = _read("api/routes_system.py")
+    assert "@router.get('/api/system/elevation')" in routes and "ShellExecuteW" in routes and "'runas'" in routes
+    assert "restart-elevated.flag" in routes and "def _is_admin(" in routes and "def _elevated_relaunch(" in routes
+    sup = _read("launcher_supervisor.py")
+    assert "--takeover" in sup and "ELEVATED_FLAG" in sup
+    bat = _read("launcher.bat")
+    assert "launcher_supervisor.py %*" in bat
+    api = _read("src/services/api.ts")
+    assert "/api/system/elevation" in api and "fetchElevation" in api
+    footer = _read("src/components/layout/Footer.tsx")
+    assert "fetchElevation" in footer and "shell.restartAdmin" in footer
+    i18n = _read("src/i18n.ts")
+    assert i18n.count("shell.restartAdmin") == 2
+
+
+def test_restart_elevated_hardened_gate():
+    routes = _read("api/routes_system.py")
+    assert "Start-Process" in routes and "-Verb RunAs" in routes and "uac_cancelled" in routes
+    assert "def _ps_quote(" in routes
+    app = _read("src/App.tsx")
+    assert "restartError" in app and "success === false" in app
+    mic = _read("src/components/layout/MicBadge.tsx")
+    assert "sysErr" in mic and "setMicPowerMuted(muted).then" in mic
