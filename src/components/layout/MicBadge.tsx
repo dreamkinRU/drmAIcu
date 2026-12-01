@@ -70,6 +70,7 @@ export default function MicBadge() {
 
   const start = useCallback(async () => {
     if (liveRef.current) return;
+    if (isMicMuted()) return;
     setDenied(false);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setDenied(true);
@@ -78,6 +79,9 @@ export default function MicBadge() {
     }
     try {
       const stream = await acquireMicStream();
+      stream.getTracks().forEach(tr => {
+        tr.onended = () => stopAll();
+      });
       const ctx = new AudioContext();
       if (ctx.state === 'suspended') {
         try {

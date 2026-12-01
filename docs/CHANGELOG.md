@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v4.1.7 — 30.11.2026 — нет горизонтальной полосы таймера в мастере обновления; системный mute микрофона выключает ВСЕ устройства записи — ветка vibe/fix-timer-mic-c8d0a0
+
+- **UI-NO-TIMER-BAR**: из «Мастер обновления drmAIcu» убран верхний горизонтальный бар обратного отсчёта автопроверки (2px progressbar); остался текст «следующая проверка через N с»; UI-гейты переведены на отсутствие полосы
+- **UI-MIC-MUTE-ALL-DEVICES**: системный mute микрофона теперь выключает/включает ВСЕ PnP-устройства записи (все классы, имя микрофон/microphone), а не первое в AudioEndpoint; query отдаёт devices[]; фронт: start() не открывает микрофон при isMicMuted(), track.onended → stopAll/stopMic (выключение устройства в системе сразу глушит бейдж и Voice)
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.7; бейджи 5 доков → 4.1.7 (R-175)
+
 ## v4.1.6 — 30.11.2026 — микрофон: каскадный захват + полное системное отключение; PR-merge в автоапдейтере — ветки vibe/mic-fix-c8d0a0 + vibe/pr-merge-ui-c8d0a0 + vibe/mic-system-mute-c8d0a0
 
 - **UI-MIC-FALLBACK**: MicBadge — каскадный getUserMedia (жёсткие constraints → plain `{ audio: true }` → перебор audioinput по `deviceId`); «микрофон не найден» — только если ни один захват не удался; NotAllowedError — сразу отказ
@@ -1126,3 +1132,5 @@
 - **UI-MIC-FALLBACK** (30.11.2026 — ветка `vibe/mic-fix-c8d0a0`): MicBadge — каскадный getUserMedia: сначала «жёсткие» constraints (channelCount/echoCancellation/noiseSuppression), при OverconstrainedError/NotFoundError — plain `{ audio: true }`, затем перебор всех audioinput по `deviceId: { exact }`; NotAllowedError — сразу отказ; «микрофон не найден» — только если ни один вариант не открылся (USB-микрофон, отключённый в Windows, тоже подхватывается); UI-gate +1
 - **UI-PR-MERGE** (30.11.2026 — ветка `vibe/pr-merge-ui-c8d0a0`): автоапдейтер видит открытые PR со статусом CI (gh → фолбэк GitHub API, кэш 120с) в `versions().open_prs`; тост «PR с пройденными тестами» с кнопками «Залить в main»/«Подробности»; в «Мастер обновления» — блок открытых PR (статус-чипы green/red/pending/none) и для green кнопка «Залить в main и обновить» → POST `/api/updates/merge-pr` (только green, чистое дерево, main, сверка head sha, merge --no-ff + push origin main) → далее стандартный incoming-apply; тесты +9 backend, +2 UI-gate
 - **UI-MIC-SYSTEM-MUTE** (30.11.2026 — ветка `vibe/mic-system-mute-c8d0a0`): полное отключение микрофона вместо per-tab: общий mute по всем вкладкам (localStorage + BroadcastChannel, MicBadge + VoiceTab), плюс на Windows системное выключение устройства записи через PnP (`/api/system/mic-mute`, Disable/Enable-PnpDevice, loopback-guard, требуется admin); клик по бейджу глушит всё; тесты +9, UI-gate +1
+- **UI-NO-TIMER-BAR** (30.11.2026 — ветка `vibe/fix-timer-mic-c8d0a0`): из «Мастер обновления» убран верхний горизонтальный бар таймера автопроверки (2px progressbar); остался текст «следующая через N с»; UI-гейты переведены на отсутствие полосы
+- **UI-MIC-MUTE-ALL-DEVICES** (30.11.2026 — ветка `vibe/fix-timer-mic-c8d0a0`): системный mute теперь выключает/включает ВСЕ PnP-устройства записи (все классы, имя микрофон/microphone), а не первое в AudioEndpoint; `start()` не открывает микрофон при isMicMuted(); `track.onended` → stopAll/stopMic, т.е. выключение устройства в системе сразу глушит бейдж и Voice; тесты обновлены

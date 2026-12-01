@@ -21,13 +21,25 @@ def test_mic_power_script_verbs():
 def test_mic_power_state_non_windows(monkeypatch):
     monkeypatch.setattr(rs.sys, "platform", "linux")
     state = rs.mic_power_state()
-    assert state["supported"] is False and state["muted"] is None
+    assert state["supported"] is False and state["muted"] is None and state["devices"] == []
 
 
 def test_mic_power_state_parses_json(monkeypatch):
     monkeypatch.setattr(rs.sys, "platform", "win32")
-    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: ('{"supported":true,"muted":true,"device":"Mic (USB)"}', 0))
-    assert rs.mic_power_state() == {"supported": True, "muted": True, "device": "Mic (USB)"}
+    payload = '{"supported":true,"muted":false,"device":"Mic (USB)","devices":[{"name":"Mic (USB)","ok":true},{"name":"Mic (BT)","ok":false}]}'
+    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: (payload, 0))
+    state = rs.mic_power_state()
+    assert state["supported"] is True and state["muted"] is False and state["device"] == "Mic (USB)"
+    assert state["devices"] == [{"name": "Mic (USB)", "ok": True}, {"name": "Mic (BT)", "ok": False}]
+
+
+def test_mic_power_script_covers_all_classes_and_devices():
+    for action in ("query", "mute", "unmute"):
+        script = rs._mic_power_script(action)
+        assert "AudioEndpoint" not in script
+        assert "Get-PnpDevice" in script
+    assert "foreach" in rs._mic_power_script("mute") and "Disable-PnpDevice" in rs._mic_power_script("mute")
+    assert "foreach" in rs._mic_power_script("unmute") and "Enable-PnpDevice" in rs._mic_power_script("unmute")
 
 
 def test_mic_power_state_garbage(monkeypatch):
@@ -44,10 +56,10 @@ def test_mic_power_set_ok(monkeypatch):
         calls.append(script)
         return ("OK", 0)
     monkeypatch.setattr(rs, "_run_powershell", fake)
-    monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": True, "device": "Mic"})
+    monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": True, "device": "Mic", "devices": [{"name": "Mic", "ok": False}]})
     res = rs.mic_power_set(True)
     assert res["success"] is True and res["muted"] is True and res["device"] == "Mic"
-    assert "Disable-PnpDevice" in calls[0]
+    assert "Disable-PnpDevice" in calls[0] and "foreach" in calls[0]
 
 
 def test_mic_power_set_no_device(monkeypatch):
