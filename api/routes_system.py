@@ -811,11 +811,12 @@ def s_restart(request: Request = None):
     log('RESTART via panel', 'WARNING')
     elevated = False
     if sys.platform == 'win32' and not _is_admin():
-        ok, code, err = _elevated_relaunch()
-        if not ok:
-            return JSONResponse({'success': False, 'code': code, 'error': err}, status_code=409)
-        with open(ELEVATED_RESTART_FLAG, 'w') as f:
-            f.write('elevated')
+        if not os.path.exists(ELEVATED_RESTART_FLAG):
+            ok, code, err = _elevated_relaunch()
+            if not ok:
+                return JSONResponse({'success': False, 'code': code, 'error': err}, status_code=409)
+            with open(ELEVATED_RESTART_FLAG, 'w') as f:
+                f.write('elevated')
         elevated = True
     else:
         with open(RESTART_FLAG, 'w') as f:

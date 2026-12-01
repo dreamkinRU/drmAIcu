@@ -1,5 +1,10 @@
 # drmAIcu — История изменений
 
+## v4.1.11 — 01.12.2026 — UAC-takeover hardening: без двойных окон и падений после рестарта с UAC (ветка vibe/takeover-hardening-c8d0a0)
+
+- **UI-TAKEOVER-HARDENING**: launcher_supervisor takeover.lock (O_EXCL+stale-pid) — loser-окно выходит SystemExit(0) без bind-ошибки; stop() устойчив к ProcessLookupError; ELEVATED_FLAG проверяется до unlink; старт детей retry x3; win_elev UAC timeout 120s → uac_timeout без фолбэка ShellExecuteW; request_restart + /api/system/restart идемпотентны (флаг есть → без повторного relaunch); тесты +5, UI-gate +1
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.11; бейджи 5 доков → 4.1.11 (R-175); ROADMAP §13 RELEASE-4.1.11
+
 ## v4.1.10 — 01.12.2026 — перезапуск после автообновления с UAC (ветка vibe/updates-restart-elevated-c8d0a0)
 
 - **UI-UPDATES-RESTART-ELEVATED**: POST /api/updates/restart → request_restart() на win32 без admin → core/win_elev.elevated_relaunch (Start-Process -Verb RunAs + ShellExecuteW runas, SE_ERR_CANCELLED=1223 → uac_cancelled): успех → restart-elevated.flag + takeover с admin, отмена → 409 без флагов; routes_system — обёртки _win_elev; тесты +4, UI-gate +1
@@ -1162,3 +1167,4 @@
 - **UI-MIC-ADMIN-HINT** (30.11.2026 — ветка `vibe/mic-admin-hint-c8d0a0`): диагностика системного mute: `admin`+`devices[]` в ответах /api/system/mic-*, фильтр PnP шире (гарнитуры/headset), при ps_failed без admin — подсказка про Рестарт (UAC) прямо в ответе и в тултипе бейджа микрофона; тесты +1, UI-gate +1
 - **CI-TEST-WIN-ADMIN** (01.12.2026 — ветка `vibe/fix-mic-test-win-c8d0a0`): тест-фикс после red CI v4.1.9 на windows-latest — `test_mic_power_state_parses_json` стаблит `_is_admin` (на windows-раннерах GitHub процесс admin, assert падал); тест теперь платформо-независим
 - **UI-UPDATES-RESTART-ELEVATED** (01.12.2026 — `vibe/updates-restart-elevated-c8d0a0`): перезапуск после автообновления (POST /api/updates/restart) на win32 без admin теперь также идёт через UAC: новый core/win_elev.py (is_admin/ps_quote/elevated_relaunch: Start-Process -Verb RunAs + фолбэк ShellExecuteW runas, отмена UAC = 409 uac_cancelled без флагов), при успехе — restart-elevated.flag + takeover с правами admin; api/routes_system.py — обёртки _win_elev; тесты +4, UI-gate +1^M
+- **UI-TAKEOVER-HARDENING** (01.12.2026 — `vibe/takeover-hardening-c8d0a0`): фикс падения окна UAC-рестарта после обновления: takeover.lock (O_EXCL+stale-pid) — loser-окно выходит 0 без bind-ошибок; stop() устойчив к ProcessLookupError; ELEVATED_FLAG проверяется до unlink; старт детей retry x3; win_elev: UAC timeout 120s → uac_timeout без фолбэка; request_restart//api/system/restart идемпотентно (флаг есть → без повтора); тесты +5, UI-gate +1^M

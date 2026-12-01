@@ -45,7 +45,9 @@ def _run_powershell(script, timeout=30):
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True, timeout=timeout, creationflags=0x08000000,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT"
+    except OSError:
         return None
     return proc.stdout or b"", proc.returncode
 
@@ -61,7 +63,9 @@ def elevated_relaunch(base):
         return False, "no_launcher", "Не найден launcher.bat рядом с панелью."
     ps = ("try { Start-Process -FilePath %s -ArgumentList '--takeover' -WorkingDirectory %s -Verb RunAs | Out-Null; Write-Output 'OK' } "
           "catch { Write-Output ('CANCELLED:' + $_.Exception.Message) }") % (ps_quote(bat), ps_quote(base))
-    out = _run_powershell(ps)
+    out = _run_powershell(ps, timeout=120)
+    if out == "TIMEOUT":
+        return False, "uac_timeout", "UAC timeout: \u0434\u0438\u0430\u043b\u043e\u0433 \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f \u043d\u0435 \u043e\u0442\u0432\u0435\u0447\u0435\u043d \u0437\u0430 120 \u0441 (\u0432\u0442\u043e\u0440\u043e\u0439 \u0437\u0430\u043f\u0443\u0441\u043a \u043d\u0435 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d)."
     if out:
         raw, _code = out
         text = _decode_console_bytes(raw).strip()

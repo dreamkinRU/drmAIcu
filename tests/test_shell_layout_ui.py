@@ -197,3 +197,15 @@ def test_updates_restart_elevated_wired():
     assert "def is_admin(" in we and "def elevated_relaunch(" in we and "Start-Process" in we and "-Verb RunAs" in we
     routes = _read("api/routes_system.py")
     assert "_win_elev" in routes and "def _elevated_relaunch(" in routes
+
+
+def test_takeover_hardening_wired():
+    sup = _read("launcher_supervisor.py")
+    assert "TAKEOVER_LOCK" in sup and "takeover.lock" in sup and "except OSError" in sup and "range(3)" in sup
+    assert "not first and ELEVATED_FLAG.exists()" in sup
+    we = _read("core/win_elev.py")
+    assert "uac_timeout" in we and "timeout=120" in we and 'return "TIMEOUT"' in we
+    mgr = _read("core/updater/manager.py")
+    assert "if not os.path.exists(elevated_flag):" in mgr
+    routes = _read("api/routes_system.py")
+    assert "if not os.path.exists(ELEVATED_RESTART_FLAG):" in routes
