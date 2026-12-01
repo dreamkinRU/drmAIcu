@@ -1024,7 +1024,7 @@ class UpdateManager:
         for record in records:
             for key, head_key in (("current_version", "old_head"), ("target_version", "remote_head")):
                 head = record.get(head_key)
-                if not record.get(key) and isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40,64}", head):
+                if not record.get(key) and isinstance(head, str) and re.fullmatch(r"[0-9a-f]{7,64}", head):
                     record[key] = _version_or_none(head)
         head = _git_ok(["rev-parse", "HEAD"])
         installed = _version_or_none(head)
