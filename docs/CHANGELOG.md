@@ -1,5 +1,12 @@
 # drmAIcu — История изменений
 
+## v4.1.6 — 30.11.2026 — микрофон: каскадный захват + полное системное отключение; PR-merge в автоапдейтере — ветки vibe/mic-fix-c8d0a0 + vibe/pr-merge-ui-c8d0a0 + vibe/mic-system-mute-c8d0a0
+
+- **UI-MIC-FALLBACK**: MicBadge — каскадный getUserMedia (жёсткие constraints → plain `{ audio: true }` → перебор audioinput по `deviceId`); «микрофон не найден» — только если ни один захват не удался; NotAllowedError — сразу отказ
+- **UI-PR-MERGE**: открытые PR + статусы CI в `versions().open_prs` (gh pr list/checks, фолбэк GitHub REST check-runs, кэш 120с); тост «PR с пройденными тестами» («Залить в main»/«Подробности»); в «Мастер обновления» — блок открытых PR со статус-чипами и для green кнопка «Залить в main и обновить» → POST `/api/updates/merge-pr` (только green, чистое дерево, ветка main, fetch pull/N/head + сверка sha, merge --no-ff + push origin main) → далее incoming-apply
+- **UI-MIC-SYSTEM-MUTE**: полное отключение микрофона вместо per-tab — mute по всем вкладкам консоли (localStorage `drmMicMuted` + BroadcastChannel; MicBadge + VoiceTab стопорят потоки) + на Windows системное выключение устройства записи через PnP (`GET /api/system/mic-power`, `POST /api/system/mic-mute`, Disable/Enable-PnpDevice, loopback-guard, нужен admin); клик по бейджу глушит всё
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.6; бейджи 5 доков → 4.1.6 (R-175); тесты +18 backend, +3 UI-gate
+
 ## v4.1.5 — 30.11.2026 — тост о непушенных коммитах с «в main»/«Подробности» + push в мастере; Рестарт +2px; микрофон надёжнее
 
 - **UI-UNPUSHED-PUSH**: при HEAD впереди origin/main — тост (sky) с кнопками «↑ в main» (POST /api/updates/push-main, origin-guard, push origin main:main) и «Подробности» (→ Updates); в мастере — список коммитов + «Пушить в main»; versions().unpushed (rev-list, без сети); Рестарт на 2px выше; MicBadge: guard mediaDevices + resume + ретрит + NotFound/NotAllowed; тесты +5 backend, +4 UI-gate
