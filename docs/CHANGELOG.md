@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v4.1.9 — 01.12.2026 — диагностика системного mute микрофона (admin/devices, подсказка UAC) + детали открытых PR (даты, области влияния) + фикс битой иконки — ветки vibe/mic-admin-hint-c8d0a0 + vibe/pr-areas-c8d0a0
+
+- **UI-MIC-ADMIN-HINT**: ответы /api/system/mic-power|mic-mute содержат admin и devices[]; PnP-фильтр шире (микрофон|microphone|гарнитура|headset); при ps_failed без admin — подсказка «нужен admin — Рестарт (UAC)» в ответе и в тултипе бейджа микрофона
+- **UI-PR-AREAS**: в блоке «Открытые PR» у каждого PR даты created/updated (МСК) и чипы областей влияния по изменённым файлам (бэк/фронт/дизайн/обновления/доки/merge-gate); фикс иконки 🔀 (JSX-атрибут не разбирал \u-эскейп)
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.9; бейджи 5 доков → 4.1.9 (R-175); тесты +3, UI-gate +2
+
 ## v4.1.8 — 30.11.2026 — Рестарт с правами администратора через UAC (панель поднимается elevated, работает системный mute микрофона) — ветка vibe/restart-elevated-c8d0a0
 
 - **SECURITY-MERGE-GATE v3 (PR #227, merge `84cd488` через gate+OTP):** `issue_otp` mint OTP → hash в приватный `drmaicu-gate-state`; `merge_gate` проверяет hash+pr+TTL и сжигает после merge. Без redeploy/secret-ручных правок.
