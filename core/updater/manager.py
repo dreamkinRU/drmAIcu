@@ -1305,6 +1305,14 @@ class UpdateManager:
             journal = _load_journal()
             if journal.get("id") != operation_id or journal.get("state") != "RESTART_REQUIRED":
                 raise UpdateError("Перезапуск обновления сейчас недоступен.", "invalid_state")
+            from core import win_elev
+            if sys.platform == "win32" and not win_elev.is_admin():
+                ok, code, err = win_elev.elevated_relaunch(BASE)
+                if not ok:
+                    raise UpdateError(err, code or "elevated_failed", 409)
+                with open(os.path.join(BASE, "restart-elevated.flag"), "w", encoding="ascii") as stream:
+                    stream.write("update restart elevated")
+                return {"success": True, "elevated": True}
             # Supervisor consumes this flag only after successful preparation.
             with open(os.path.join(BASE, "restart.flag"), "w", encoding="ascii") as stream:
                 stream.write("update restart")

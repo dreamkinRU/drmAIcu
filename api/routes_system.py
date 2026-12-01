@@ -16,6 +16,7 @@ from patch_engine import safe_path, read_text
 from guards import is_doc_rel
 from version import VERSION as _VER
 from core import obs as _obs
+from core import win_elev as _win_elev
 from .shared import (
     BASE, RESTART_FLAG, LOG, log, load_cfg,
     audit_mutating_routes, check_local_browser_request, GuardRejected,
@@ -462,49 +463,16 @@ def mic_power_set(muted):
 
 
 def _is_admin():
-    if sys.platform != 'win32':
-        return False
-    try:
-        import ctypes
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except Exception:
-        return False
+    return _win_elev.is_admin()
 
 
 def _ps_quote(value):
-    return "'" + str(value).replace("'", "''") + "'"
+    return _win_elev.ps_quote(value)
 
 
 def _elevated_relaunch():
-    """win32: перезапуск всего лончера (launcher.bat --takeover) через UAC. (ok, code, error).
-    Основной путь — PowerShell Start-Process -Verb RunAs (честно сообщает отмену UAC);
-    фолбэк — ShellExecuteW 'runas'."""
-    if sys.platform != 'win32':
-        return False, 'not_windows', 'Запуск с правами администратора доступен только на Windows.'
-    bat = os.path.join(BASE, 'launcher.bat')
-    if not os.path.isfile(bat):
-        return False, 'no_launcher', 'Не найден launcher.bat рядом с панелью.'
-    ps = ("try { Start-Process -FilePath %s -ArgumentList '--takeover' -WorkingDirectory %s -Verb RunAs | Out-Null; Write-Output 'OK' } "
-          "catch { Write-Output ('CANCELLED:' + $_.Exception.Message) }" % (_ps_quote(bat), _ps_quote(BASE)))
-    out = _run_powershell(ps, timeout=30)
-    if out:
-        text = out[0]
-        last = text.splitlines()[-1] if text else ''
-        if last == 'OK':
-            return True, None, None
-        if last.startswith('CANCELLED'):
-            return False, 'uac_cancelled', 'UAC отклонён: рестарт с правами администратора отменён.'
-        return False, 'shell_failed', last[:300] or text[-300:]
-    try:
-        import ctypes
-        ret = int(ctypes.windll.shell32.ShellExecuteW(None, 'runas', bat, '--takeover', BASE, 1))
-    except Exception as e:
-        return False, 'shell_failed', str(e)
-    if ret == 1223:
-        return False, 'uac_cancelled', 'UAC отклонён: рестарт с правами администратора отменён.'
-    if ret <= 32:
-        return False, 'shell_failed', 'ShellExecuteW код %d' % ret
-    return True, None, None
+    """win32: перезапуск всего лончера (launcher.bat --takeover) через UAC. (ok, code, error)."""
+    return _win_elev.elevated_relaunch(BASE)
 
 
 @router.get('/api/system/elevation')
