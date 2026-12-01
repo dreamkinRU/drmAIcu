@@ -2,6 +2,7 @@
 
 ## v4.1.9 — 01.12.2026 — диагностика системного mute микрофона (admin/devices, подсказка UAC) + детали открытых PR (даты, области влияния) + фикс битой иконки — ветки vibe/mic-admin-hint-c8d0a0 + vibe/pr-areas-c8d0a0
 
+- **SECURITY-CLEANUP (01.12.2026):** удалены публичные репо `slick`, `Xash3D-Emscripten`, `cheat-engine`, `Huawei-Unlock-Tool`, `AHK-Rare`, `CCTV`; `shakrdp`/`AkatsukiRDP` ToS-blocked — пропускаем; `MERGE_OTP` отвязан от деплоя `drmaicu-merge-gate` (остался только `MERGE_BOT_TOKEN`); org-hardening (invite-only/2FA) закрыт по решению owner; приватизация публичных репо отменена.
 - **UI-MIC-ADMIN-HINT**: ответы /api/system/mic-power|mic-mute содержат admin и devices[]; PnP-фильтр шире (микрофон|microphone|гарнитура|headset); при ps_failed без admin — подсказка «нужен admin — Рестарт (UAC)» в ответе и в тултипе бейджа микрофона
 - **UI-PR-AREAS**: в блоке «Открытые PR» у каждого PR даты created/updated (МСК) и чипы областей влияния по изменённым файлам (бэк/фронт/дизайн/обновления/доки/merge-gate); фикс иконки 🔀 (JSX-атрибут не разбирал \u-эскейп)
 - **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.9; бейджи 5 доков → 4.1.9 (R-175); тесты +3, UI-gate +2
