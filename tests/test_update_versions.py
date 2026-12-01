@@ -342,3 +342,26 @@ def test_merge_pr_invalid_number():
         with pytest.raises(updater.UpdateError) as exc:
             updater.manager.merge_pr(bad)
         assert exc.value.code == "invalid_pr_number"
+
+
+def test_pr_areas_mapping():
+    areas = updater._pr_areas(["main.py", "src/App.tsx", "src/components/layout/Header.tsx", "core/updater/manager.py", "docs/CHANGELOG.md", "package.json"])
+    assert areas == ["backend", "design", "docs", "frontend", "updater"]
+    assert updater._pr_areas([]) == []
+    assert updater._pr_areas(["README.md"]) == ["docs"]
+
+
+def test_prs_via_gh_parses_dates_and_areas(monkeypatch):
+    def gh(args, timeout=20):
+        if args[0] == "pr" and args[1] == "list":
+            return '[{"number": 7, "title": "t", "headRefName": "b", "url": "u", "headRefOid": "' + "c" * 40 + '"}]'
+        if args[1] == "checks":
+            return '[{"name": "ci", "bucket": "success"}]'
+        if args[1] == "view":
+            return '{"createdAt": "2026-11-30T10:00:00Z", "updatedAt": "2026-12-01T12:00:00Z", "files": [{"path": "src/App.tsx"}, {"path": "api/routes_system.py"}]}'
+        return None
+    monkeypatch.setattr(updater, "_gh_run", gh)
+    prs = updater._prs_via_gh()
+    pr = prs[0]
+    assert pr["created_at"] == "2026-11-30T10:00:00Z" and pr["updated_at"] == "2026-12-01T12:00:00Z"
+    assert pr["areas"] == ["backend", "frontend"]

@@ -161,3 +161,18 @@ def test_restart_elevated_hardened_gate():
     assert "restartError" in app and "success === false" in app
     mic = _read("src/components/layout/MicBadge.tsx")
     assert "sysErr" in mic and "setMicPowerMuted(muted).then" in mic
+
+
+def test_pr_areas_and_emoji_icon_wired():
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    assert 'icon="\U0001F500"' in header
+    assert "\\ud83d" not in header.split("icon=")[1][:12]
+    assert "pr.areas" in header and "pr.updated_at" in header and "shell.prUpdated" in header
+    types = _read("src/types/index.ts")
+    assert "areas?: string[]" in types and "updated_at" in types
+    manager = _read("core/updater/manager.py")
+    assert "def _pr_areas(" in manager and "created_at" in manager
+    i18n = _read("src/i18n.ts")
+    assert i18n.count("shell.prUpdated") == 2
+    for a in ("backend", "frontend", "design", "updater", "docs", "studio"):
+        assert i18n.count("shell.area.%s" % a) == 2
