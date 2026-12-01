@@ -98,6 +98,9 @@ def test_supervisor_and_bat_sources():
         src = fh.read()
     assert "--takeover" in src and "ELEVATED_FLAG" in src and "restart-elevated.flag" in src
     assert "flags_pending()" in src
+    assert "TAKEOVER_LOCK" in src and "takeover.lock" in src and "except OSError" in src
+    assert "def _start_children_with_retry" in src and "range(3)" in src
+    assert "not first and ELEVATED_FLAG.exists()" in src
     with open(os.path.join(root, "launcher.bat"), encoding="utf-8") as fh:
         bat = fh.read()
     assert "launcher_supervisor.py %*" in bat
@@ -228,3 +231,66 @@ def test_win_elev_ps_quote_and_non_windows():
         assert ok is False and code == "not_windows"
     finally:
         _sys.platform = old
+
+
+def test_elevated_relaunch_ps_timeout_no_fallback(monkeypatch, tmp_path):
+    _win32_with_bat(monkeypatch, tmp_path)
+    monkeypatch.setattr(rs._win_elev, "_run_powershell", lambda script, timeout=30: "TIMEOUT")
+    ok, code, err = rs._elevated_relaunch()
+    assert ok is False and code == "uac_timeout" and "120" in err
+
+
+def test_request_restart_elevated_idempotent_when_flag_exists(monkeypatch, tmp_path):
+    _journal_ok(monkeypatch)
+    monkeypatch.setattr(mgr, "BASE", str(tmp_path))
+    monkeypatch.setattr(mgr.sys, "platform", "win32")
+    monkeypatch.setattr(we, "is_admin", lambda: False)
+    (tmp_path / "restart-elevated.flag").write_text("x")
+
+    def _boom(base):
+        raise AssertionError("elevated_relaunch must not run twice")
+    monkeypatch.setattr(we, "elevated_relaunch", _boom)
+    res = mgr.manager.request_restart("a" * 32)
+    assert res["success"] is True and res["elevated"] is True
+
+
+def test_restart_elevated_flag_exists_no_relaunch(monkeypatch, tmp_path):
+    monkeypatch.setattr(rs.sys, "platform", "win32")
+    monkeypatch.setattr(rs, "_is_admin", lambda: False)
+
+    def _boom():
+        raise AssertionError("relaunch twice")
+    monkeypatch.setattr(rs, "_elevated_relaunch", _boom)
+    monkeypatch.setattr(rs, "ELEVATED_RESTART_FLAG", str(tmp_path / "restart-elevated.flag"))
+    monkeypatch.setattr(rs, "RESTART_FLAG", str(tmp_path / "restart.flag"))
+    (tmp_path / "restart-elevated.flag").write_text("elevated")
+    _fake_threading(monkeypatch)
+    data = json.loads(rs.s_restart().body)
+    assert data["success"] is True and data["elevated"] is True
+    assert not os.path.exists(str(tmp_path / "restart.flag"))
+
+
+def test_supervisor_stop_tolerates_dead_child():
+    class Dead:
+        def poll(self):
+            return 0
+
+        def terminate(self):
+            raise ProcessLookupError()
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            raise ProcessLookupError()
+    sup.stop([Dead()])
+
+
+def test_takeover_lock_excl_and_stale(monkeypatch, tmp_path):
+    monkeypatch.setattr(sup, "TAKEOVER_LOCK", tmp_path / "takeover.lock")
+    assert sup._acquire_takeover_lock() is True
+    assert sup._acquire_takeover_lock() is False
+    (tmp_path / "takeover.lock").write_text("999999999")
+    assert sup._acquire_takeover_lock() is True
+    sup._release_takeover_lock()
+    assert not (tmp_path / "takeover.lock").exists()
