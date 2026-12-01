@@ -40,3 +40,9 @@
 - `api/routes_privacy.py` — REST. `core/router/failover.py` — хуки (append). `core/mcp/transports.py` — хук validate_mcp_url (append).
 - `tests/test_privacy_mode.py` — 18 тестов (storage fail-closed, envelope, redaction, REST origin-guard, failover/MCP хуки).
 - Не тронуты: `agent_engine.py`, `guards.py`, `api/shared.py`, `main.py`, `core/obs.py` (метрики не добавляем), `core/plugins/**`, волна 5 (voice/vibe/providers).
+
+## 7. Облачные провайдеры: allowlist no-training (owner decision §12.3 п.5, issue #230, 01.12.2026)
+
+- Политика: cloud-hops по умолчанию разрешены только провайдерам из allowlist, не использующим запросы для обучения (no-training/zero-retention). Allowlist ведётся в `data/router/providers.json` (поле `no_training` у cloud-провайдеров): `groq`, `together`, `huggingface`, `gemini` — `true`; `openrouter` — `false` (маршрутизирует на сторонние upstream, требует ручного opt-in владельца).
+- Расширение allowlist — только явным решением владельца с append-only записью в `docs/ROADMAP_CONSOLIDATED.md` §12.3; автоматического добавления провайдеров нет.
+- Allowlist задаёт потолок, но не заменяет `privacy_mode` (R-099) и opt-in `allow_cloud` (ADR-09): любой внешний вызов при `privacy_mode=ON` блокируется независимо от allowlist.
