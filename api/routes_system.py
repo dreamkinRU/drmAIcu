@@ -466,20 +466,39 @@ def _is_admin():
         return False
 
 
+def _ps_quote(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def _elevated_relaunch():
-    """win32: перезапуск всего лончера (launcher.bat --takeover) через UAC 'runas'. (ok, code, error)."""
+    """win32: перезапуск всего лончера (launcher.bat --takeover) через UAC. (ok, code, error).
+    Основной путь — PowerShell Start-Process -Verb RunAs (честно сообщает отмену UAC);
+    фолбэк — ShellExecuteW 'runas'."""
     if sys.platform != 'win32':
         return False, 'not_windows', 'Запуск с правами администратора доступен только на Windows.'
     bat = os.path.join(BASE, 'launcher.bat')
     if not os.path.isfile(bat):
         return False, 'no_launcher', 'Не найден launcher.bat рядом с панелью.'
+    ps = ("try { Start-Process -FilePath %s -ArgumentList '--takeover' -WorkingDirectory %s -Verb RunAs | Out-Null; Write-Output 'OK' } "
+          "catch { Write-Output ('CANCELLED:' + $_.Exception.Message) }" % (_ps_quote(bat), _ps_quote(BASE)))
+    out = _run_powershell(ps, timeout=30)
+    if out:
+        text = out[0]
+        last = text.splitlines()[-1] if text else ''
+        if last == 'OK':
+            return True, None, None
+        if last.startswith('CANCELLED'):
+            return False, 'uac_cancelled', 'UAC отклонён: рестарт с правами администратора отменён.'
+        return False, 'shell_failed', last[:300] or text[-300:]
     try:
         import ctypes
         ret = int(ctypes.windll.shell32.ShellExecuteW(None, 'runas', bat, '--takeover', BASE, 1))
     except Exception as e:
         return False, 'shell_failed', str(e)
+    if ret == 1223:
+        return False, 'uac_cancelled', 'UAC отклонён: рестарт с правами администратора отменён.'
     if ret <= 32:
-        return False, 'uac_cancelled', 'UAC отклонён (код %d): рестарт с правами администратора отменён.' % ret
+        return False, 'shell_failed', 'ShellExecuteW код %d' % ret
     return True, None, None
 
 

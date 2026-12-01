@@ -151,3 +151,13 @@ def test_restart_elevated_wired():
     assert "fetchElevation" in footer and "shell.restartAdmin" in footer
     i18n = _read("src/i18n.ts")
     assert i18n.count("shell.restartAdmin") == 2
+
+
+def test_restart_elevated_hardened_gate():
+    routes = _read("api/routes_system.py")
+    assert "Start-Process" in routes and "-Verb RunAs" in routes and "uac_cancelled" in routes
+    assert "def _ps_quote(" in routes
+    app = _read("src/App.tsx")
+    assert "restartError" in app and "success === false" in app
+    mic = _read("src/components/layout/MicBadge.tsx")
+    assert "sysErr" in mic and "setMicPowerMuted(muted).then" in mic
