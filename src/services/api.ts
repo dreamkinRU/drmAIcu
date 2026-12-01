@@ -725,6 +725,24 @@ export async function fetchSystemResources(): Promise<SystemResources | null> {
   }
 }
 
+export interface PushMainResult {
+  success: boolean;
+  pushed?: boolean;
+  head?: string;
+  count?: number;
+  note?: string;
+  error?: string;
+}
+
+export async function pushMain(): Promise<PushMainResult | null> {
+  try {
+    const res = await fetch('/api/updates/push-main', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export interface UpdateVersionsPayload {
   success: boolean;
   versions?: UpdateVersions;

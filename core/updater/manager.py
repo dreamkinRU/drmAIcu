@@ -293,6 +293,25 @@ def _version_tuple(value):
         return ()
 
 
+def _unpushed_commits():
+    """Local-only (no network): commits ahead of origin/<branch>; None on any error."""
+    try:
+        branch, _upstream, remote, remote_branch = _branch_and_upstream()
+        _validate_official_remote(remote)
+        track = "refs/remotes/%s/%s" % (remote, remote_branch)
+        count = int(_git_ok(["rev-list", "--count", "%s..HEAD" % track], timeout=10))
+        commits = []
+        if count > 0:
+            out = _git_ok(["rev-list", "--format=%H%x1f%s", "%s..HEAD" % track, "-n", "20"], timeout=10)
+            for line in out.splitlines():
+                sha, sep, subject = line.partition("\x1f")
+                if sep and re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
+                    commits.append({"sha": sha, "subject": subject})
+        return {"branch": branch, "track": track, "count": count, "commits": commits}
+    except Exception:
+        return None
+
+
 def _version_or_none(head):
     try:
         return _target_version(head)
@@ -864,6 +883,22 @@ class UpdateManager:
             with _REMOTE_REFRESH_LOCK:
                 _REMOTE_REFRESH["busy"] = False
 
+    def push_main(self):
+        """One-click push of local main to the official origin/main (origin-guarded at the route)."""
+        with _LOCK, _process_lock(), _repo_lock():
+            branch, _upstream, remote, remote_branch = _branch_and_upstream()
+            if branch != "main":
+                raise UpdateError("Текущая ветка: %s (нужна main)" % branch, "not_main_branch", 409)
+            if remote_branch != "main":
+                raise UpdateError("Upstream-ветка: %s (нужна main)" % remote_branch, "not_main_upstream", 409)
+            _validate_official_remote(remote)
+            head = _git_ok(["rev-parse", "HEAD"])
+            count = int(_git_ok(["rev-list", "--count", "refs/remotes/%s/main..HEAD" % remote], timeout=10))
+            if count <= 0:
+                return {"success": True, "pushed": False, "head": head, "count": 0, "note": "нечего пушить: HEAD == origin/main"}
+            _git_ok(["push", remote, "main:main"], timeout=60)
+            return {"success": True, "pushed": True, "head": head, "count": count}
+
     def versions(self, refresh_remote=False):
         """Read local version facts without waiting for the update operation lock.
         origin/main is a cached Git ref, not a fresh network query.
@@ -885,6 +920,7 @@ class UpdateManager:
             "installed": installed,
             "cached_remote": cached_remote,
             "frontend": _frontend_facts(),
+            "unpushed": _unpushed_commits(),
             "dates": {
                 "running": head_date,
                 "installed": head_date,

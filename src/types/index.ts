@@ -712,11 +712,19 @@ export interface UpdateVersionDates {
   cached_remote?: string | null;
 }
 
+export interface UnpushedCommits {
+  branch: string;
+  track: string;
+  count: number;
+  commits: { sha: string; subject: string }[];
+}
+
 export interface UpdateVersions {
   running?: string;
   installed?: string | null;
   cached_remote?: string | null;
   frontend?: UpdateFrontendFacts;
+  unpushed?: UnpushedCommits | null;
   dates?: UpdateVersionDates;
 }
 

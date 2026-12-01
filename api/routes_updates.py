@@ -94,6 +94,15 @@ def update_check(request: Request):
         return _error(exc)
 
 
+@router.post("/api/updates/push-main")
+async def update_push_main(request: Request):
+    try:
+        _check_local_browser_request(request)
+        return JSONResponse(await run_in_threadpool(manager.push_main))
+    except Exception as exc:
+        return _error(exc)
+
+
 @router.post("/api/updates/incoming")
 async def update_incoming(request: Request):
     try:

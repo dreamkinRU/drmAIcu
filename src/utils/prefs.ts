@@ -107,6 +107,30 @@ export function getSeenRemoteVersions(): string[] {
   }
 }
 
+const UNPUSHED_KEY = 'drmDismissedUnpushedHeads';
+
+export function getDismissedUnpushedHeads(): string[] {
+  try {
+    const raw = localStorage.getItem(UNPUSHED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter(x => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markUnpushedHeadDismissed(head: string): void {
+  const seen = getDismissedUnpushedHeads();
+  if (!seen.includes(head)) {
+    seen.push(head);
+    try {
+      localStorage.setItem(UNPUSHED_KEY, JSON.stringify(seen.slice(-20)));
+    } catch {
+      void 0;
+    }
+  }
+}
+
 export function markRemoteVersionSeen(version: string): void {
   const seen = getSeenRemoteVersions();
   if (!seen.includes(version)) {

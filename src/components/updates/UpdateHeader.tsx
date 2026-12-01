@@ -20,6 +20,8 @@ import {
 import type { UpdateStepView } from '../tabs/updatePresentation';
 import { POLL_INTERVALS } from '../../utils/constants';
 import { usePrefs } from '../../utils/prefs';
+import { t } from '../../i18n';
+import { pushMain } from '../../services/api';
 
 interface GroupRowProps {
   icon: string;
@@ -117,6 +119,17 @@ export default function UpdateHeader({
 
   const enabledBlocks = Object.values(prefs.blocks).filter(Boolean).length;
   const incoming = (journal?.incoming_commits || []).slice(0, 3);
+  const unpushed = versions?.unpushed ?? null;
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState('');
+  const onPushMain = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushMsg('');
+    const res = await pushMain();
+    setPushBusy(false);
+    setPushMsg(res?.success ? (res.pushed ? `\u2713 ${t('shell.pushedOk')} (${res.count})` : t('shell.nothingToPush')) : `\u2717 ${res?.error || t('shell.pushFailed')}`);
+  };
 
   return (
     <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
@@ -170,6 +183,34 @@ export default function UpdateHeader({
             </div>
           )}
         </GroupRow>
+
+        {unpushed && unpushed.count > 0 && (
+        <GroupRow
+          icon="↑"
+          title={`${t('shell.unpushed')}: ${unpushed.count}`}
+          accent="text-sky-400"
+          chip={{ text: unpushed.commits[0] ? unpushed.commits[0].sha.slice(0, 7) : `${unpushed.count}`, tone: 'warn' }}
+        >
+          <div className="space-y-1 max-h-32 overflow-y-auto">
+            {unpushed.commits.map(c => (
+              <div key={c.sha} className="text-[11px] font-mono text-gray-400 truncate" title={c.subject}>
+                <span className="text-sky-300">{c.sha.slice(0, 7)}</span> {c.subject}
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => void onPushMain()}
+              disabled={pushBusy}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold border border-sky-500/60 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 whitespace-nowrap"
+            >
+              {pushBusy ? '…' : `↑ ${t('shell.pushMain')}`}
+            </button>
+            {pushMsg && <span className={`text-[11px] font-mono ${pushMsg.startsWith('✓') ? 'text-emerald-300' : 'text-red-300'}`}>{pushMsg}</span>}
+          </div>
+        </GroupRow>
+        )}
 
         <GroupRow
           icon="⚛"

@@ -12,7 +12,7 @@ interface LiveMic {
 
 export default function MicBadge() {
   const [on, setOn] = useState(false);
-  const [denied, setDenied] = useState(false);
+  const [denied, setDenied] = useState<true | 'nodevice' | false>(false);
   const [level, setLevel] = useState(0);
   const liveRef = useRef<LiveMic | null>(null);
 
@@ -35,11 +35,24 @@ export default function MicBadge() {
 
   const start = useCallback(async () => {
     if (liveRef.current) return;
+    setDenied(false);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setDenied(true);
+      setOn(false);
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
       });
       const ctx = new AudioContext();
+      if (ctx.state === 'suspended') {
+        try {
+          await ctx.resume();
+        } catch {
+          void 0;
+        }
+      }
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
@@ -62,8 +75,9 @@ export default function MicBadge() {
       live.raf = window.requestAnimationFrame(tick);
       setDenied(false);
       setOn(true);
-    } catch {
-      setDenied(true);
+    } catch (err: any) {
+      const name = err?.name || '';
+      setDenied(name === 'NotFoundError' || name === 'OverconstrainedError' ? 'nodevice' : true);
       setOn(false);
       setLevel(0);
     }
@@ -86,7 +100,7 @@ export default function MicBadge() {
   }, [start, stopAll]);
 
   const pct = Math.round(level * 100);
-  const tooltip = denied ? t('shell.micDenied') : on ? t('shell.micOn') : t('shell.micOff');
+  const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : t('shell.micOff');
   const fillW = on ? Math.max(8, pct) : 0;
 
   return (

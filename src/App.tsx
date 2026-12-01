@@ -512,6 +512,38 @@ export default function App() {
       </TabLayout>
       </div>
 
+      {versionWatch.unpushedToast && (
+        <div className="fixed bottom-24 left-5 z-50 w-80 rounded-xl border border-sky-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-sm font-bold text-sky-300">
+              {t('toast.unpushed')} ({versionWatch.unpushedToast.count}) · {versionWatch.unpushedToast.head.slice(0, 7)}
+            </div>
+            <button type="button" onClick={versionWatch.dismissUnpushed} className="text-gray-500 hover:text-white text-sm leading-none">
+              ✕
+            </button>
+          </div>
+          <p className="text-xs text-gray-400">HEAD впереди origin/main — коммиты есть, пуша нет.</p>
+          {versionWatch.pushResult && (
+            <p className={`text-xs font-mono ${versionWatch.pushResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
+              {versionWatch.pushResult.success
+                ? (versionWatch.pushResult.pushed ? `✓ ${t('shell.pushedOk')} (${versionWatch.pushResult.count})` : t('shell.nothingToPush'))
+                : `✗ ${versionWatch.pushResult.error || t('shell.pushFailed')}`}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={versionWatch.dismissUnpushed} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
+              {t('toast.close')}
+            </button>
+            <button type="button" onClick={versionWatch.openUpdates} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
+              {t('toast.details')}
+            </button>
+            <button type="button" onClick={() => void versionWatch.doPushMain()} disabled={versionWatch.pushing} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-500/20 border border-sky-500/60 text-sky-300 hover:bg-sky-500/30 disabled:opacity-50">
+              {versionWatch.pushing ? '…' : `↑ ${t('toast.pushMain')}`}
+            </button>
+          </div>
+        </div>
+      )}
+
       {versionWatch.toastVersion && (
         <div className="fixed right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 }}>
           <div className="flex items-start justify-between gap-2">
