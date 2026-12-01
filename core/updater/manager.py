@@ -11,11 +11,14 @@ from version import VERSION as RUNNING_VERSION
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import stat
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from contextlib import contextmanager
 import uuid
 from datetime import datetime, timezone
@@ -28,6 +31,10 @@ _REMOTE_REFRESH_LOCK = threading.Lock()
 _REMOTE_REFRESH = {"ts": 0.0, "busy": False}
 _ALLOWED_REMOTE_HOST = "github.com"
 _ALLOWED_REMOTE_PATH = "/dreamkinRU/drmAIcu"
+_PR_LOCK = threading.Lock()
+_PR_CACHE = {"ts": 0.0, "busy": False, "data": None}
+_PR_MIN_INTERVAL = 120.0
+_REPO_SLUG = _ALLOWED_REMOTE_PATH.lstrip("/").removesuffix(".git")
 _JOURNAL_DIR = os.path.join(BASE, "data", "updater")
 _JOURNAL_PATH = os.path.join(_JOURNAL_DIR, "journal.json")
 _TIMEOUT = 180
@@ -310,6 +317,161 @@ def _unpushed_commits():
         return {"branch": branch, "track": track, "count": count, "commits": commits}
     except Exception:
         return None
+
+
+def _gh_run(args, timeout=20):
+    gh = shutil.which("gh")
+    if not gh:
+        return None
+    env = os.environ.copy()
+    env["GH_PROMPT_DISABLED"] = "1"
+    try:
+        proc = subprocess.run(
+            [gh] + [str(item) for item in args], cwd=BASE, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout, shell=False, env=env,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout or ""
+
+
+def _http_json(url, timeout=12):
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "drmAIcu-local-updater",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.load(response)
+
+
+def _pr_status_from_checks(checks):
+    if not checks:
+        return "none"
+    buckets = {bucket for _name, bucket in checks}
+    if buckets <= {"success", "neutral"}:
+        return "green"
+    if "failure" in buckets:
+        return "red"
+    return "pending"
+
+
+def _pr_entry(number, title, head, url, sha, checks):
+    return {
+        "number": number,
+        "title": str(title or "")[:200],
+        "head": str(head or ""),
+        "url": str(url or ""),
+        "sha": sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40,64}", sha) else None,
+        "checks": _pr_status_from_checks(checks),
+        "checks_list": [{"name": name, "bucket": bucket} for name, bucket in checks[:20]],
+    }
+
+
+def _prs_via_gh():
+    raw = _gh_run(["pr", "list", "--repo", _REPO_SLUG, "--state", "open", "--limit", "30",
+                   "--json", "number,title,headRefName,url,headRefOid"])
+    if raw is None:
+        return None
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(items, list):
+        return None
+    result = []
+    for item in items:
+        try:
+            number = int(item.get("number"))
+        except (TypeError, ValueError):
+            continue
+        checks = []
+        checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket"])
+        if checks_raw is not None:
+            try:
+                for chk in json.loads(checks_raw):
+                    bucket = str(chk.get("bucket") or "pending").lower()
+                    if bucket not in ("success", "failure", "pending", "neutral"):
+                        bucket = "pending"
+                    checks.append((str(chk.get("name") or "check"), bucket))
+            except ValueError:
+                checks = []
+        result.append(_pr_entry(number, item.get("title"), item.get("headRefName"),
+                                item.get("url"), item.get("headRefOid"), checks))
+    return result
+
+
+def _prs_via_api():
+    base = "https://api.github.com/repos/%s" % _REPO_SLUG
+    pulls = _http_json(base + "/pulls?state=open&per_page=30")
+    if not isinstance(pulls, list):
+        return None
+    result = []
+    for pull in pulls:
+        try:
+            number = int(pull.get("number"))
+        except (TypeError, ValueError):
+            continue
+        head = pull.get("head") or {}
+        sha = head.get("sha")
+        checks = []
+        if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40,64}", sha):
+            try:
+                runs = _http_json(base + "/commits/%s/check-runs?per_page=100" % sha)
+                for run in runs.get("check_runs", []):
+                    status = str(run.get("status") or "")
+                    conclusion = str(run.get("conclusion") or "").lower()
+                    if status != "completed":
+                        bucket = "pending"
+                    elif conclusion == "success":
+                        bucket = "success"
+                    elif conclusion in ("skipped", "neutral"):
+                        bucket = "neutral"
+                    elif conclusion in ("failure", "timed_out", "cancelled", "action_required"):
+                        bucket = "failure"
+                    else:
+                        bucket = "pending"
+                    checks.append((str(run.get("name") or "check"), bucket))
+            except Exception:
+                checks = []
+        result.append(_pr_entry(number, pull.get("title"), head.get("ref"),
+                                pull.get("html_url"), sha, checks))
+    return result
+
+
+def _list_open_prs():
+    try:
+        data = _prs_via_gh()
+        if data is not None:
+            return data
+        return _prs_via_api()
+    except Exception:
+        return None
+
+
+def _open_prs(force=False):
+    """Throttled, busy-guarded cache of open PRs with CI status; never raises, [] on failure."""
+    now = time.monotonic()
+    with _PR_LOCK:
+        if _PR_CACHE["busy"]:
+            return _PR_CACHE["data"] or []
+        if not force and _PR_CACHE["data"] is not None and (now - _PR_CACHE["ts"]) < _PR_MIN_INTERVAL:
+            return _PR_CACHE["data"]
+        _PR_CACHE["busy"] = True
+    try:
+        data = _list_open_prs()
+        with _PR_LOCK:
+            _PR_CACHE["ts"] = time.monotonic()
+            _PR_CACHE["data"] = data if data is not None else []
+            return _PR_CACHE["data"]
+    finally:
+        with _PR_LOCK:
+            _PR_CACHE["busy"] = False
 
 
 def _version_or_none(head):
@@ -899,6 +1061,42 @@ class UpdateManager:
             _git_ok(["push", remote, "main:main"], timeout=60)
             return {"success": True, "pushed": True, "head": head, "count": count}
 
+    def merge_pr(self, number):
+        """Merge an open, checks-green PR into local main and push to the official origin/main (origin-guarded at the route)."""
+        if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
+            raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
+        with _LOCK, _process_lock(), _repo_lock():
+            branch, _upstream, remote, remote_branch = _branch_and_upstream()
+            if branch != "main":
+                raise UpdateError("Текущая ветка: %s (нужна main)" % branch, "not_main_branch", 409)
+            if remote_branch != "main":
+                raise UpdateError("Upstream-ветка: %s (нужна main)" % remote_branch, "not_main_upstream", 409)
+            _validate_official_remote(remote)
+            if _git_ok(["status", "--porcelain"], timeout=10).strip():
+                raise UpdateError("Рабочее дерево не чистое — закоммитьте или stash перед слиянием PR.", "dirty_worktree", 409)
+            prs = _open_prs(force=True)
+            pr = next((item for item in prs if item.get("number") == number), None)
+            if pr is None:
+                raise UpdateError("PR #%d не открыт или недоступен." % number, "pr_not_open", 404)
+            if pr.get("checks") != "green":
+                raise UpdateError("PR #%d: проверки не зелёные (статус: %s) — сливать нельзя." % (number, pr.get("checks")), "pr_checks_not_green", 409)
+            _git_ok(["fetch", "--no-tags", remote, "pull/%d/head" % number], timeout=60)
+            sha = _git_ok(["rev-parse", "FETCH_HEAD"], timeout=10)
+            expected = pr.get("sha")
+            if expected and sha != expected:
+                raise UpdateError("HEAD PR #%d изменился на GitHub (%s != %s)." % (number, sha[:12], str(expected)[:12]), "pr_head_mismatch", 409)
+            title = re.sub(r"\s+", " ", str(pr.get("title") or "")).strip()[:180] or ("PR #%d" % number)
+            try:
+                _git_ok(["merge", "--no-ff", "FETCH_HEAD", "-m", "Merge PR #%d: %s" % (number, title)], timeout=120)
+            except UpdateError as exc:
+                try:
+                    _git_ok(["merge", "--abort"], timeout=10)
+                except UpdateError:
+                    pass
+                raise UpdateError("Не удалось слить PR #%d: %s" % (number, str(exc)[:400]), "merge_failed", 409)
+            _git_ok(["push", remote, "main:main"], timeout=60)
+            return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title}
+
     def versions(self, refresh_remote=False):
         """Read local version facts without waiting for the update operation lock.
         origin/main is a cached Git ref, not a fresh network query.
@@ -921,6 +1119,7 @@ class UpdateManager:
             "cached_remote": cached_remote,
             "frontend": _frontend_facts(),
             "unpushed": _unpushed_commits(),
+            "open_prs": _open_prs(),
             "dates": {
                 "running": head_date,
                 "installed": head_date,

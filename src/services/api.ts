@@ -743,6 +743,54 @@ export async function pushMain(): Promise<PushMainResult | null> {
   }
 }
 
+export interface MergePrResult {
+  success: boolean;
+  merged?: boolean;
+  pushed?: boolean;
+  number?: number;
+  head?: string;
+  title?: string;
+  error?: string;
+  code?: string;
+}
+
+export async function mergePr(number: number): Promise<MergePrResult | null> {
+  try {
+    const res = await fetch('/api/updates/merge-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export interface MicPowerState {
+  success: boolean;
+  supported?: boolean;
+  muted?: boolean | null;
+  device?: string | null;
+  error?: string;
+  code?: string;
+}
+
+export async function fetchMicPower(): Promise<MicPowerState | null> {
+  try {
+    const res = await fetch('/api/system/mic-power', { cache: 'no-store' });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function setMicPowerMuted(muted: boolean): Promise<MicPowerState | null> {
+  try {
+    const res = await fetch('/api/system/mic-mute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ muted }) });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export interface UpdateVersionsPayload {
   success: boolean;
   versions?: UpdateVersions;

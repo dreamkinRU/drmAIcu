@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
+import { setMicPowerMuted } from '../../services/api';
+import { isMicMuted, setMicMuted, onMicMuteChange } from '../../utils/micMute';
 
 interface LiveMic {
   stream: MediaStream;
@@ -46,6 +48,7 @@ export default function MicBadge() {
   const [on, setOn] = useState(false);
   const [denied, setDenied] = useState<true | 'nodevice' | false>(false);
   const [level, setLevel] = useState(0);
+  const [muted, setMuted] = useState(() => isMicMuted());
   const liveRef = useRef<LiveMic | null>(null);
 
   const stopAll = useCallback(() => {
@@ -118,7 +121,7 @@ export default function MicBadge() {
     (async () => {
       try {
         const perm = await navigator.permissions.query({ name: 'microphone' as PermissionName });
-        if (!cancelled && perm.state === 'granted') void start();
+        if (!cancelled && perm.state === 'granted' && !isMicMuted()) void start();
       } catch {
         void 0;
       }
@@ -129,15 +132,31 @@ export default function MicBadge() {
     };
   }, [start, stopAll]);
 
+  useEffect(() => onMicMuteChange((m) => {
+    setMuted(m);
+    if (m) stopAll();
+  }), [stopAll]);
+
   const pct = Math.round(level * 100);
-  const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : t('shell.micOff');
+  const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : muted ? t('shell.micMuted') : t('shell.micOff');
+  const onToggle = () => {
+    if (liveRef.current) {
+      setMicMuted(true);
+      stopAll();
+      void setMicPowerMuted(true);
+    } else {
+      setMicMuted(false);
+      void setMicPowerMuted(false);
+      void start();
+    }
+  };
   const fillW = on ? Math.max(8, pct) : 0;
 
   return (
     <Tooltip text={`${tooltip} · ${pct}%`} position="bottom">
       <button
         type="button"
-        onClick={() => (liveRef.current ? stopAll() : void start())}
+        onClick={onToggle}
         aria-pressed={on}
         aria-label={t('shell.mic')}
         className="flex items-center gap-1.5 w-[120px] h-6 px-2 rounded-md bg-[#0b0f19] select-none"

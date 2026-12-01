@@ -131,6 +131,31 @@ export function markUnpushedHeadDismissed(head: string): void {
   }
 }
 
+const PR_KEY = 'drmDismissedPrs';
+
+export function getDismissedPrs(): string[] {
+  try {
+    const raw = localStorage.getItem(PR_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter(x => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markPrDismissed(number: number): void {
+  const key = '#' + number;
+  const seen = getDismissedPrs();
+  if (!seen.includes(key)) {
+    seen.push(key);
+    try {
+      localStorage.setItem(PR_KEY, JSON.stringify(seen.slice(-20)));
+    } catch {
+      void 0;
+    }
+  }
+}
+
 export function markRemoteVersionSeen(version: string): void {
   const seen = getSeenRemoteVersions();
   if (!seen.includes(version)) {

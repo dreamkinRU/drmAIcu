@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isMicMuted, onMicMuteChange } from '../../utils/micMute';
 import DomainStatusPanel from '../ui/DomainStatusPanel';
 import type {
   VoiceAuditResponse,
@@ -213,8 +214,14 @@ export default function VoiceTab() {
     if (r.segment?.transcript) setText(r.segment.transcript);
   }, []);
 
+  useEffect(() => onMicMuteChange((m) => { if (m) stopMic(); }), []);
+
   const startMic = async () => {
     if (micRef.current) return;
+    if (isMicMuted()) {
+      setNotice('Микрофон полностью выключен бейджем в шапке консоли — включите его там');
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },

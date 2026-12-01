@@ -96,3 +96,38 @@ def test_mic_badge_multistage_getusermedia_fallback():
     assert "OverconstrainedError" in mic and "NotFoundError" in mic
     assert "NotAllowedError" in mic
     assert mic.index("channelCount") < mic.index("{ audio: true }")
+
+
+def test_pr_merge_feature_wired():
+    api = _read("src/services/api.ts")
+    assert "/api/updates/merge-pr" in api and "mergePr" in api
+    routes = _read("api/routes_updates.py")
+    assert '@router.post("/api/updates/merge-pr")' in routes
+    manager = _read("core/updater/manager.py")
+    assert "def merge_pr(self, number)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs()' in manager
+    watch = _read("src/hooks/useVersionWatch.ts")
+    assert "prToast" in watch and "doMergePr" in watch and "open_prs" in watch
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    assert "shell.prs" in header and "mergePr" in header and "shell.mergePrUpdate" in header
+    app = _read("src/App.tsx")
+    assert "prToast" in app and "toast.prGreen" in app
+    types = _read("src/types/index.ts")
+    assert "OpenPr" in types and "open_prs" in types
+    i18n = _read("src/i18n.ts")
+    assert "shell.mergedOk" in i18n and "toast.mergePr" in i18n
+
+
+def test_mic_system_mute_wired():
+    util = _read("src/utils/micMute.ts")
+    assert "BroadcastChannel" in util and "drmMicMuted" in util
+    mic = _read("src/components/layout/MicBadge.tsx")
+    assert "setMicMuted" in mic and "onMicMuteChange" in mic and "isMicMuted" in mic and "setMicPowerMuted" in mic
+    voice = _read("src/components/tabs/VoiceTab.tsx")
+    assert "isMicMuted" in voice and "onMicMuteChange" in voice
+    api = _read("src/services/api.ts")
+    assert "/api/system/mic-mute" in api and "/api/system/mic-power" in api
+    routes = _read("api/routes_system.py")
+    assert "@router.post('/api/system/mic-mute')" in routes and "@router.get('/api/system/mic-power')" in routes
+    assert "Disable-PnpDevice" in routes and "Enable-PnpDevice" in routes
+    i18n = _read("src/i18n.ts")
+    assert "shell.micMuted" in i18n
