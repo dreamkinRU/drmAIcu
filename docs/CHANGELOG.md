@@ -1,4 +1,11 @@
 # drmAIcu — История изменений
+## v4.1.12 — 01.12.2026 — микрофон: robust system unmute + UI-версии/подвал (PR #248, #249, #243)
+
+- **MIC-UNMUTE-ROBUST** (PR #248): системный unmute — шире PnP-фильтр (array/массив/\bmic\b), retry Enable-PnpDevice, post-check → `PARTIAL`/`reboot_required`, при unmute с admin — privacy-consent `ConsentStore\microphone=Allow`; UI-подсказка `shell.micReboot`; тесты +5
+- **UI-VERSION-LABELS-FOOTER-FIXED** (PR #249): история обновлений всегда показывает `vX.Y.Z` (резолв версий для short-hash `[0-9a-f]{7,64}`), хеш — только фолбэк `#sha`; footer зафиксирован `fixed` (UI-gate: никогда не скрывается при скролле)
+- **TAKEOVER-ORPHAN-REAP** (PR #243): launcher `--takeover` рипает собственных сирот на портах 8080/5173, таймаут с диагностикой портов/PID
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.12; бейджи 5 доков → 4.1.12 (R-175); ROADMAP §13 RELEASE-4.1.12
+
 
 ## v4.1.11 — 01.12.2026 — UAC-takeover hardening: без двойных окон и падений после рестарта с UAC (ветка vibe/takeover-hardening-c8d0a0)
 

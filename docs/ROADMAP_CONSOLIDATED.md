@@ -639,3 +639,4 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 7. `docs/roadmap/HANDOFF.md` — признан устаревшим (актуальное — `docs/HANDOFF.md`), не участвует.
 
 Конец документа. Append-only: новые записи — только вниз §13 и новые ID R-162+, существующие записи не переписываются (ADR-15).
+| RELEASE-4.1.12 | 01.12.2026 | Релиз v4.1.12: PR #248 (MIC-UNMUTE-ROBUST), PR #249 (UI-VERSION-LABELS-FOOTER-FIXED), PR #243 (TAKEOVER-ORPHAN-REAP) — version.py/package.json/package-lock.json → 4.1.12; бейджи 5 доков → 4.1.12 (R-175); CHANGELOG §v4.1.12 (CRLF) |
