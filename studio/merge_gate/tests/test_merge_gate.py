@@ -16,6 +16,9 @@ from merge_gate_workflow import (  # noqa: E402
     RegisterOtpInput,
     RegisterOtpOutput,
     RegisterOtpWorkflow,
+    VerifyOtpInput,
+    VerifyOtpOutput,
+    VerifyOtpWorkflow,
     _hash_otp,
     _otp_state_ok,
     _parse_exp,
@@ -39,6 +42,12 @@ def test_otp_state_failures():
     assert not ok
     ok, reason = _otp_state_ok(_state(pr=225), 226, "a" * 64, NOW)
     assert not ok and "pr:225" in reason
+    st = _state()
+    st["action"] = "push:vibe/foo"
+    ok, reason = _otp_state_ok(st, 226, "a" * 64, NOW, action="merge:236")
+    assert not ok and "action:" in reason
+    ok, _ = _otp_state_ok(st, 226, "a" * 64, NOW, action="push:vibe/foo")
+    assert ok
     ok, reason = _otp_state_ok(_state(exp=NOW - timedelta(minutes=1)), 226, "a" * 64, NOW)
     assert not ok and "expired" in reason
     ok, reason = _otp_state_ok(_state(), 226, "", NOW)
@@ -90,6 +99,18 @@ def test_workflows_registered():
     assert spec3.name == "register_otp", spec3.name
     assert spec3.input_schema["title"] == "RegisterOtpInput"
     assert spec3.output_schema["title"] == "RegisterOtpOutput"
+    spec4 = workflows.get_workflow_definition(VerifyOtpWorkflow)
+    assert spec4.name == "verify_otp", spec4.name
+    assert spec4.input_schema["title"] == "VerifyOtpInput"
+    assert spec4.output_schema["title"] == "VerifyOtpOutput"
+
+
+def test_verify_otp_output_has_no_secret():
+    inp = VerifyOtpInput(action="merge:236", otp="x" * 64)
+    assert inp.action == "merge:236"
+    out = VerifyOtpOutput(ok=True, reason="ok and burned", action="merge:236")
+    dumped = out.model_dump()
+    assert "otp" not in dumped and "otp" not in VerifyOtpOutput.model_fields
 
 
 def test_issue_otp_output_never_carries_secret():

@@ -62,6 +62,7 @@ class RegisterOtpInput(BaseModel):
     pr: int = Field(ge=1)
     otp_hash: str = ""  # sha256 hex от OTP, сгенерированного локально владельцем
     ttl_minutes: int = Field(default=DEFAULT_TTL_MINUTES, ge=1, le=1440)
+    action: str = "merge"  # например "merge:236" или "push:vibe/foo"
 
 
 class RegisterOtpOutput(BaseModel):
@@ -71,6 +72,17 @@ class RegisterOtpOutput(BaseModel):
     exp: str
     state_repo: str
     state_path: str
+
+
+class VerifyOtpInput(BaseModel):
+    action: str = "merge"
+    otp: str = ""
+
+
+class VerifyOtpOutput(BaseModel):
+    ok: bool
+    reason: str
+    action: str
 
 
 def _hash_otp(otp: str) -> str:
@@ -84,11 +96,13 @@ def _parse_exp(exp: Any) -> Optional[datetime]:
         return None
 
 
-def _otp_state_ok(state: Any, pr: int, otp: str, now: datetime) -> tuple[bool, str]:
+def _otp_state_ok(state: Any, pr: int, otp: str, now: datetime, action: Optional[str] = None) -> tuple[bool, str]:
     if not isinstance(state, dict):
         return False, "otp state unreadable"
     if state.get("pr") != pr:
         return False, f"OTP is bound to pr:{state.get('pr')} (expected pr:{pr})"
+    if action is not None and state.get("action", "merge") != action:
+        return False, f"OTP is bound to action:{state.get('action')} (expected action:{action})"
     exp_dt = _parse_exp(state.get("exp"))
     if exp_dt is None:
         return False, "otp state exp unparsable"
@@ -180,7 +194,7 @@ async def mint_otp(pr: int, ttl_minutes: int) -> dict:
 
 
 @workflows.activity(name="register_otp_hash")
-async def register_otp_hash(pr: int, otp_hash: str, ttl_minutes: int) -> dict:
+async def register_otp_hash(pr: int, otp_hash: str, ttl_minutes: int, action: str = "merge") -> dict:
     if not (os.environ.get("MERGE_BOT_TOKEN") or "").strip():
         raise RuntimeError("MERGE_BOT_TOKEN missing")
     h = (otp_hash or "").strip().lower()
@@ -188,10 +202,26 @@ async def register_otp_hash(pr: int, otp_hash: str, ttl_minutes: int) -> dict:
         raise RuntimeError("otp_hash must be a 64-char sha256 hex digest of your locally generated OTP")
     now = datetime.now(timezone.utc)
     exp = now + timedelta(minutes=ttl_minutes)
-    state = {"hash": h, "pr": pr, "exp": exp.isoformat()}
+    state = {"hash": h, "pr": pr, "exp": exp.isoformat(), "action": action or "merge"}
     async with _client() as c:
         await _write_otp_state(c, state)
     return {"ok": True, "reason": "registered", "pr": pr, "exp": exp.isoformat(), "state_repo": OTP_STATE_REPO, "state_path": OTP_STATE_PATH}
+
+
+@workflows.activity(name="verify_otp")
+async def verify_otp(action: str, otp: str) -> dict:
+    """Gate for serious agent actions (push/commit/merge/delete): hash + action + TTL match, then burn (single-use)."""
+    if not (os.environ.get("MERGE_BOT_TOKEN") or "").strip():
+        return {"ok": False, "reason": "MERGE_BOT_TOKEN missing"}
+    now = datetime.now(timezone.utc)
+    async with _client() as c:
+        state, _ = await _read_otp_state(c)
+        pr = state.get("pr") if isinstance(state, dict) else None
+        ok, reason = _otp_state_ok(state, pr if isinstance(pr, int) else 0, otp, now, action=action)
+        if not ok:
+            return {"ok": False, "reason": reason}
+        await burn_otp()
+    return {"ok": True, "reason": "ok and burned"}
 
 
 @workflows.activity(name="verify_gate")
@@ -260,10 +290,21 @@ class RegisterOtpWorkflow:
     @workflows.workflow.entrypoint
     async def run(self, inp: RegisterOtpInput) -> RegisterOtpOutput:
         try:
-            out = await register_otp_hash(inp.pr, inp.otp_hash, inp.ttl_minutes)
+            out = await register_otp_hash(inp.pr, inp.otp_hash, inp.ttl_minutes, inp.action)
             return RegisterOtpOutput(**out)
         except Exception as e:
             return RegisterOtpOutput(ok=False, reason=f"register_otp failed: {e}", pr=inp.pr, exp="", state_repo=OTP_STATE_REPO, state_path=OTP_STATE_PATH)
+
+
+@workflows.workflow.define(name="verify_otp")
+class VerifyOtpWorkflow:
+    @workflows.workflow.entrypoint
+    async def run(self, inp: VerifyOtpInput) -> VerifyOtpOutput:
+        try:
+            v = await verify_otp(inp.action, inp.otp)
+            return VerifyOtpOutput(ok=bool(v.get("ok")), reason=str(v.get("reason", "")), action=inp.action)
+        except Exception as e:
+            return VerifyOtpOutput(ok=False, reason=f"error: {e}", action=inp.action)
 
 
 @workflows.workflow.define(name="merge_gate")
