@@ -25,6 +25,3 @@ python -m pytest tests -q
 
 ## Поток данных
 `verify_gate` (MERGE_BOT_TOKEN + MERGE_OTP + reviews + check-runs; fail-closed) → `do_merge` (`PUT /pulls/{n}/merge`, merge method) → `MergeGateOutput{merged, reason, merge_sha, approver}`.
-
-## Live test
-- merge_gate боевой прогон через PR (owner approve + OTP).
