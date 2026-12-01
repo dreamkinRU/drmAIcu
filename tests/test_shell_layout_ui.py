@@ -209,3 +209,22 @@ def test_takeover_hardening_wired():
     assert "if not os.path.exists(elevated_flag):" in mgr
     routes = _read("api/routes_system.py")
     assert "if not os.path.exists(ELEVATED_RESTART_FLAG):" in routes
+
+
+def test_footer_always_fixed_never_hidden_on_scroll():
+    footer = _read("src/components/layout/Footer.tsx")
+    assert "fixed bottom-0 left-0 right-0" in footer
+    assert "addEventListener('scroll'" not in footer and 'addEventListener("scroll"' not in footer
+    assert "onscroll" not in footer
+    app = _read("src/App.tsx")
+    assert "<Footer" in app
+
+
+def test_history_shows_versions_not_bare_hashes():
+    hist = _read("src/components/updates/UpdateHistorySection.tsx")
+    assert "v${item.current_version}" in hist and "v${item.target_version}" in hist
+    assert "#${item.remote_head.slice(0, 8)}" in hist
+    rep = _read("src/components/updates/UpdateReport.tsx")
+    assert "v${item.current_version}" in rep and "v${item.target_version}" in rep
+    mgr = _read("core/updater/manager.py")
+    assert 're.fullmatch(r"[0-9a-f]{7,64}", head)' in mgr
