@@ -772,6 +772,9 @@ export interface MicPowerState {
   devices?: { name: string; ok: boolean }[];
   error?: string;
   code?: string;
+  partial?: boolean;
+  reboot_required?: boolean;
+  privacy?: string | null;
 }
 
 export async function fetchMicPower(): Promise<MicPowerState | null> {
