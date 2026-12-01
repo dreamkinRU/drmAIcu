@@ -26,6 +26,7 @@ def test_mic_power_state_non_windows(monkeypatch):
 
 def test_mic_power_state_parses_json(monkeypatch):
     monkeypatch.setattr(rs.sys, "platform", "win32")
+    monkeypatch.setattr(rs, "_is_admin", lambda: False)
     payload = '{"supported":true,"muted":false,"device":"Mic (USB)","devices":[{"name":"Mic (USB)","ok":true},{"name":"Mic (BT)","ok":false}]}'
     monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: (payload, 0))
     state = rs.mic_power_state()
