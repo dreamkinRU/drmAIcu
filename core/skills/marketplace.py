@@ -668,15 +668,32 @@ class Marketplace:
             ts = time.strftime('%Y-%m-%dT%H:%M:%S')
             entry['rolled_back'] = {'from_package': pid, 'restored_rev': r.get('restored_rev'),
                                     'at': ts, 'reason': str(reason or '')}
+            # index должен отражать восстановленную версию, иначе verify_installed увидит mismatch
+            restored = r.get('restored_rev')
+            if restored:
+                entry['version'] = restored
+                try:
+                    sp = mgr.skill_path(name)
+                    files = {}
+                    for rel in (SKILL_MD, TOOL_SCHEMA):
+                        fp = os.path.join(sp, rel)
+                        if os.path.isfile(fp) and not is_link_or_reparse(fp):
+                            with open(fp, 'rb') as f:
+                                files[rel] = _sha256_bytes(f.read())
+                    if files:
+                        entry['files'] = files
+                except (ValueError, OSError):
+                    pass
             try:
                 self._save_packages(packages)
             except Exception as e:
                 return {'success': False, 'code': 'storage_error', 'error': str(e)[:200]}
         _audit(self.base, {'event': 'rollback_package', 'package_id': pid, 'name': name,
                           'restored_rev': r.get('restored_rev'), 'reason': str(reason or '')})
+        verify = self.verify_installed(pid, mgr=mgr)
         return {'success': True, 'package_id': pid, 'name': name,
                 'restored_rev': r.get('restored_rev'), 'rolled_back': entry['rolled_back'],
-                'skill': r.get('skill')}
+                'skill': r.get('skill'), 'verify': verify}
     # ------------------------------------------------------------- R-181 (lane58, issue #232): verify/rollback_pack + review-token install/update
 
 
@@ -705,6 +722,10 @@ class Marketplace:
         revoked_ids, revoked_names = rev
         name = entry.get('name') or ''
         pid_revoked = pid in revoked_ids or name in revoked_names
+        if pid_revoked:
+            # revoked-пакет отсутствует в index: verify fail-closed как not_found
+            return {'success': False, 'code': 'not_found',
+                    'error': 'package not in marketplace index: %s' % package_id}
         expected = entry.get('files') if isinstance(entry.get('files'), dict) else {}
         rec = mgr.get(name) if name else None
         installed = rec is not None
