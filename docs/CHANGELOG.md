@@ -1,5 +1,11 @@
 # drmAIcu — История изменений
 
+## v4.1.7 — 30.11.2026 — нет горизонтальной полосы таймера в мастере обновления; системный mute микрофона выключает ВСЕ устройства записи — ветка vibe/fix-timer-mic-c8d0a0
+
+- **UI-NO-TIMER-BAR**: из «Мастер обновления drmAIcu» убран верхний горизонтальный бар обратного отсчёта автопроверки (2px progressbar); остался текст «следующая проверка через N с»; UI-гейты переведены на отсутствие полосы
+- **UI-MIC-MUTE-ALL-DEVICES**: системный mute микрофона теперь выключает/включает ВСЕ PnP-устройства записи (все классы, имя микрофон/microphone), а не первое в AudioEndpoint; query отдаёт devices[]; фронт: start() не открывает микрофон при isMicMuted(), track.onended → stopAll/stopMic (выключение устройства в системе сразу глушит бейдж и Voice)
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.7; бейджи 5 доков → 4.1.7 (R-175)
+
 ## v4.1.6 — 30.11.2026 — микрофон: каскадный захват + полное системное отключение; PR-merge в автоапдейтере — ветки vibe/mic-fix-c8d0a0 + vibe/pr-merge-ui-c8d0a0 + vibe/mic-system-mute-c8d0a0
 
 - **UI-MIC-FALLBACK**: MicBadge — каскадный getUserMedia (жёсткие constraints → plain `{ audio: true }` → перебор audioinput по `deviceId`); «микрофон не найден» — только если ни один захват не удался; NotAllowedError — сразу отказ
