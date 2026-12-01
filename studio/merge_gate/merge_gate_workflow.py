@@ -212,7 +212,7 @@ async def burn_otp() -> dict:
         f = await _get(c, f"/repos/{OTP_STATE_REPO}/contents/{OTP_STATE_PATH}", {"ref": branch})
         if not isinstance(f, dict) or not f.get("sha"):
             return {"burned": False, "reason": "otp state file not found"}
-        r = await c.delete(f"/repos/{OTP_STATE_REPO}/contents/{OTP_STATE_PATH}", json={"message": "merge_gate: burn used otp", "sha": f["sha"], "branch": branch})
+        r = await c.request("DELETE", f"/repos/{OTP_STATE_REPO}/contents/{OTP_STATE_PATH}", json={"message": "merge_gate: burn used otp", "sha": f["sha"], "branch": branch})
     return {"burned": r.status_code == 200, "reason": f"HTTP {r.status_code}"}
 
 
