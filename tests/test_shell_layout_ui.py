@@ -86,3 +86,13 @@ def test_unpushed_push_feature_wired():
     assert "shell.unpushed" in header and "pushMain" in header
     app = _read("src/App.tsx")
     assert "unpushedToast" in app and "toast.pushMain" in app and "toast.details" in app
+
+
+def test_mic_badge_multistage_getusermedia_fallback():
+    mic = _read("src/components/layout/MicBadge.tsx")
+    assert "acquireMicStream" in mic
+    assert "{ audio: true }" in mic
+    assert "enumerateDevices" in mic and "deviceId" in mic and "exact" in mic
+    assert "OverconstrainedError" in mic and "NotFoundError" in mic
+    assert "NotAllowedError" in mic
+    assert mic.index("channelCount") < mic.index("{ audio: true }")

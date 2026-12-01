@@ -10,6 +10,38 @@ interface LiveMic {
   buf: Uint8Array<ArrayBuffer>;
 }
 
+const isHardDeny = (err: any) => err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
+
+async function acquireMicStream(): Promise<MediaStream> {
+  const md = navigator.mediaDevices;
+  try {
+    return await md.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    });
+  } catch (err: any) {
+    if (isHardDeny(err)) throw err;
+  }
+  try {
+    return await md.getUserMedia({ audio: true });
+  } catch (err: any) {
+    if (isHardDeny(err)) throw err;
+  }
+  let inputs: MediaDeviceInfo[] = [];
+  try {
+    inputs = (await md.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId);
+  } catch {
+    inputs = [];
+  }
+  for (const dev of inputs) {
+    try {
+      return await md.getUserMedia({ audio: { deviceId: { exact: dev.deviceId } } });
+    } catch (err: any) {
+      if (isHardDeny(err)) throw err;
+    }
+  }
+  throw new DOMException('no usable microphone', 'NotFoundError');
+}
+
 export default function MicBadge() {
   const [on, setOn] = useState(false);
   const [denied, setDenied] = useState<true | 'nodevice' | false>(false);
@@ -42,9 +74,7 @@ export default function MicBadge() {
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-      });
+      const stream = await acquireMicStream();
       const ctx = new AudioContext();
       if (ctx.state === 'suspended') {
         try {
