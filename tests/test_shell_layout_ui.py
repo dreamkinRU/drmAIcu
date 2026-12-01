@@ -161,3 +161,14 @@ def test_restart_elevated_hardened_gate():
     assert "restartError" in app and "success === false" in app
     mic = _read("src/components/layout/MicBadge.tsx")
     assert "sysErr" in mic and "setMicPowerMuted(muted).then" in mic
+
+
+def test_mic_admin_hint_wired():
+    routes = _read("api/routes_system.py")
+    assert "гарнитура" in routes and "headset" in routes and "'admin': _is_admin()" in routes
+    mic = _read("src/components/layout/MicBadge.tsx")
+    assert "micNeedsAdmin" in mic and "r.admin === false" in mic
+    api = _read("src/services/api.ts")
+    assert "admin?: boolean" in api and "devices?" in api
+    i18n = _read("src/i18n.ts")
+    assert i18n.count("shell.micNeedsAdmin") == 2

@@ -21,7 +21,7 @@ def test_mic_power_script_verbs():
 def test_mic_power_state_non_windows(monkeypatch):
     monkeypatch.setattr(rs.sys, "platform", "linux")
     state = rs.mic_power_state()
-    assert state["supported"] is False and state["muted"] is None and state["devices"] == []
+    assert state["supported"] is False and state["muted"] is None and state["devices"] == [] and state["admin"] is False
 
 
 def test_mic_power_state_parses_json(monkeypatch):
@@ -31,6 +31,18 @@ def test_mic_power_state_parses_json(monkeypatch):
     state = rs.mic_power_state()
     assert state["supported"] is True and state["muted"] is False and state["device"] == "Mic (USB)"
     assert state["devices"] == [{"name": "Mic (USB)", "ok": True}, {"name": "Mic (BT)", "ok": False}]
+    assert state["admin"] is False
+
+
+def test_mic_power_filter_matches_headsets_and_admin_hint(monkeypatch):
+    script = rs._mic_power_script("mute")
+    assert "гарнитура" in script and "headset" in script
+    monkeypatch.setattr(rs.sys, "platform", "win32")
+    monkeypatch.setattr(rs, "_is_admin", lambda: False)
+    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=30: ("ERR:Access is denied", 4))
+    res = rs.mic_power_set(True)
+    assert res["code"] == "ps_failed" and res["admin"] is False
+    assert "UAC" in res["error"]
 
 
 def test_mic_power_script_covers_all_classes_and_devices():
