@@ -1,5 +1,10 @@
 # drmAIcu — История изменений
 
+## v4.1.10 — 01.12.2026 — перезапуск после автообновления с UAC (ветка vibe/updates-restart-elevated-c8d0a0)
+
+- **UI-UPDATES-RESTART-ELEVATED**: POST /api/updates/restart → request_restart() на win32 без admin → core/win_elev.elevated_relaunch (Start-Process -Verb RunAs + ShellExecuteW runas, SE_ERR_CANCELLED=1223 → uac_cancelled): успех → restart-elevated.flag + takeover с admin, отмена → 409 без флагов; routes_system — обёртки _win_elev; тесты +4, UI-gate +1
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.10; бейджи 5 доков → 4.1.10 (R-175); ROADMAP §13 RELEASE-4.1.10
+
 ## v4.1.9 — 01.12.2026 — диагностика системного mute микрофона (admin/devices, подсказка UAC) + детали открытых PR (даты, области влияния) + фикс битой иконки — ветки vibe/mic-admin-hint-c8d0a0 + vibe/pr-areas-c8d0a0
 
 - **SECURITY-CLEANUP (01.12.2026):** удалены публичные репо `slick`, `Xash3D-Emscripten`, `cheat-engine`, `Huawei-Unlock-Tool`, `AHK-Rare`, `CCTV`; `shakrdp`/`AkatsukiRDP` ToS-blocked — пропускаем; `MERGE_OTP` отвязан от деплоя `drmaicu-merge-gate` (остался только `MERGE_BOT_TOKEN`); org-hardening (invite-only/2FA) закрыт по решению owner; приватизация публичных репо отменена.
@@ -1156,3 +1161,4 @@
 - **UI-PR-AREAS** (30.11.2026 — ветка `vibe/pr-areas-c8d0a0`): иконка 🔀 в блоке «Открытые PR» больше не битая (настоящий символ вместо \u-эскейпа в JSX-атрибуте); у каждого PR — даты created/updated и чипы областей влияния (бэк/фронт/дизайн/обновления/доки/merge-gate) по списку изменённых файлов + «обновлён … МСК»; тесты +2, UI-gate +1
 - **UI-MIC-ADMIN-HINT** (30.11.2026 — ветка `vibe/mic-admin-hint-c8d0a0`): диагностика системного mute: `admin`+`devices[]` в ответах /api/system/mic-*, фильтр PnP шире (гарнитуры/headset), при ps_failed без admin — подсказка про Рестарт (UAC) прямо в ответе и в тултипе бейджа микрофона; тесты +1, UI-gate +1
 - **CI-TEST-WIN-ADMIN** (01.12.2026 — ветка `vibe/fix-mic-test-win-c8d0a0`): тест-фикс после red CI v4.1.9 на windows-latest — `test_mic_power_state_parses_json` стаблит `_is_admin` (на windows-раннерах GitHub процесс admin, assert падал); тест теперь платформо-независим
+- **UI-UPDATES-RESTART-ELEVATED** (01.12.2026 — `vibe/updates-restart-elevated-c8d0a0`): перезапуск после автообновления (POST /api/updates/restart) на win32 без admin теперь также идёт через UAC: новый core/win_elev.py (is_admin/ps_quote/elevated_relaunch: Start-Process -Verb RunAs + фолбэк ShellExecuteW runas, отмена UAC = 409 uac_cancelled без флагов), при успехе — restart-elevated.flag + takeover с правами admin; api/routes_system.py — обёртки _win_elev; тесты +4, UI-gate +1^M

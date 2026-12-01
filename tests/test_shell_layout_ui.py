@@ -139,8 +139,10 @@ def test_mic_system_mute_wired():
 
 def test_restart_elevated_wired():
     routes = _read("api/routes_system.py")
-    assert "@router.get('/api/system/elevation')" in routes and "ShellExecuteW" in routes and "'runas'" in routes
+    assert "@router.get('/api/system/elevation')" in routes and "_win_elev" in routes
     assert "restart-elevated.flag" in routes and "def _is_admin(" in routes and "def _elevated_relaunch(" in routes
+    we = _read("core/win_elev.py")
+    assert "ShellExecuteW" in we and '"runas"' in we and "def is_admin(" in we and "def elevated_relaunch(" in we
     sup = _read("launcher_supervisor.py")
     assert "--takeover" in sup and "ELEVATED_FLAG" in sup
     bat = _read("launcher.bat")
@@ -155,8 +157,9 @@ def test_restart_elevated_wired():
 
 def test_restart_elevated_hardened_gate():
     routes = _read("api/routes_system.py")
-    assert "Start-Process" in routes and "-Verb RunAs" in routes and "uac_cancelled" in routes
-    assert "def _ps_quote(" in routes
+    assert "def _ps_quote(" in routes and "_win_elev.ps_quote" in routes and "_win_elev.elevated_relaunch" in routes
+    we = _read("core/win_elev.py")
+    assert "Start-Process" in we and "-Verb RunAs" in we and "uac_cancelled" in we and "1223" in we
     app = _read("src/App.tsx")
     assert "restartError" in app and "success === false" in app
     mic = _read("src/components/layout/MicBadge.tsx")
@@ -185,3 +188,12 @@ def test_mic_admin_hint_wired():
     assert "admin?: boolean" in api and "devices?" in api
     i18n = _read("src/i18n.ts")
     assert i18n.count("shell.micNeedsAdmin") == 2
+
+
+def test_updates_restart_elevated_wired():
+    mgr = _read("core/updater/manager.py")
+    assert "win_elev" in mgr and "restart-elevated.flag" in mgr and "elevated_relaunch(BASE)" in mgr
+    we = _read("core/win_elev.py")
+    assert "def is_admin(" in we and "def elevated_relaunch(" in we and "Start-Process" in we and "-Verb RunAs" in we
+    routes = _read("api/routes_system.py")
+    assert "_win_elev" in routes and "def _elevated_relaunch(" in routes
