@@ -18,6 +18,17 @@ OTP генерируется **локально владельцем** и не �
 
 Негатив: wrong/expired OTP, другой pr, закрытый PR, red checks → `{merged: false, reason}`.
 
+## Action gate: OTP на экране владельца для серьёзных действий (push/commit/merge/delete)
+Утилита владельца `tools/otp_display.py` генерирует код **локально** и показывает его крупно в терминале (твой монитор). В state-репо и в Studio уходит только sha256.
+
+```bash
+python tools/otp_display.py issue --action merge:236 --ttl 15 --register   # код на экране, хеш в state-репо
+python tools/otp_display.py show                                          # повторить код на экране
+python tools/otp_display.py clear                                         # стереть локальный кэш
+```
+
+Агент при серьёзном действии (push/commit/merge/delete) запрашивает код в чате; владелец вводит его с экрана. Проверка — workflow `verify_otp {action, otp}`: сверка sha256 + action + TTL, затем burn (single-use). Без валидного кода действие не выполняется.
+
 ## Локально
 ```bash
 pip install -r requirements.txt
