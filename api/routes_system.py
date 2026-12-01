@@ -393,7 +393,10 @@ def _get_vram_used_gb():
 
 _MIC_POWER_ACTIONS = ('query', 'mute', 'unmute')
 _MIC_PNP_FILTER = ("$ds = @(Get-PnpDevice -ErrorAction SilentlyContinue | "
-                   "Where-Object { $_.Present -and $_.FriendlyName -match '(?i)микрофон|microphone|гарнитура|headset' }); ")
+                   "Where-Object { $_.Present -and $_.FriendlyName -match '(?i)микрофон|microphone|гарнитура|headset|массив|\\barray\\b|\\bmic\\b' }); ")
+_MIC_PRIVACY_PATH = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"
+_MIC_PRIVACY_ALLOW = ("try { $p='%s'; if (-not (Test-Path $p)) { New-Item -Path $p -Force -ErrorAction Stop | Out-Null }; "
+                      "Set-ItemProperty -Path $p -Name 'Value' -Value 'Allow' -ErrorAction Stop } catch {}" % _MIC_PRIVACY_PATH)
 
 
 def _mic_power_script(action):
@@ -402,16 +405,24 @@ def _mic_power_script(action):
     if action not in _MIC_POWER_ACTIONS:
         raise ValueError('bad mic-power action')
     if action == 'query':
-        body = ("if ($ds.Count -eq 0) { Write-Output '{\"supported\":false,\"muted\":null,\"device\":null,\"devices\":[]}'; exit 0 }; "
+        body = ("if ($ds.Count -eq 0) { Write-Output '{\"supported\":false,\"muted\":null,\"device\":null,\"devices\":[],\"privacy\":null}'; exit 0 }; "
                 "$devices = @($ds | ForEach-Object { [pscustomobject]@{ name = ($_.FriendlyName -replace '[^\x20-\x7E]', '?'); ok = ($_.Status -eq 'OK') } }); "
                 "$active = @($devices | Where-Object { $_.ok }).Count; "
-                "[pscustomobject]@{ supported = $true; muted = ($active -eq 0); device = $devices[0].name; devices = $devices } | ConvertTo-Json -Compress")
+                "$privacy = (Get-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue).Value; " % _MIC_PRIVACY_PATH +
+                "[pscustomobject]@{ supported = $true; muted = ($active -eq 0); device = $devices[0].name; devices = $devices; privacy = $privacy } | ConvertTo-Json -Compress")
     else:
         verb = 'Disable-PnpDevice' if action == 'mute' else 'Enable-PnpDevice'
+        op = 'eq' if action == 'mute' else 'ne'
         body = ("if ($ds.Count -eq 0) { Write-Output 'NO_DEVICE'; exit 3 }; "
-                "$targets = @($ds | Where-Object { $_.Status -%s 'OK' }); " % ('eq' if action == 'mute' else 'ne') +
-                "try { foreach ($d in $targets) { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop }; Write-Output 'OK' } " % verb +
-                "catch { Write-Output ('ERR:' + $_.Exception.Message); exit 4 }")
+                "$ids = @($ds.InstanceId); "
+                "$targets = @($ds | Where-Object { $_.Status -%s 'OK' }); " % op +
+                "try { "
+                "foreach ($d in $targets) { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop }; "
+                "Start-Sleep -Milliseconds 700; "
+                "foreach ($d in $targets) { try { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction SilentlyContinue } catch {} }; "
+                "$still = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.Present -and ($ids -contains $_.InstanceId) -and $_.Status -%s 'OK' }).Count; " % (verb, verb, op) +
+                "if ($still -gt 0) { Write-Output 'PARTIAL' } else { Write-Output 'OK' } "
+                "} catch { Write-Output ('ERR:' + $_.Exception.Message); exit 4 }")
     return "$ErrorActionPreference='Stop'; " + _MIC_PNP_FILTER + body
 
 
@@ -430,10 +441,10 @@ def _run_powershell(script, timeout=20):
 def mic_power_state():
     """win32: статусы ВСЕХ PnP-устройств записи (микрофоны). Не win32 — supported=False."""
     if sys.platform != 'win32':
-        return {'supported': False, 'muted': None, 'device': None, 'devices': [], 'admin': False}
+        return {'supported': False, 'muted': None, 'device': None, 'devices': [], 'admin': False, 'privacy': None}
     out = _run_powershell(_mic_power_script('query'), timeout=20)
     if not out:
-        return {'supported': True, 'muted': None, 'device': None, 'devices': [], 'admin': _is_admin(), 'error': 'powershell_unavailable'}
+        return {'supported': True, 'muted': None, 'device': None, 'devices': [], 'admin': _is_admin(), 'privacy': None, 'error': 'powershell_unavailable'}
     text = out[0]
     try:
         data = json.loads(text.splitlines()[-1])
@@ -444,9 +455,10 @@ def mic_power_state():
             'device': data.get('device'),
             'devices': [{'name': str(d.get('name')), 'ok': bool(d.get('ok'))} for d in devices if isinstance(d, dict)][:20],
             'admin': _is_admin(),
+            'privacy': data.get('privacy'),
         }
     except (ValueError, IndexError, AttributeError):
-        return {'supported': True, 'muted': None, 'device': None, 'devices': [], 'admin': _is_admin(), 'error': text[-200:]}
+        return {'supported': True, 'muted': None, 'device': None, 'devices': [], 'admin': _is_admin(), 'privacy': None, 'error': text[-200:]}
 
 
 def mic_power_set(muted):
@@ -456,13 +468,18 @@ def mic_power_set(muted):
         return {'success': False, 'code': 'not_windows', 'error': 'Системное отключение микрофона доступно только на Windows.', 'supported': False, 'admin': False}
     admin = _is_admin()
     action = 'mute' if muted else 'unmute'
-    out = _run_powershell(_mic_power_script(action), timeout=30)
+    script = _mic_power_script(action)
+    if action == 'unmute' and admin:
+        script += ' ' + _MIC_PRIVACY_ALLOW
+    out = _run_powershell(script, timeout=30)
     if not out:
         return {'success': False, 'code': 'powershell_unavailable', 'error': 'PowerShell недоступен.', 'supported': True, 'admin': admin}
     text, _code = out
     last = text.splitlines()[-1] if text else ''
     if last == 'OK':
         return {'success': True, 'muted': bool(muted), 'supported': True, 'admin': admin, **mic_power_state()}
+    if last == 'PARTIAL':
+        return {'success': True, 'partial': True, 'reboot_required': action == 'unmute', 'muted': bool(muted), 'supported': True, 'admin': admin, **mic_power_state()}
     if last == 'NO_DEVICE':
         return {'success': False, 'code': 'no_device', 'error': 'Устройства записи (микрофоны) не найдены в PnP.', 'supported': True, 'admin': admin}
     err = last[:300] or text[-300:]

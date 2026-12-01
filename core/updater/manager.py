@@ -45,10 +45,11 @@ _TERMINAL_STATES = {"IDLE", "COMPLETED", "FAILED"}
 
 
 class UpdateError(RuntimeError):
-    def __init__(self, message, code="update_error", status=409):
+    def __init__(self, message, code="update_error", status=409, details=None):
         super().__init__(message)
         self.code = code
         self.status = status
+        self.details = details or {}
 
 
 def _now():
@@ -414,7 +415,7 @@ def _prs_via_gh():
         except (TypeError, ValueError):
             continue
         checks = []
-        checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket"])
+        checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket", "--limit", "100"])
         if checks_raw is not None:
             try:
                 for chk in json.loads(checks_raw):
@@ -424,6 +425,30 @@ def _prs_via_gh():
                     checks.append((str(chk.get("name") or "check"), bucket))
             except ValueError:
                 checks = []
+        if not checks:
+            # fallback: statusCheckRollup (шардированный CI даёт много check-runs; gh pr checks может не отдать все)
+            view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "statusCheckRollup"])
+            if view_raw is not None:
+                try:
+                    rollup = (json.loads(view_raw) or {}).get("statusCheckRollup") or []
+                    for cr in rollup:
+                        if not isinstance(cr, dict):
+                            continue
+                        status = str(cr.get("status") or "").lower()
+                        conclusion = str(cr.get("conclusion") or "").lower()
+                        if status != "completed":
+                            bucket = "pending"
+                        elif conclusion == "success":
+                            bucket = "success"
+                        elif conclusion in ("skipped", "neutral"):
+                            bucket = "neutral"
+                        elif conclusion == "failure":
+                            bucket = "failure"
+                        else:
+                            bucket = "pending"
+                        checks.append((str(cr.get("name") or "check"), bucket))
+                except ValueError:
+                    checks = []
         view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "createdAt,updatedAt,files"])
         created_at = updated_at = None
         paths = []
@@ -1024,7 +1049,7 @@ class UpdateManager:
         for record in records:
             for key, head_key in (("current_version", "old_head"), ("target_version", "remote_head")):
                 head = record.get(head_key)
-                if not record.get(key) and isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40,64}", head):
+                if not record.get(key) and isinstance(head, str) and re.fullmatch(r"[0-9a-f]{7,64}", head):
                     record[key] = _version_or_none(head)
         head = _git_ok(["rev-parse", "HEAD"])
         installed = _version_or_none(head)
@@ -1117,8 +1142,13 @@ class UpdateManager:
             if remote_branch != "main":
                 raise UpdateError("Upstream-ветка: %s (нужна main)" % remote_branch, "not_main_upstream", 409)
             _validate_official_remote(remote)
-            if _git_ok(["status", "--porcelain"], timeout=10).strip():
-                raise UpdateError("Рабочее дерево не чистое — закоммитьте или stash перед слиянием PR.", "dirty_worktree", 409)
+            dirty = _git_ok(["status", "--porcelain"], timeout=10).strip()
+            if dirty:
+                files = [ln[3:].strip() for ln in dirty.splitlines() if ln[3:].strip()][:20]
+                raise UpdateError(
+                    "Рабочее дерево не чистое — закоммитьте или stash перед слиянием PR. Мешают файлы: " + ", ".join(files),
+                    "dirty_worktree", 409, details={"files": files},
+                )
             prs = _open_prs(force=True)
             pr = next((item for item in prs if item.get("number") == number), None)
             if pr is None:
@@ -1139,7 +1169,13 @@ class UpdateManager:
                 except UpdateError:
                     pass
                 raise UpdateError("Не удалось слить PR #%d: %s" % (number, str(exc)[:400]), "merge_failed", 409)
-            _git_ok(["push", remote, "main:main"], timeout=60)
+            try:
+                _git_ok(["push", remote, "main:main"], timeout=60)
+            except UpdateError as exc:
+                raise UpdateError(
+                    "Push в origin/main отклонён (ruleset/merge_gate): PR с green checks мержится через merge_gate + одноразовый OTP (бейдж в шапке). Детали: %s" % str(exc)[:300],
+                    "push_rejected_use_merge_gate", 409,
+                )
             return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title}
 
     def versions(self, refresh_remote=False):

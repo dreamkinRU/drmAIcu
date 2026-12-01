@@ -83,6 +83,12 @@ def marketplace_verify_installed(package_id: str):
     if not r.get('success'):
         return JSONResponse(r, status_code=422)
     return JSONResponse(r, status_code=200 if r.get('ok') else 422)
+@router.get('/backups/{package_id}')
+def marketplace_backups(package_id: str):
+    r = get_marketplace().list_package_backups(package_id)
+    if r.get('code') == 'not_found':
+        return JSONResponse(r, status_code=404)
+    return JSONResponse(r, status_code=200 if r.get('success') else 422)
 
 
 # --- mutating (origin-guard SEC-01) ---
@@ -139,8 +145,10 @@ async def marketplace_rollback(request: Request):
     if not isinstance(pid, str) or not pid.strip():
         return err('package_id required', 'invalid_package_id')
     rev = body.get('rev')
-    r = get_marketplace().rollback_pack(pid.strip(), rev=rev if isinstance(rev, str) and rev else None,
-                                        mgr=get_skill_manager())
+    if isinstance(rev, str) and rev:
+        r = get_marketplace().rollback_pack(pid.strip(), rev=rev, mgr=get_skill_manager())
+    else:
+        r = get_marketplace().rollback_package(pid.strip(), reason=body.get('reason') or '')
     if r.get('code') == 'not_found':
         return JSONResponse(r, status_code=404)
     return JSONResponse(r, status_code=200 if r.get('success') else 422)
@@ -153,3 +161,4 @@ async def marketplace_revoke(request: Request):
     if r.get('code') == 'not_found':
         return JSONResponse(r, status_code=404)
     return JSONResponse(r, status_code=200 if r.get('success') else 422)
+

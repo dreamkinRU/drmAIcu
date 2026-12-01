@@ -19,7 +19,7 @@ export default function UpdateReport({ item }: { item: UpdateHistoryRecord }) {
     ['Перезапуск', item.restart_verified_at ? 'Выполнен' : item.restart_required === false ? 'Не требуется' : 'Нет данных'],
   ];
   return <div className="space-y-2 text-sm text-gray-300">
-    <div className="font-mono">{item.current_version || '—'} → {item.target_version || '—'} · {updateStateLabel(item.state)}</div>
+    <div className="font-mono">{item.current_version ? `v${item.current_version}` : '—'} → {item.target_version ? `v${item.target_version}` : '—'} · {updateStateLabel(item.state)}</div>
     <div>Начало: {formatDate(item.started_at)} · Окончание: {formatDate(item.finished_at || item.updated_at)}</div>
     <div>Продолжительность: {typeof item.duration_seconds === 'number' ? item.duration_seconds + ' сек.' : 'Нет данных'}</div>
     {item.manual && <div className="text-xs text-amber-300">{item.note || 'Ручное обновление вне мастера'}</div>}

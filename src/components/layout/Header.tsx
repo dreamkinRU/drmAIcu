@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { TabId } from '../../types';
 import Tooltip from '../ui/Tooltip';
 import PrivacyBadge from './PrivacyBadge';
+import OtpBadge from './OtpBadge';
 import MicBadge from './MicBadge';
 import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
@@ -134,6 +135,7 @@ export default function Header(props: HeaderProps) {
         <div className="flex items-center gap-1.5">
           <MicBadge />
           <PrivacyBadge />
+          <OtpBadge />
           <DiskCluster />
           {prefs.blocks.headerBell && (
             <Tooltip text={t('shell.actionsTooltip')} position="bottom">

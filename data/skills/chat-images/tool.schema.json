@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "properties": {
+    "images": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Список вкладываемых картинок: каждая — {src, alt, link}, где link === src (клик открывает источник в полном размере)",
+      "items": {
+        "type": "object",
+        "required": ["src", "alt", "link"],
+        "properties": {
+          "src": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "URL картинки (абсолютный https:// или app-endpoint вроде /api/screen/shot, или data:image/...); НЕ путь файловой системы"
+          },
+          "alt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Осмысленная подпись: что изображено на картинке"
+          },
+          "link": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "URL источника в полном размере при клике; обязан совпадать со src"
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

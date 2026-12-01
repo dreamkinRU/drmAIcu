@@ -64,3 +64,11 @@ Mutating POST — только через `local_origin_guard` (403 `origin_requ
 `tests/test_skills_marketplace.py` (21): sign/verify roundtrip (dir + zip), fail closed (unsigned/tampered/bad signature/unknown key/unknown schema/injection/symlink), sandbox-контракт (недоступен → `sandbox_unavailable`, reject → reason, hash mismatch), happy path (индекс + provenance + audit + chain), revocation (блокировка reinstall + удаление из индекса и `data/skills`), e2e REST (origin-guard 403 без Origin, полный flow sign→verify→install→chain→revoke).
 
 **Проверка локально:** `python -m pytest tests/test_skills_marketplace.py -q`, `npm run typecheck`, `npm run build`. Версия НЕ повышена — релиз v3.19.19 за владельцем после merge lane5–lane7.
+
+## 8. Rollback pack (R-181, lane58, волна 10, issue #232)
+
+Package-level rollback поверх существующего signing (v1.0): откат установленного пакета к состоянию ДО его install.
+
+- `core/skills/marketplace.py`: `list_package_backups(package_id)` (read-only, rev-бэкапы через `manager.list_backups`) и `rollback_package(package_id, reason='')` — восстановление skill из последнего rev-бэкапа (`manager.rollback_skill`), отметка `rolled_back` в index.json, audit `rollback_package`. Fail closed: `invalid_package_id` / `index_unavailable` / `not_found` / `revoked` / `no_backup`. Поиск по имени — последний установленный пакет (max `installed_at`, tiebreak по порядку вставки).
+- REST: `GET /api/skills/marketplace/backups/{package_id}` (read-only, 404 `not_found`); `POST /api/skills/marketplace/rollback` `{package_id, reason?}` (mutating, origin-guard SEC-01, 200/404/422).
+- Тесты: `tests/test_lane58_marketplace_rollback.py` (9): rollback на предыдущую версию (по имени и по точному package_id), fail closed (not_found / invalid / no_backup / revoked), read-only backups, e2e REST (403 без Origin, полный flow sign→install v1→v2→backups→rollback→index).

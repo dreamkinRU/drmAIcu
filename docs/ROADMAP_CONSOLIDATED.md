@@ -346,6 +346,7 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 | R-180 | REAUDIT-GATE (этап 11, R-158) | Регулярный DoD re-audit + CI-gate на структуру §13/DOD_AUDIT (test_dod_audit уже есть — расширить на свежесть) | P2 | быстро | R-137..R-146 DONE; DONE — волна 9, lane52, issue #201 → PR #207 |
 | R-181 | SKILL-ECOSYSTEM (этапы 7–8, R-154/R-155) | Marketplace v2: подпись skill-пакетов (ADR-07), install/update/rollback, витрина; без автопубликации | P2 | долго | R-062/R-063 DONE, ADR-07 |
 | R-182 | EDGE-REMOTE (R-065, AUTO-02) | Остаётся DEFERRED по ADR-08 (безопасность remote-режима); revisit после review Phase E — не начинать раньше R-171..R-180 | P3 | долго | ADR-08 |
+| R-183 | CLOUD-QUOTA-FAILOVER (ADR-16) | Трекинг дневных/недельных free-tier лимитов облачных провайдеров (Groq/OpenRouter/Together/HF/Gemini) с auto-refresh из rate-limit headers; failover-цепочка local → cloud free → cloud paid поверх R-091/R-171; daily cost cap; НЕТ silent fallback на paid (только opt-in); backend-only, без UI | P2 | средне | ADR-16 PROPOSED; OPEN — issue #231, волна 10 |
 
 **Рекомендуемый порядок внедрения:** сначала «быстро + P1» — R-171, R-172, R-175 (и «быстро + P2» R-179, R-180) одной волной (~5 lane, 1 PR на lane); затем «средне» — R-173, R-174, R-176, R-177, R-178 (волны 2–3); далее «долго» — R-181 (v4.2), R-182 (DEFERRED).
 - **Волна 9 (запущена 30.11.2026):** issue #197..#206 → lane48..lane57 (PR #207..#218); **R-171..R-180 ВСЕ DONE (волна 9 закрыта)** — lane50 PR #208 (`8374f3c`), lane49 PR #210 (`3fe03c2`), lane48 PR #218 (`2763ca9`), lane52 PR #207 (`a875f2e`), lane51 PR #213 (`8a0d83b`), lane54 PR #212 (`53979ac`), lane53 PR #216 (`93e6bfa`), lane55 PR #217 (`aeff29a`), lane56 PR #211 (`45536c3`), lane57 PR #215 (`021c314`).
@@ -416,7 +417,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 6. (из §12 источника) Handoff-пакет при переключении агента: цель, план, выполненные шаги, текущие диффы, открытые проблемы, ключевые файлы — всё в едином формате (это уже правило ADR-05, подтверждено).
 7. Список «реализованных» модулей — должен соответствовать существующим пунктам ROADMAP.md (добавлять ссылки «расширяет: ...»).
 8. Первые 30 дней: фокус на ядре (этап 1) — подтверждено владельцем как ПРИОРИТЕТ.
-- **Решения владельца (30.11.2026, v4.0.0+):** п.1 — доступность облачных провайдеров/ключей: read-only `GET /api/providers/availability` (ключи не раскрываются — только bool + квоты); п.2 — голосовой интерфейс ТОЛЬКО русский: `language` принудительно `ru` (core/voice/store.py + /api/voice/transcribe|turn); п.4 / §12.5 R-073 — встроенный llama.cpp и все локальные движки: `local_engines` в /api/providers/availability + `engine_modes()` (external_server/embedded) в core/providers/llamacpp.py.
+- **Решение владельца (01.12.2026, issue #230):** п.5 — выбран вариант (a) allowlist: cloud-доступ по умолчанию ТОЛЬКО к провайдерам без обучения на данных (no-training/zero-retention); allowlist фиксируется в конфиге `data/router/providers.json` (поле `no_training` у cloud-провайдеров: `groq`/`together`/`huggingface`/`gemini` = true, `openrouter` = false — маршрутизирует на сторонние upstream); расширение allowlist — только явным решением владельца (append-only запись в этом разделе); полный запрет cloud для кодов/документов НЕ вводится — уже покрыт `privacy_mode` (R-099) + opt-in `allow_cloud` (ADR-09); блокер для R-183 (issue #231) снят. Без кода.
 
 ### 12.4 Открытые вопросы chatgpt §13 (5 рекомендаций, не утверждённых)
 
@@ -639,3 +640,4 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 7. `docs/roadmap/HANDOFF.md` — признан устаревшим (актуальное — `docs/HANDOFF.md`), не участвует.
 
 Конец документа. Append-only: новые записи — только вниз §13 и новые ID R-162+, существующие записи не переписываются (ADR-15).
+| RELEASE-4.1.12 | 01.12.2026 | Релиз v4.1.12: PR #248 (MIC-UNMUTE-ROBUST), PR #249 (UI-VERSION-LABELS-FOOTER-FIXED), PR #243 (TAKEOVER-ORPHAN-REAP) — version.py/package.json/package-lock.json → 4.1.12; бейджи 5 доков → 4.1.12 (R-175); CHANGELOG §v4.1.12 (CRLF) |

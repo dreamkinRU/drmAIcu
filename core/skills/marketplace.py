@@ -605,24 +605,80 @@ class Marketplace:
         return {'success': True, 'revoked': revoked_ids, 'removed_skills': removed,
                 'revoked_at': ts, 'reason': str(reason or '')}
 
-    # ------------------------------------------------------------- R-181 (lane58, issue #232): verify/rollback_pack + review-token install/update
+    # ------------------------------------------------------------- rollback pack (R-181, lane58)
 
     def _resolve_package(self, package_id):
-        """-> (pid, entry) или (None, error-dict). По package_id 'name@version' или просто имени."""
+        """Поиск пакета в index по package_id или по имени (семантика как у revoke).
+        Возвращает (pid, entry, packages, revoked, err)."""
         pid_in = str(package_id or '').strip()
         if not pid_in:
-            return None, {'success': False, 'code': 'invalid_package_id', 'error': 'package_id required'}
-        packages, err = self._packages()
+            return None, None, None, None, {'success': False, 'code': 'invalid_package_id',
+                                            'error': 'package_id required'}
+        by_name = '@' not in pid_in
+        packages, ierr = self._packages()
+        if ierr:
+            return None, None, None, None, {'success': False, 'code': 'index_unavailable', 'error': ierr}
+        revoked, rerr = self._revoked()
+        if rerr:
+            return None, None, None, None, {'success': False, 'code': 'revoked_unavailable', 'error': rerr}
+        matches = [(pid, e) for pid, e in packages.items()
+                   if isinstance(e, dict) and (pid == pid_in or (by_name and e.get('name') == pid_in))]
+        if matches:
+            # по имени — последний установленный (installed_at, затем порядок вставки), чтобы rollback откатывал свежую версию
+            pid, e = max(enumerate(matches),
+                         key=lambda t: (str(t[1][1].get('installed_at') or ''), t[0]))[1]
+            return pid, e, packages, revoked, None
+        if pid_in in revoked:
+            return pid_in, revoked[pid_in], packages, revoked, None
+        return None, None, packages, revoked, {'success': False, 'code': 'not_found',
+                                               'error': 'package not in marketplace index: %s' % pid_in}
+
+    def list_package_backups(self, package_id):
+        """R-181 lane58, read-only: rev-бэкапы skill'а, связанного с пакетом (manager.list_backups)."""
+        pid, entry, _packages, revoked, err = self._resolve_package(package_id)
         if err:
-            return None, {'success': False, 'code': 'index_unavailable', 'error': err}
-        if pid_in in packages and isinstance(packages[pid_in], dict):
-            return pid_in, packages[pid_in]
-        if '@' not in pid_in:
-            for pid, e in packages.items():
-                if isinstance(e, dict) and e.get('name') == pid_in:
-                    return pid, e
-        return None, {'success': False, 'code': 'not_found',
-                       'error': 'package not in marketplace index: %s' % pid_in}
+            return err
+        if pid in revoked:
+            return {'success': False, 'code': 'revoked', 'error': 'package is revoked: %s' % pid}
+        name = entry.get('name') or pid.split('@')[0]
+        from .manager import get_skill_manager
+        mgr = get_skill_manager()
+        return {'success': True, 'package_id': pid, 'name': name, 'backups': mgr.list_backups(name)}
+
+    def rollback_package(self, package_id, reason=''):
+        """R-181 lane58: откат установленного пакета к состоянию ДО его install — восстановление
+        skill из последнего rev-бэкапа (manager.rollback_skill), отметка rolled_back в index, audit.
+        Fail closed: invalid_package_id / index_unavailable / not_found / revoked / no_backup."""
+        with self._lock:
+            pid, entry, packages, revoked, err = self._resolve_package(package_id)
+            if err:
+                return err
+            if pid in revoked:
+                _audit(self.base, {'event': 'rollback_rejected', 'package_id': pid, 'reason': 'revoked'})
+                return {'success': False, 'code': 'revoked', 'error': 'package is revoked: %s' % pid}
+            name = entry.get('name') or pid.split('@')[0]
+            from .manager import get_skill_manager
+            mgr = get_skill_manager()
+            r = mgr.rollback_skill(name)
+            if not r.get('success'):
+                _audit(self.base, {'event': 'rollback_rejected', 'package_id': pid,
+                                  'reason': r.get('code')})
+                return {'success': False, 'code': r.get('code') or 'rollback_failed',
+                        'error': r.get('error', '')}
+            ts = time.strftime('%Y-%m-%dT%H:%M:%S')
+            entry['rolled_back'] = {'from_package': pid, 'restored_rev': r.get('restored_rev'),
+                                    'at': ts, 'reason': str(reason or '')}
+            try:
+                self._save_packages(packages)
+            except Exception as e:
+                return {'success': False, 'code': 'storage_error', 'error': str(e)[:200]}
+        _audit(self.base, {'event': 'rollback_package', 'package_id': pid, 'name': name,
+                          'restored_rev': r.get('restored_rev'), 'reason': str(reason or '')})
+        return {'success': True, 'package_id': pid, 'name': name,
+                'restored_rev': r.get('restored_rev'), 'rolled_back': entry['rolled_back'],
+                'skill': r.get('skill')}
+    # ------------------------------------------------------------- R-181 (lane58, issue #232): verify/rollback_pack + review-token install/update
+
 
     def _revoked_names_ids(self):
         revoked, rerr = self._revoked()
@@ -635,7 +691,9 @@ class Marketplace:
     def verify_installed(self, package_id, mgr=None):
         """R-181 (a): verify установленного пакета — index vs revoked vs диск (sha256 файлов навыка).
         Read-only, fail closed report: ok=False при любой проблеме."""
-        pid, entry = self._resolve_package(package_id)
+        pid, entry, _pkgs, _rev, err = self._resolve_package(package_id)
+        if err:
+            return err
         if pid is None:
             return entry
         if mgr is None:
@@ -707,7 +765,9 @@ class Marketplace:
     def rollback_pack(self, package_id, rev=None, mgr=None):
         """R-181 (a): rollback_pack — восстановить навык пакета из rev-бэкапа (последний или указанный `rev`),
         обновить index.json (rolled_back) + audit. Fail closed: not_found / not_installed / no_backup."""
-        pid, entry = self._resolve_package(package_id)
+        pid, entry, _pkgs, _rev, err = self._resolve_package(package_id)
+        if err:
+            return err
         if pid is None:
             return entry
         if mgr is None:
@@ -872,6 +932,14 @@ def rollback_pack(package_id, rev=None, mgr=None, base_dir=None):
 
 def revoke(package_id, reason='', base_dir=None):
     return (get_marketplace() if base_dir is None else Marketplace(base_dir)).revoke(package_id, reason=reason)
+
+
+def list_package_backups(package_id, base_dir=None):
+    return (get_marketplace() if base_dir is None else Marketplace(base_dir)).list_package_backups(package_id)
+
+
+def rollback_package(package_id, reason='', base_dir=None):
+    return (get_marketplace() if base_dir is None else Marketplace(base_dir)).rollback_package(package_id, reason=reason)
 
 
 def list_packages(base_dir=None):

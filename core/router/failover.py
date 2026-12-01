@@ -709,6 +709,7 @@ class FailoverRouter:
             return {'success': False, 'error': (err.message if err else 'provider error')[:300],
                     'status_code': att['status_code'], 'kind': att['kind'], 'trigger': None,
                     'attempts': attempts, 'hops_used': used, 'correlation_id': cid, 'chain_len': len(chain)}
+        _obs_inc('router.failover.exhausted')  # R-183: counter для builtin-алерта core/alerts (failover-chain-exhausted)
         _obs_emit('router.failover.exhausted', 'цепочка исчерпана (max_hops=%d)' % max_hops, level='error',
                   correlation_id=cid, attempts=len(attempts))
         journal_append({'kind': 'exhausted', 'correlation_id': cid, 'max_hops': max_hops, 'attempts': len(attempts)})

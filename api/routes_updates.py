@@ -58,7 +58,7 @@ def _check_local_browser_request(request: Request, require_origin=True):
 def _error(exc):
     if isinstance(exc, UpdateError):
         return JSONResponse(
-            {"success": False, "error": str(exc), "code": exc.code},
+            {"success": False, "error": str(exc), "code": exc.code, "details": getattr(exc, "details", {})},
             status_code=exc.status,
         )
     return JSONResponse(
