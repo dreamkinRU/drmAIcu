@@ -15,7 +15,7 @@ import mistralai.workflows as workflows
 
 GITHUB_API = "https://api.github.com"
 DEFAULT_REPO = "dreamkinRU/drmAIcu"
-OTP_STATE_REPO = "dreamkinRU/dreamkin"
+OTP_STATE_REPO = "dreamkinRU/drmaicu-gate-state"
 OTP_STATE_PATH = ".merge-gate/otp.json"
 DEFAULT_TTL_MINUTES = 15
 REQUIRED_CHECKS = [

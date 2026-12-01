@@ -1,9 +1,9 @@
 # studio/merge_gate — merge_gate + issue_otp (Mistral Workflows)
 
-Merge PR в `main` только после: все required CI checks green + одноразовый OTP. OTP выпускается workflow `issue_otp` и хранится как sha256-хеш (+pr +exp) в приватном репо `dreamkinRU/dreamkin` (файл `.merge-gate/otp.json`); `merge_gate` сверяет хеш, удаляет файл после успешного merge (single-use). Fail-closed везде. Ruleset на `main` дополнительно блокирует прямой push и merge без green checks.
+Merge PR в `main` только после: все required CI checks green + одноразовый OTP. OTP выпускается workflow `issue_otp` и хранится как sha256-хеш (+pr +exp) в выделенном приватном репо `dreamkinRU/drmaicu-gate-state` (файл `.merge-gate/otp.json`; `dreamkinRU/dreamkin` archived и read-only, туда писать нельзя); `merge_gate` сверяет хеш, удаляет файл после успешного merge (single-use). Fail-closed везде. Ruleset на `main` дополнительно блокирует прямой push и merge без green checks.
 
 ## Секреты (workspace, owner-only)
-- **`merge_bot_token`** — fine-grained PAT: Repository access = **Only select repositories: `dreamkinRU/drmAIcu` + `dreamkinRU/dreamkin`**; Repository permissions: **Contents: Read and write**, **Pull requests: Read and write** (Checks: Read если доступен); expiration 30–90 дней. → env `MERGE_BOT_TOKEN`. Секрет `MERGE_OTP` больше не нужен (можно отвязать от деплоя).
+- **`merge_bot_token`** — fine-grained PAT: Repository access = **Only select repositories: `dreamkinRU/drmAIcu` + `dreamkinRU/drmaicu-gate-state`**; Repository permissions: **Contents: Read and write**, **Pull requests: Read and write** (Checks: Read если доступен); expiration 30–90 дней. → env `MERGE_BOT_TOKEN`. Секрет `MERGE_OTP` больше не нужен (можно отвязать от деплоя).
 
 ## Деплой (managed, hardened)
 - Deployment `drmaicu-merge-gate`, `hardened=true`, build_directory `studio/merge_gate`; биндинг только `merge_bot_token` → `MERGE_BOT_TOKEN`.
