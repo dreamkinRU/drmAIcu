@@ -145,29 +145,64 @@ def cmd_clear(args):
     return 0
 
 
-def cmd_pending(args):
-    """Show the pending gated request registered by the agent (request_gate) — action/pr only, never a secret."""
+def _pending_list():
+    """All pending gated requests (per-action files .merge-gate/pending/*.json; fallback: pending.json)."""
     import base64
     get = subprocess.run(
-        ["gh", "api", f"repos/{STATE_REPO}/contents/.merge-gate/pending.json", "--jq", ".content"],
+        ["gh", "api", f"repos/{STATE_REPO}/contents/.merge-gate/pending", "--jq", "."],
         capture_output=True, text=True,
     )
-    if get.returncode != 0 or not get.stdout.strip() or get.stdout.strip() == "null":
-        print("no pending gated request")
+    out = []
+    if get.returncode == 0 and get.stdout.strip() and get.stdout.strip() != "null":
+        try:
+            items = json.loads(get.stdout)
+        except ValueError:
+            items = []
+        if isinstance(items, list):
+            for it in items:
+                if not isinstance(it, dict) or it.get("type") != "file" or not str(it.get("name", "")).endswith(".json"):
+                    continue
+                f = subprocess.run(
+                    ["gh", "api", f"repos/{STATE_REPO}/contents/.merge-gate/pending/{it['name']}", "--jq", ".content"],
+                    capture_output=True, text=True,
+                )
+                if f.returncode != 0 or not f.stdout.strip() or f.stdout.strip() == "null":
+                    continue
+                try:
+                    out.append(json.loads(base64.b64decode(f.stdout.strip()).decode()))
+                except Exception:
+                    continue
+    if not out:
+        get = subprocess.run(
+            ["gh", "api", f"repos/{STATE_REPO}/contents/.merge-gate/pending.json", "--jq", ".content"],
+            capture_output=True, text=True,
+        )
+        if get.returncode == 0 and get.stdout.strip() and get.stdout.strip() != "null":
+            try:
+                out.append(json.loads(base64.b64decode(get.stdout.strip()).decode()))
+            except Exception:
+                pass
+    out.sort(key=lambda p: str(p.get("requested_at") or ""), reverse=True)
+    return out
+
+
+def cmd_pending(args):
+    """Show all pending gated requests registered by agents (request_gate) — metadata only, never a secret."""
+    pendings = _pending_list()
+    if not pendings:
+        print("no pending gated requests")
         return 1
-    try:
-        pending = json.loads(base64.b64decode(get.stdout.strip()).decode())
-    except Exception:
-        print("pending.json unreadable", file=sys.stderr)
-        return 1
-    print("pending action : " + str(pending.get("action")))
-    if pending.get("pr"):
-        print("pr             : " + str(pending.get("pr")))
-    if pending.get("note"):
-        print("note           : " + str(pending.get("note")))
-    print("requested_at   : " + str(pending.get("requested_at")))
-    print("expires        : " + str(pending.get("exp")))
-    print("\nto approve: python tools/otp_display.py issue --action \"%s\" --register" % pending.get("action"))
+    for i, pending in enumerate(pendings):
+        if i:
+            print()
+        print("pending action : " + str(pending.get("action")))
+        if pending.get("pr"):
+            print("pr             : " + str(pending.get("pr")))
+        if pending.get("note"):
+            print("note           : " + str(pending.get("note")))
+        print("requested_at   : " + str(pending.get("requested_at")))
+        print("expires        : " + str(pending.get("exp")))
+        print("approve        : python tools/otp_display.py issue --action \"%s\" --register" % pending.get("action"))
     return 0
 
 
