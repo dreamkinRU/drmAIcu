@@ -171,7 +171,7 @@ def test_restart_elevated_hardened_gate():
     app = _read("src/App.tsx")
     assert "restartError" in app and "success === false" in app
     mic = _read("src/components/layout/MicBadge.tsx")
-    assert "sysErr" in mic and "setMicPowerMuted(muted).then" in mic
+    assert "sysErr" in mic and "await setMicPowerMuted" in mic and "r.success" in mic
 
 
 def test_pr_areas_and_emoji_icon_wired():

@@ -410,15 +410,17 @@ def _mic_power_script(action):
     if action not in _MIC_POWER_ACTIONS:
         raise ValueError('bad mic-power action')
     if action == 'query':
-        body = ("if ($ds.Count -eq 0) { Write-Output '{\"supported\":false,\"muted\":null,\"device\":null,\"devices\":[],\"privacy\":null}'; exit 0 }; "
+        body = ("if ($ds.Count -eq 0) { Write-Output '{\"supported\":false,\"muted\":null,\"device\":null,\"devices\":[],\"privacy\":null,\"privacy_hkcu\":null}'; exit 0 }; "
                 "$devices = @($ds | ForEach-Object { [pscustomobject]@{ name = ($_.FriendlyName -replace '[^\x20-\x7E]', '?'); ok = ($_.ConfigManagerErrorCode -eq 0) } }); "
                 "$active = @($devices | Where-Object { $_.ok }).Count; "
                 "$privacy = (Get-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue).Value; " % _MIC_PRIVACY_PATH +
-                "[pscustomobject]@{ supported = $true; muted = ($active -eq 0); device = $devices[0].name; devices = $devices; privacy = $privacy } | ConvertTo-Json -Compress")
+                "$privacy_hkcu = (Get-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue).Value; " % _MIC_PRIVACY_HKCU_PATH +
+                "[pscustomobject]@{ supported = $true; muted = ($active -eq 0); device = $devices[0].name; devices = $devices; privacy = $privacy; privacy_hkcu = $privacy_hkcu } | ConvertTo-Json -Compress")
     else:
         verb = 'Disable-PnpDevice' if action == 'mute' else 'Enable-PnpDevice'
         op = 'eq' if action == 'mute' else 'ne'
-        body = ("if ($ds.Count -eq 0) { Write-Output 'NO_DEVICE'; exit 3 }; "
+        body = ("$pnp_result = 'OK'; "
+                "if ($ds.Count -eq 0) { $pnp_result = 'NO_DEVICE' } else { "
                 "$ids = @($ds.InstanceId); "
                 "$targets = @($ds | Where-Object { $_.ConfigManagerErrorCode -%s 0 }); " % op +
                 "try { "
@@ -426,8 +428,9 @@ def _mic_power_script(action):
                 "Start-Sleep -Milliseconds 700; "
                 "foreach ($d in $targets) { try { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction SilentlyContinue } catch {} }; "
                 "$still = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.Present -and ($ids -contains $_.InstanceId) -and $_.ConfigManagerErrorCode -%s 0 }).Count; " % (verb, verb, op) +
-                "if ($still -gt 0) { Write-Output 'PARTIAL' } else { Write-Output 'OK' } "
-                "} catch { Write-Output ('ERR:' + $_.Exception.Message); exit 4 }")
+                "if ($still -gt 0) { $pnp_result = 'PARTIAL' } "
+                "} catch { $pnp_result = 'ERR:' + $_.Exception.Message } }; "
+                "Write-Output $pnp_result")
     return "$ErrorActionPreference='Stop'; " + _MIC_PNP_FILTER + body
 
 
@@ -473,15 +476,10 @@ def mic_power_set(muted):
         return {'success': False, 'code': 'not_windows', 'error': 'Системное отключение микрофона доступно только на Windows.', 'supported': False, 'admin': False}
     admin = _is_admin()
     action = 'mute' if muted else 'unmute'
-    script = _mic_power_script(action)
     if action == 'mute':
-        script += ' ' + _MIC_PRIVACY_DENY_HKCU
-        if admin:
-            script += ' ' + _MIC_PRIVACY_DENY_HKLM
+        script = _MIC_PRIVACY_DENY_HKCU + (' ' + _MIC_PRIVACY_DENY_HKLM if admin else '') + ' ' + _mic_power_script(action)
     else:
-        script += ' ' + _MIC_PRIVACY_RESTORE_HKCU
-        if admin:
-            script += ' ' + _MIC_PRIVACY_RESTORE_HKLM
+        script = _MIC_PRIVACY_RESTORE_HKCU + (' ' + _MIC_PRIVACY_RESTORE_HKLM if admin else '') + ' ' + _mic_power_script(action)
     out = _run_powershell(script, timeout=30)
     if not out:
         return {'success': False, 'code': 'powershell_unavailable', 'error': 'PowerShell недоступен.', 'supported': True, 'admin': admin}
@@ -492,7 +490,7 @@ def mic_power_set(muted):
     if last == 'PARTIAL':
         return {'success': True, 'partial': True, 'reboot_required': action == 'unmute', 'muted': bool(muted), 'supported': True, 'admin': admin, **mic_power_state()}
     if last == 'NO_DEVICE':
-        return {'success': False, 'code': 'no_device', 'error': 'Устройства записи (микрофоны) не найдены в PnP.', 'supported': True, 'admin': admin}
+        return {'success': True, 'code': 'privacy_only', 'muted': bool(muted), 'supported': True, 'admin': admin, 'note': 'PnP-device not found; ConsentStore privacy applied.', **mic_power_state()}
     err = last[:300] or text[-300:]
     if not admin:
         err = (err + ' | Нужны права администратора: нажмите кнопку «Рестарт» (UAC) и подтвердите elevation.')[:400]
