@@ -18,6 +18,16 @@ OTP генерируется **локально владельцем** и не �
 
 Негатив: wrong/expired OTP, другой pr, закрытый PR, red checks → `{merged: false, reason}`.
 
+## Agent-initiated gated actions (request_gate + OTP в чате владельца)
+Цель: агент доходит до действия «только владелец», регистрирует запрос и просит OTP; владелец генерирует код локально и вводит его в чат — агент вызывает `merge_gate` сам. OTP остаётся single-use/TTL/bound-to-action; в state-репо и result — только sha256.
+
+1. Агент: `execute_workflow("request_gate", deployment_name="drmaicu-merge-gate", input={"action": "merge:262", "pr": 262, "note": "..."})` → в state-репо `.merge-gate/pending.json` появляется pending-запись (без секрета).
+2. Владелец локально: `python tools/otp_display.py pending` → видит action/pr; затем `python tools/otp_display.py issue --action "merge:262" --register` (или через `register_otp` workflow с sha256) — код печатается только на его экране.
+3. Владелец вводит OTP в чат агенту. Агент: `execute_workflow("merge_gate", ..., input={"repo": "dreamkinRU/drmAIcu", "pr": 262, "action": "merge:262", "otp": "<OTP>"})`.
+4. Gate сверяет hash + pr + **action** (`merge:262` ≠ `push:main` → отказ), green checks, PR open/not-draft → merge → burn OTP.
+
+Область: любые мутирующие действия (merge/push/delete/PR) — action-строка везде одна и та же; новые gated-workflow получают тот же `verify_gate(action=...)`.
+
 ## Локально
 ```bash
 pip install -r requirements.txt
