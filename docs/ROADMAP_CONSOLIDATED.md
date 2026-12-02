@@ -351,6 +351,27 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 **Рекомендуемый порядок внедрения:** сначала «быстро + P1» — R-171, R-172, R-175 (и «быстро + P2» R-179, R-180) одной волной (~5 lane, 1 PR на lane); затем «средне» — R-173, R-174, R-176, R-177, R-178 (волны 2–3); далее «долго» — R-181 (v4.2), R-182 (DEFERRED).
 - **Волна 9 (запущена 30.11.2026):** issue #197..#206 → lane48..lane57 (PR #207..#218); **R-171..R-180 ВСЕ DONE (волна 9 закрыта)** — lane50 PR #208 (`8374f3c`), lane49 PR #210 (`3fe03c2`), lane48 PR #218 (`2763ca9`), lane52 PR #207 (`a875f2e`), lane51 PR #213 (`8a0d83b`), lane54 PR #212 (`53979ac`), lane53 PR #216 (`93e6bfa`), lane55 PR #217 (`aeff29a`), lane56 PR #211 (`45536c3`), lane57 PR #215 (`021c314`).
 
+### 9.5 Статус на 01.12.2026 (v4.1.13) — снимок: сделано / в работе / осталось
+
+**Сделано (DONE):**
+- Phase A–E (R-001..R-065 + R-162) — завершены на v4.0.0 (29.11.2026, PR #195, CI green); детальный план — в `docs/ROADMAP_ARCHIVE.md` §8–§9.
+- Волна 9 (30.11.2026): **R-171..R-180 все DONE** (PR #207..#218) — quota ledger, router-профили, task-bench, e2e-regression, doc-drift gate, screen-стабильность, voice-quality bench, memory-persona, obs-dashboard, reaudit-gate.
+- Релизы v4.1.0–v4.1.13 (30.11–01.12.2026, PR #207–#261): UI shell (MicBadge/privacy, sync-дуга, footer-метрики), автопроверка версий с throttled ls-remote/fetch, список/merge PR из UI, системный mute микрофона (PnP все устройства + HKCU ConsentStore, UAC-hint), UAC-takeover/restart-elevated hardening (takeover.lock, stale-flag cleanup, uac_timeout/uac_cancelled), merge_gate v3 + OTP, очистка GitHub-организации — см. `docs/CHANGELOG.md` §v4.1.x и §13 выше.
+- Тесты: full suite **1699 passed / 1 skipped** (зафиксировано на v4.1.3; далее прирост в v4.1.4–v4.1.13), CI green (pytest Ubuntu+Windows, typecheck/build/test:frontend).
+
+**В работе (DOING):**
+- **R-181 SKILL-ECOSYSTEM (Marketplace v2)** — волна 10, issue #232, lane58, draft PR `vibe/lane58-r181-mkt-v2-a233a2`: `verify_installed`/`rollback_pack`/install через single-use review_token + витрина `marketplace.html`; в main пока не вмержено (ветка, не релиз).
+
+**Осталось / не реализовано (OPEN):**
+- **R-183 CLOUD-QUOTA-FAILOVER (ADR-16, issue #231, волна 10, P2)** — единый трекинг day/week лимитов free-tier облачных провайдеров (Groq/OpenRouter/Together/HF/Gemini) с auto-refresh из rate-limit headers, daily cost cap и failover-цепочкой local → cloud free → cloud paid (только opt-in, без silent paid-fallback), backend-only. Частично перекрыто R-171 (quota ledger) и R-052/R-053 (failover chain), но cloud-специфичный лимит-трекинг и cost cap пока НЕ реализованы.
+- Открытые owner-вопросы §12.4 (5 рекомендаций chatgpt §13, не утверждённых).
+
+**DEFERRED (не планируем сейчас):**
+- **R-182 EDGE-REMOTE / ADR-08** — remote-режим и большой rewrite: DEFERRED, revisit после review Phase E.
+- **ADR-06** GitHub App / PR-Issues manager — DEFERRED (не будет новой инициативы).
+- **ADR-07** автопубликация в marketplace — вне v1.0, отдельное owner-решение.
+- Legacy-фазы §8.1–8.7 (LOC/SKILL/MCP/voice/PC-actions/vibe/матрицы, статусы PROPOSED без дат) — по факту перекрыты реализацией фаз A–E и волны 9 (`core/providers_profile.py`, `core/skills/`, `core/mcp/`, `core/voice/`, `core/screen/`, `core/router/`, `core/memory/`); поддерживаются как исторический источник, новых работ по ним нет.
+
 ## 10. Метрики, наблюдаемость и Definition of Done
 
 ### 10.1 10 ключевых метрик Vision 4.x (источник: ROADMAP_z.md §18)
@@ -591,6 +612,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | WAVE10-LANE58-R181 | 01.12.2026 | Issue #232 → ветка `vibe/lane58-r181-mkt-v2-a233a2` (draft PR): §9.4 R-181 DOING (волна 10, декомпозиция) — (a) `core/skills/marketplace.py`: `verify_installed(package_id)` (index vs revoked vs sha256 файлов на диске), `packs()`, `rollback_pack(package_id, rev=None)` (rev-бэкапы `data/skills/.backups`, `manager.rollback_skill(name, rev=...)`, audit `rollback`), поверх signing R-062/R-063; (b) install/update flow: `preview_install(path)` → single-use review_token (TTL 15 мин, привязка realpath+content hash, как R-146), `install_package(..., review_token=...)` — обязателен при update (fail closed `review_token_required`); REST `api/routes_skills_marketplace.py`: GET `/packs`, GET `/installed/{package_id}`, POST `/install/preview`, POST `/rollback` (origin-guard; `/install` принимает `review_token`); (c) витрина отдельной страницей `marketplace.html` + `GET /marketplace` (`api/routes_system.py`) — без правки UI-shell/`SkillsTab.tsx` (релиз v4.1.11 в процессе); без автопубликации (ADR-07), без version bump; (d) тесты `tests/test_lane58_marketplace_v2.py` (12) + e2e-pack сценарии 11–13 в `tests/test_e2e_regression.py` (13/13) |
 | RELEASE-4.1.12 | 01.12.2026 | Релиз v4.1.12: PR #248 (MIC-UNMUTE-ROBUST), PR #249 (UI-VERSION-LABELS-FOOTER-FIXED), PR #243 (TAKEOVER-ORPHAN-REAP) — version.py/package.json/package-lock.json → 4.1.12; бейджи 5 доков → 4.1.12 (R-175); CHANGELOG §v4.1.12 (CRLF) |
 | RELEASE-4.1.13 | 01.12.2026 | Релиз v4.1.13: PR #255 (stale restart-elevated.flag cleanup — UAC не пропадает), PR #257 (mic: ConfigManagerErrorCode вместо Status + HKCU privacy Deny/Restore — системный mute работает и без admin) — version.py/package.json/package-lock.json → 4.1.13; бейджи 5 доков → 4.1.13 (R-175); CHANGELOG §v4.1.13 (CRLF) |
+| DOCS-STATUS-4.1.13 | 01.12.2026 | Актуализация документации под v4.1.13 (append-only, ADR-15, без перезаписи существующих записей): новый §9.5 «Статус на 01.12.2026» (сделано: Phase A–E + волна 9 R-171..R-180 + релизы v4.1.0–v4.1.13; в работе: R-181 волна 10; осталось: R-183 + owner-вопросы §12.4; DEFERRED: R-182/ADR-06/ADR-07/legacy §8); даты «Обновлено» в README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES → 01.12.2026; NEW_FEATURES — новая секция 4.1.x; счётчик тестов → 1699 passed/1 skipped (full suite v4.1.3) |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 

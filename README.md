@@ -1,6 +1,6 @@
 # drmAIcu - Universal AI-Guardian
 
-**Версия 4.1.13 Vision** · Обновлено: 30.11.2026 · Единый источник версии — `version.py` · Включает PR #10–#195 и патчи 144–176
+**Версия 4.1.13 Vision** · Обновлено: 01.12.2026 · Единый источник версии — `version.py` · Включает PR #10–#261 и патчи 144–176
 
 **Начало работы для всех AI-агентов и новых разработчиков:** сначала прочитайте [docs/ROADMAP_CONSOLIDATED.md](docs/ROADMAP_CONSOLIDATED.md) — единый актуальный план, приоритеты, критерии приёмки и журнал передачи. Затем изучите HANDOFF и профильные контракты. После каждой задачи обновляйте ROADMAP_CONSOLIDATED вместе с изменениями; не начинайте работу с нуля.
 
@@ -70,7 +70,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest tests -v
 ```
 
-Ожидаемо: **1534 passed, 3 skipped** (1537 всего) (CI green: pytest на Ubuntu+Windows, typecheck/build/test:frontend — регресс покрывает детекторы двоичного журнала B1–B44 и все lane v4.0.x).
+Ожидаемо: **1699 passed, 1 skipped** (full suite зафиксирован на v4.1.3; далее прирост тестов в v4.1.4–v4.1.13) (CI green: pytest на Ubuntu+Windows, typecheck/build/test:frontend — регресс покрывает детекторы двоичного журнала B1–B44 и все lane v4.0.x–v4.1.x). Текущий статус плана — docs/ROADMAP_CONSOLIDATED.md §9.5.
 
 Полный backend suite запускается на Ubuntu и Windows через GitHub Actions; frontend typecheck/build — на Ubuntu. Результаты конкретного PR смотрите во вкладке Checks.
 

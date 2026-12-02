@@ -1,8 +1,17 @@
 # Новые возможности drmAIcu
 
-**Версия 4.1.13 Vision** · Обновлено: 30.11.2026 · PR #10–#195 и патчи 144–176
+**Версия 4.1.13 Vision** · Обновлено: 01.12.2026 · PR #10–#261 и патчи 144–176
 
 Ниже сохранена историческая хронология возможностей. Тестовый результат 88 passed относится к старому состоянию v3.6.1; текущий результат проверяется в GitHub Actions для конкретного коммита и не фиксируется здесь.
+
+## 4.1.x (30.11–01.12.2026, PR #207–#261) — волна 9 (R-171..R-180) + UI/безопасность
+- **Волна 9 закрыта (R-171..R-180, PR #207–#218)**: Quota Ledger (SQLite, `/api/quota/*`), профили роутера private/balanced/vibe_coding с hot-reload, task-bench (20 file-based задач, цель ≥90% локально), e2e-regression pack в CI, doc-drift gate (R-175), стабилизация screen (UIA-first), RU-bench голоса (WER ≤ 6%, p95 TTS ≤ 800 ms), memory-persona, единая obs-панель, reaudit-gate (test_dod_audit).
+- **UI shell**: MicBadge в шапке (privacy off, полный клик = выключение микрофона), зелёная sync-дуга, amber-пилюля при ручном обновлении, footer с метриками (версия/хеш, CPU/сеть), полоса Updates 2px.
+- **Update Manager в UI**: автопроверка версий (poller 10s → throttled ls-remote/fetch, offline → кэш), список открытых PR с CI-статусами и области изменений, merge green-PR в main, обнаружение неотправленных коммитов + «↑ в main» / «Подтвердить», перезапуск с правами администратора через UAC (кнопка + POST /api/updates/restart, uac_cancelled без паники).
+- **Микрофон**: каскадный fallback getUserMedia, app-wide mute между вкладками (localStorage + BroadcastChannel), системный mute всех PnP-устройств + HKCU ConsentStore (работает и без admin), подсказка «нужен admin — Рестарт (UAC)».
+- **UAC/takeover hardening**: takeover.lock (O_EXCL + stale-pid), loser-процесс выходит с кодом 0, очистка stale restart-elevated.flag, uac_timeout 120s, reaping «осиротевших» супервизоров на портах 8080/5173.
+- **Безопасность**: merge_gate v3 (owner-approve + green checks + single-use OTP, секреты в приватном репо drmaicu-gate-state), CODEOWNERS + rulesets, очистка публичных репо организации.
+- **В работе**: Marketplace v2 (R-181, волна 10, draft PR) — установка пакетов через review_token, rollback, витрина marketplace.html. **Осталось**: R-183 cloud-quota failover (issue #231).
 
 ## 4.0.x Vision (29–30.11.2026, PR #164–#195) — Vision 4.x complete
 - **Local-first доведён до конца**: единый Inference Router (R-096) + политики `data/router/policy.json` (R-118) + llama.cpp external/embedded (R-073) + Local Model Manager/bench/VRAM-advisor (R-095/R-097/R-098); облако — только opt-in fallback (ADR-09/ADR-16); `GET /api/providers/availability` (v4.0.1, ключи как bool).
@@ -11,7 +20,7 @@
 - **Vibe**: self-check в git-worktree песочнице (R-092), pipeline вариантов → judge (R-111), пресеты (R-122), автономные сценарии + kill-switch (R-126/R-136).
 - **Память и RAG**: `/api/memory/*` (R-119), контекст (R-113), RAG по `docs/` (R-115); алерты по метрикам obs (R-123).
 - **Безопасность**: deny-by-default для unknown permissions (R-147), DoD-аудит (`docs/DOD_AUDIT.md`, R-137..R-146), pyflakes-gate в CI (LINT-01, PR #186).
-- **Тесты**: 1537 collected (1534 passed, 3 skipped), CI green (pytest ubuntu+windows + typecheck/build/test:frontend).
+- **Тесты**: 1537 collected на v4.0.1 (1534 passed, 3 skipped); full suite на v4.1.3 — 1699 passed, 1 skipped; далее прирост в v4.1.4–v4.1.13, CI green (pytest ubuntu+windows + typecheck/build/test:frontend).
 
 ## 3.18.0 Model (Update Manager)
 
