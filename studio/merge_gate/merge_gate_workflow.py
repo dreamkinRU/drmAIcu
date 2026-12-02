@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -99,24 +100,54 @@ def _otp_state_ok(state: Any, pr: int, otp: str, now: datetime) -> tuple[bool, s
     return True, "ok"
 
 
+def _check_run_ok(cr: dict, label: str) -> tuple[bool, str]:
+    if cr.get("status") != "completed":
+        return False, f"check '{label}' not completed (status={cr.get('status')})"
+    conclusion = cr.get("conclusion")
+    if conclusion == "skipped":
+        return True, "ok"
+    if conclusion != "success":
+        return False, f"check '{label}' conclusion={conclusion}"
+    return True, "ok"
+
+
 def _required_checks_ok(check_runs: list[dict], required: list[str]) -> tuple[bool, str]:
     by_name: dict[str, dict] = {}
     for cr in check_runs:
         name = cr.get("name")
         if name not in by_name or (cr.get("started_at") or "") >= (by_name[name].get("started_at") or ""):
             by_name[name] = cr
-    missing = [c for c in required if c not in by_name]
+    missing = []
+    for c in required:
+        if c in by_name:
+            ok, reason = _check_run_ok(by_name[c], c)
+            if not ok:
+                return False, reason
+            continue
+        if c.endswith(" — full"):
+            base = c[: -len(" — full")]
+            shards = [(n, cr) for n, cr in by_name.items() if n.startswith(base + " — shard ")]
+            if not shards:
+                missing.append(c)
+                continue
+            total = None
+            nums = set()
+            for n, _ in shards:
+                m = re.search(r" — shard (\d+)/(\d+) — ", n)
+                if m:
+                    nums.add(int(m.group(1)))
+                    total = int(m.group(2))
+            if total is None or nums != set(range(1, total + 1)):
+                missing.append(c + " (incomplete shards: %s)" % sorted(nums))
+                continue
+            for n, cr in shards:
+                ok, reason = _check_run_ok(cr, n)
+                if not ok:
+                    return False, reason
+            continue
+        missing.append(c)
     if missing:
         return False, "missing required checks: " + ", ".join(missing)
-    for c in required:
-        cr = by_name[c]
-        if cr.get("status") != "completed":
-            return False, f"check '{c}' not completed (status={cr.get('status')})"
-        conclusion = cr.get("conclusion")
-        if conclusion == "skipped":
-            continue
-        if conclusion != "success":
-            return False, f"check '{c}' conclusion={conclusion}"
     return True, "ok"
 
 
