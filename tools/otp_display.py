@@ -145,9 +145,37 @@ def cmd_clear(args):
     return 0
 
 
+def cmd_pending(args):
+    """Show the pending gated request registered by the agent (request_gate) — action/pr only, never a secret."""
+    import base64
+    get = subprocess.run(
+        ["gh", "api", f"repos/{STATE_REPO}/contents/.merge-gate/pending.json", "--jq", ".content"],
+        capture_output=True, text=True,
+    )
+    if get.returncode != 0 or not get.stdout.strip() or get.stdout.strip() == "null":
+        print("no pending gated request")
+        return 1
+    try:
+        pending = json.loads(base64.b64decode(get.stdout.strip()).decode())
+    except Exception:
+        print("pending.json unreadable", file=sys.stderr)
+        return 1
+    print("pending action : " + str(pending.get("action")))
+    if pending.get("pr"):
+        print("pr             : " + str(pending.get("pr")))
+    if pending.get("note"):
+        print("note           : " + str(pending.get("note")))
+    print("requested_at   : " + str(pending.get("requested_at")))
+    print("expires        : " + str(pending.get("exp")))
+    print("\nto approve: python tools/otp_display.py issue --action \"%s\" --register" % pending.get("action"))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Owner one-time code display (gated actions)")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    p_pending = sub.add_parser("pending", help="show pending gated request from the agent (request_gate)")
+    p_pending.set_defaults(fn=cmd_pending)
     p_issue = sub.add_parser("issue", help="generate + show a new OTP")
     p_issue.add_argument("--action", required=True, help="e.g. merge:236 or push:vibe/foo")
     p_issue.add_argument("--ttl", type=int, default=15, help="minutes (default 15)")

@@ -17,6 +17,7 @@ GITHUB_API = "https://api.github.com"
 DEFAULT_REPO = "dreamkinRU/drmAIcu"
 OTP_STATE_REPO = "dreamkinRU/drmaicu-gate-state"
 OTP_STATE_PATH = ".merge-gate/otp.json"
+PENDING_PATH = ".merge-gate/pending.json"
 DEFAULT_TTL_MINUTES = 15
 REQUIRED_CHECKS = [
     "Change scope (CI-03 path-filter)",
@@ -34,6 +35,7 @@ class MergeGateInput(BaseModel):
     repo: str = DEFAULT_REPO
     pr: int = Field(ge=1)
     otp: str = ""
+    action: str = ""  # e.g. "merge:262"; пустой = вывести из pr как "merge:<pr>"
 
 
 class MergeGateOutput(BaseModel):
@@ -63,12 +65,28 @@ class RegisterOtpInput(BaseModel):
     pr: int = Field(ge=1)
     otp_hash: str = ""  # sha256 hex от OTP, сгенерированного локально владельцем
     ttl_minutes: int = Field(default=DEFAULT_TTL_MINUTES, ge=1, le=1440)
+    action: str = ""  # тот же action, что вешал запрос (например "merge:262"); пустой = "merge:<pr>"
 
 
 class RegisterOtpOutput(BaseModel):
     ok: bool
     reason: str
     pr: int
+    exp: str
+    state_repo: str
+    state_path: str
+
+
+class RequestGateInput(BaseModel):
+    action: str = Field(min_length=1)  # например "merge:262", "push:main", "delete:branch-x"
+    pr: int = Field(default=0, ge=0)   # если action про PR
+    note: str = ""
+
+
+class RequestGateOutput(BaseModel):
+    ok: bool
+    reason: str
+    action: str
     exp: str
     state_repo: str
     state_path: str
@@ -85,11 +103,15 @@ def _parse_exp(exp: Any) -> Optional[datetime]:
         return None
 
 
-def _otp_state_ok(state: Any, pr: int, otp: str, now: datetime) -> tuple[bool, str]:
+def _otp_state_ok(state: Any, pr: int, otp: str, now: datetime, action: str = "") -> tuple[bool, str]:
     if not isinstance(state, dict):
         return False, "otp state unreadable"
     if state.get("pr") != pr:
         return False, f"OTP is bound to pr:{state.get('pr')} (expected pr:{pr})"
+    if action:
+        bound = state.get("action") or f"merge:{pr}"
+        if bound != action:
+            return False, f"OTP is bound to action:{bound} (expected {action})"
     exp_dt = _parse_exp(state.get("exp"))
     if exp_dt is None:
         return False, "otp state exp unparsable"
@@ -210,8 +232,42 @@ async def mint_otp(pr: int, ttl_minutes: int) -> dict:
     raise RuntimeError("issue_otp is deprecated: generate OTP locally and use register_otp with its sha256 hash")
 
 
+async def _write_json_state(client, path: str, payload: dict, message: str) -> None:
+    repo_info = await _get(client, f"/repos/{OTP_STATE_REPO}")
+    branch = (repo_info.get("default_branch") if isinstance(repo_info, dict) else None) or "master"
+    existing = await _get(client, f"/repos/{OTP_STATE_REPO}/contents/{path}", {"ref": branch})
+    sha = existing.get("sha") if isinstance(existing, dict) else None
+    body = {
+        "message": message,
+        "content": base64.b64encode(json.dumps(payload).encode()).decode(),
+        "branch": branch,
+    }
+    if sha:
+        body["sha"] = sha
+    r = await client.put(f"/repos/{OTP_STATE_REPO}/contents/{path}", json=body)
+    if r.status_code not in (200, 201):
+        raise RuntimeError(f"cannot write {path}: HTTP {r.status_code} {r.text[:200]}")
+
+
+@workflows.activity(name="request_gate")
+async def request_gate(action: str, pr: int, note: str, ttl_minutes: int) -> dict:
+    """Агент регистрирует pending gated-запрос (без секрета): владелец видит его через `otp_display.py pending`
+    и выпускает OTP на СВОЁМ терминале под этот action."""
+    if not (os.environ.get("MERGE_BOT_TOKEN") or "").strip():
+        raise RuntimeError("MERGE_BOT_TOKEN missing")
+    a = (action or "").strip()
+    if not a or len(a) > 120:
+        raise RuntimeError("action must be a non-empty string like merge:262 / push:main")
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(minutes=ttl_minutes)
+    pending = {"action": a, "pr": pr, "note": note[:200], "requested_at": now.isoformat(), "exp": exp.isoformat()}
+    async with _client() as c:
+        await _write_json_state(c, PENDING_PATH, pending, "merge_gate: pending request")
+    return {"ok": True, "reason": "pending registered", "action": a, "exp": exp.isoformat(), "state_repo": OTP_STATE_REPO, "state_path": PENDING_PATH}
+
+
 @workflows.activity(name="register_otp_hash")
-async def register_otp_hash(pr: int, otp_hash: str, ttl_minutes: int) -> dict:
+async def register_otp_hash(pr: int, otp_hash: str, ttl_minutes: int, action: str = "") -> dict:
     if not (os.environ.get("MERGE_BOT_TOKEN") or "").strip():
         raise RuntimeError("MERGE_BOT_TOKEN missing")
     h = (otp_hash or "").strip().lower()
@@ -219,19 +275,19 @@ async def register_otp_hash(pr: int, otp_hash: str, ttl_minutes: int) -> dict:
         raise RuntimeError("otp_hash must be a 64-char sha256 hex digest of your locally generated OTP")
     now = datetime.now(timezone.utc)
     exp = now + timedelta(minutes=ttl_minutes)
-    state = {"hash": h, "pr": pr, "exp": exp.isoformat()}
+    state = {"hash": h, "pr": pr, "exp": exp.isoformat(), "action": action or f"merge:{pr}"}
     async with _client() as c:
         await _write_otp_state(c, state)
     return {"ok": True, "reason": "registered", "pr": pr, "exp": exp.isoformat(), "state_repo": OTP_STATE_REPO, "state_path": OTP_STATE_PATH}
 
 
 @workflows.activity(name="verify_gate")
-async def verify_gate(repo: str, pr: int, otp: str) -> dict:
+async def verify_gate(repo: str, pr: int, otp: str, action: str = "") -> dict:
     if not (os.environ.get("MERGE_BOT_TOKEN") or "").strip():
         return {"ok": False, "reason": "MERGE_BOT_TOKEN missing"}
     async with _client() as c:
         state, _ = await _read_otp_state(c)
-        ok, reason = _otp_state_ok(state, pr, otp, datetime.now(timezone.utc))
+        ok, reason = _otp_state_ok(state, pr, otp, datetime.now(timezone.utc), action=action)
         if not ok:
             return {"ok": False, "reason": reason}
         pull = await _get(c, f"/repos/{repo}/pulls/{pr}")
@@ -291,10 +347,24 @@ class RegisterOtpWorkflow:
     @workflows.workflow.entrypoint
     async def run(self, inp: RegisterOtpInput) -> RegisterOtpOutput:
         try:
-            out = await register_otp_hash(inp.pr, inp.otp_hash, inp.ttl_minutes)
+            out = await register_otp_hash(inp.pr, inp.otp_hash, inp.ttl_minutes, action=inp.action)
             return RegisterOtpOutput(**out)
         except Exception as e:
             return RegisterOtpOutput(ok=False, reason=f"register_otp failed: {e}", pr=inp.pr, exp="", state_repo=OTP_STATE_REPO, state_path=OTP_STATE_PATH)
+
+
+@workflows.workflow.define(name="request_gate")
+class RequestGateWorkflow:
+    """Агент запрашивает gated-действие; в state-репо появляется pending-запись (только action/pr, без секрета).
+    Владелец видит её через `otp_display.py pending` и выпускает OTP локально под этот action."""
+
+    @workflows.workflow.entrypoint
+    async def run(self, inp: RequestGateInput) -> RequestGateOutput:
+        try:
+            out = await request_gate(inp.action, inp.pr, inp.note, DEFAULT_TTL_MINUTES)
+            return RequestGateOutput(ok=out["ok"], reason=out["reason"], action=out["action"], exp=out["exp"], state_repo=out["state_repo"], state_path=out["state_path"])
+        except Exception as e:
+            return RequestGateOutput(ok=False, reason=f"request_gate failed: {e}", action=inp.action, exp="", state_repo=OTP_STATE_REPO, state_path=PENDING_PATH)
 
 
 @workflows.workflow.define(name="merge_gate")
@@ -302,7 +372,8 @@ class MergeGateWorkflow:
     @workflows.workflow.entrypoint
     async def run(self, inp: MergeGateInput) -> MergeGateOutput:
         try:
-            v = await verify_gate(inp.repo, inp.pr, inp.otp)
+            action = inp.action or f"merge:{inp.pr}"
+            v = await verify_gate(inp.repo, inp.pr, inp.otp, action=action)
             if not v.get("ok"):
                 return MergeGateOutput(merged=False, reason=v.get("reason", "gate closed"), repo=inp.repo, pr=inp.pr)
             m = await do_merge(inp.repo, inp.pr)

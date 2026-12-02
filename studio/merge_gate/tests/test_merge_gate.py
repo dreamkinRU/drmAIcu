@@ -132,3 +132,34 @@ def test_input_defaults():
     otp_in = IssueOtpInput(pr=226)
     assert otp_in.ttl_minutes == 15
     assert MergeGateWorkflow is not None and IssueOtpWorkflow is not None and RegisterOtpWorkflow is not None
+
+
+def test_otp_state_ok_binds_action():
+    st = _state()
+    st["action"] = "merge:226"
+    ok, reason = _otp_state_ok(st, 226, "a" * 64, NOW, action="merge:226")
+    assert ok
+    ok, reason = _otp_state_ok(st, 226, "a" * 64, NOW, action="push:main")
+    assert not ok and "action" in reason
+    # без action в state — старое поведение (merge:<pr> по умолчанию)
+    ok, _ = _otp_state_ok(_state(), 226, "a" * 64, NOW, action="merge:226")
+    assert ok
+
+
+def test_request_gate_workflow_registered():
+    from merge_gate_workflow import RequestGateInput, RequestGateOutput, RequestGateWorkflow
+    spec = workflows.get_workflow_definition(RequestGateWorkflow)
+    assert spec.name == "request_gate", spec.name
+    assert spec.input_schema["title"] == "RequestGateInput"
+    assert spec.output_schema["title"] == "RequestGateOutput"
+    inp = RequestGateInput(action="merge:262", pr=262, note="agent request")
+    assert inp.action == "merge:262" and inp.pr == 262
+    out = RequestGateOutput(ok=True, reason="pending registered", action="merge:262", exp="", state_repo="r", state_path="p")
+    assert "otp" not in out.model_dump() and "otp" not in RequestGateOutput.model_fields
+
+
+def test_merge_gate_input_action_default():
+    inp = MergeGateInput(pr=262, otp="x")
+    assert inp.action == ""
+    inp2 = MergeGateInput(pr=262, otp="x", action="merge:262")
+    assert inp2.action == "merge:262"
