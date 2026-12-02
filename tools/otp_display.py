@@ -76,6 +76,9 @@ def _register(data):
         "action": data["action"],
         "exp": data["exp"],
     }
+    action = data.get("action") or ""
+    if action.startswith("merge:") and action.split(":", 1)[1].isdigit():
+        payload["pr"] = int(action.split(":", 1)[1])
     import base64
 
     body = {
