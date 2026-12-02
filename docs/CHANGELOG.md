@@ -1,4 +1,9 @@
 # drmAIcu — История изменений
+## v4.1.14 — 02.12.2026 — микрофон: системный mute во всей системе (PR #263)
+
+- **MIC-SYSTEM-WIDE-MUTE** (PR #263): клик по микрофону в панели drmAIcu выключает микрофон на уровне системы — PnP Disable-PnpDevice + ConsentStore\microphone=Deny в HKCU всегда и в HKLM при admin; unmute — restore (Remove-ItemProperty) HKCU/HKLM; аудит `_obs.emit('api.system.mic_mute', ...)`; MicBadge опрашивает GET /api/system/mic-power каждые 5 с и отражает внешнее состояние системы; тесты 40 passed
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.14; бейджи 5 доков → 4.1.14 (R-175); ROADMAP_CONSOLIDATED §13 RELEASE-4.1.14; CHANGELOG §v4.1.14 (CRLF)
+
 ## v4.1.13 — 01.12.2026 — микрофон: системный mute теперь работает (PR #255, #257)
 
 - **STALE-ELEVATED-FLAG** (PR #255): takeover-инстанс, не дошедший до supervision, чистит `restart-elevated.flag` в finally — UAC-диалог больше не пропадает после takeover-таймаута; loser-exit флаг сохраняет
