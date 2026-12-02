@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchUpdateVersions, pushMain, mergePr, type PushMainResult, type MergePrResult } from '../services/api';
+import { canMergePr } from '../components/tabs/updatePresentation';
 import { POLL_INTERVALS } from '../utils/constants';
 import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed } from '../utils/prefs';
 import type { TabId } from '../types';
@@ -72,7 +73,7 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
       } else {
         setUnpushedToast(null);
       }
-      const greenPrs = (versions.open_prs || []).filter(p => p.checks === 'green');
+      const greenPrs = (versions.open_prs || []).filter(p => canMergePr(p.checks));
       const visiblePr = greenPrs.find(p => !prDismissedRef.current.has('#' + p.number)) || null;
       setPrToast(visiblePr ? { number: visiblePr.number, title: visiblePr.title } : null);
     }

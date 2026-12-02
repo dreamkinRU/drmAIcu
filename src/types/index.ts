@@ -735,6 +735,7 @@ export interface OpenPr {
   created_at?: string | null;
   updated_at?: string | null;
   areas?: string[];
+  draft?: boolean;
 }
 
 export interface UpdateVersions {
@@ -743,6 +744,8 @@ export interface UpdateVersions {
   cached_remote?: string | null;
   frontend?: UpdateFrontendFacts;
   unpushed?: UnpushedCommits | null;
+  /** Коммиты на origin/main, которых нет в локальном HEAD (HEAD..origin/main); null при ошибке. */
+  behind?: UnpushedCommits | null;
   open_prs?: OpenPr[] | null;
   dates?: UpdateVersionDates;
 }
@@ -869,7 +872,7 @@ export interface UpdateOverview {
   progress?: UpdateProgress;
   diagnostics?: UpdateDiagnostics;
   patches?: UpdatePatchesOverview;
-  /** Read-only (R-004/UPD-04): есть ли новая версия на origin/main относительно installed HEAD. */
+  /** Read-only (R-004/UPD-04): есть ли обновление на origin/main относительно installed HEAD — версия отличается ИЛИ behind.count > 0 (PR без релиз-бампа тоже считаются). */
   update_available?: boolean;
 }
 

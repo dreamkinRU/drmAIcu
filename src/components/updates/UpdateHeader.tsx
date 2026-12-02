@@ -22,6 +22,7 @@ import { POLL_INTERVALS } from '../../utils/constants';
 import { usePrefs } from '../../utils/prefs';
 import { t } from '../../i18n';
 import { pushMain, mergePr } from '../../services/api';
+import { canMergePr } from '../tabs/updatePresentation';
 
 interface GroupRowProps {
   icon: string;
@@ -224,7 +225,13 @@ export default function UpdateHeader({
             {prs.map(pr => (
               <div key={pr.number} className="rounded-lg border border-gray-800 bg-gray-900/60 p-2 space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono text-gray-200 truncate" title={pr.title}>#{pr.number} {pr.title}</span>
+                  <span className="text-[11px] font-mono text-gray-200 truncate" title={pr.title}>
+                    {pr.url ? (
+                      <a href={pr.url} target="_blank" rel="noopener noreferrer" className="text-emerald-300 hover:underline font-bold">#{pr.number}</a>
+                    ) : (
+                      <span className="font-bold">#{pr.number}</span>
+                    )}{' '}{pr.title}
+                  </span>
                   <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full border whitespace-nowrap ${
                     pr.checks === 'green' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
                     : pr.checks === 'red' ? 'border-red-500/50 text-red-300 bg-red-500/10'
@@ -232,20 +239,33 @@ export default function UpdateHeader({
                     : 'border-gray-700 text-gray-400 bg-gray-800'
                   }`}>{pr.checks === 'green' ? `\u2713 ${t('shell.prGreen')}` : pr.checks === 'red' ? `\u2717 ${t('shell.prRed')}` : pr.checks === 'pending' ? `\u2026 ${t('shell.prPending')}` : t('shell.prNone')}</span>
                 </div>
-                <div className="text-[10px] font-mono text-gray-500 truncate">{pr.head}{pr.sha ? ` · ${pr.sha.slice(0, 7)}` : ''}{pr.url ? ` · ${pr.url}` : ''}</div>
+                <div className="text-[10px] font-mono text-gray-500 truncate">
+                  {pr.head}{pr.sha ? ` · ${pr.sha.slice(0, 7)}` : ''}
+                  {pr.url && (
+                    <a href={pr.url} target="_blank" rel="noopener noreferrer" className="ml-1 text-cyan-400 hover:underline" title={t('shell.prOpenGithub')}>↗ {t('shell.prOpenGithub')}</a>
+                  )}
+                </div>
                 <div className="flex items-center gap-1 flex-wrap">
+                  {pr.draft && (
+                    <span className="text-[9px] font-mono px-1.5 py-px rounded-full border border-amber-500/50 text-amber-300 bg-amber-500/10">{t('shell.prDraft')}</span>
+                  )}
                   {(pr.areas || []).map(a => (
                     <span key={a} className="text-[9px] font-mono px-1.5 py-px rounded-full border border-cyan-500/40 text-cyan-300 bg-cyan-500/10">{t(`shell.area.${a}`)}</span>
                   ))}
                   <span className="text-[9px] font-mono text-gray-500">{t('shell.prUpdated')} {formatMsk(pr.updated_at)}</span>
                 </div>
-                {pr.checks === 'green' && (
+                {canMergePr(pr.checks) && (
                   <div className="flex items-center gap-2 pt-0.5">
                     <button
                       type="button"
                       onClick={() => void onMergePr(pr.number)}
                       disabled={mergeBusy !== null}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-emerald-500/60 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 whitespace-nowrap"
+                      title={pr.checks === 'green' ? undefined : t('shell.mergeNoCiHint')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap disabled:opacity-40 ${
+                        pr.checks === 'green'
+                          ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                          : 'border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                      }`}
                     >
                       {mergeBusy === pr.number ? '\u2026' : `\ud83d\udd00 ${t('shell.mergePrUpdate')}`}
                     </button>

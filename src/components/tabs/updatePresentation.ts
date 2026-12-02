@@ -218,10 +218,17 @@ export function stepTimings(live: { created_at?: string; events?: { at?: string;
   });
 }
 
-/** Read-only признак наличия обновления по read-model версий (R-004/UPD-04). */
+/** Может ли PR быть залит в main через панель: green ИЛИ none (draft без запущенного CI); red/pending — нет. */
+export function canMergePr(checks: unknown): boolean {
+  return checks === 'green' || checks === 'none';
+}
+
+/** Read-only признак наличия обновления по read-model версий (R-004/UPD-04): версия отличается ИЛИ origin/main впереди по коммитам (behind.count > 0, PR без релиз-бампа). */
 export function updateAvailableLabel(versions: unknown): string {
   if (!versions || typeof versions !== 'object') return '—';
-  const v = versions as { installed?: string | null; cached_remote?: string | null };
+  const v = versions as { installed?: string | null; cached_remote?: string | null; behind?: { count?: number } | null };
   if (!v.installed || !v.cached_remote) return '—';
-  return v.installed === v.cached_remote ? 'нет' : 'да';
+  if (v.installed !== v.cached_remote) return 'да';
+  if (v.behind && typeof v.behind.count === 'number' && v.behind.count > 0) return 'да';
+  return 'нет';
 }

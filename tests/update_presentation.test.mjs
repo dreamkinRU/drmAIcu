@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel, formatMsk, formatDurationSec, stepTimings, checkCountdown } from '../src/components/tabs/updatePresentation.ts';
+import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel, canMergePr, formatMsk, formatDurationSec, stepTimings, checkCountdown } from '../src/components/tabs/updatePresentation.ts';
 
 assert.equal(cleanCommandOutput('\x1b[32mPASS\x1b[0m\r\nnext'), 'PASS\nnext');
 assert.equal(cleanCommandOutput('\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\'), 'link');
@@ -78,6 +78,14 @@ assert.equal(updateAvailableLabel(null), '—');
 assert.equal(updateAvailableLabel({installed: null, cached_remote: '3.19.14'}), '—');
 assert.equal(updateAvailableLabel({installed: '3.19.13', cached_remote: '3.19.13'}), 'нет');
 assert.equal(updateAvailableLabel({installed: '3.19.13', cached_remote: '3.19.14'}), 'да');
+assert.equal(updateAvailableLabel({installed: '4.1.13', cached_remote: '4.1.13', behind: {count: 0}}), 'нет');
+assert.equal(updateAvailableLabel({installed: '4.1.13', cached_remote: '4.1.13', behind: {count: 2}}), 'да');
+assert.equal(updateAvailableLabel({installed: '4.1.13', cached_remote: '4.1.13', behind: null}), 'нет');
+assert.equal(canMergePr('green'), true);
+assert.equal(canMergePr('none'), true);
+assert.equal(canMergePr('pending'), false);
+assert.equal(canMergePr('red'), false);
+assert.equal(canMergePr(undefined), false);
 
 console.log('25 presentation assertions passed + UPD-04 helpers (steps/labels/blockers/format) passed');
 

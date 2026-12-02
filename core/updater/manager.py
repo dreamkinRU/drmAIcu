@@ -320,6 +320,27 @@ def _unpushed_commits():
         return None
 
 
+def _behind_commits():
+    """Local-only (no network): commits on origin/<branch> that are NOT in local HEAD
+    (remote ahead of installed HEAD); None on any error. Complements _unpushed_commits:
+    unpushed = track..HEAD, behind = HEAD..track."""
+    try:
+        branch, _upstream, remote, remote_branch = _branch_and_upstream()
+        _validate_official_remote(remote)
+        track = "refs/remotes/%s/%s" % (remote, remote_branch)
+        count = int(_git_ok(["rev-list", "--count", "HEAD..%s" % track], timeout=10))
+        commits = []
+        if count > 0:
+            out = _git_ok(["rev-list", "--format=%H%x1f%s", "HEAD..%s" % track, "-n", "20"], timeout=10)
+            for line in out.splitlines():
+                sha, sep, subject = line.partition("\x1f")
+                if sep and re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
+                    commits.append({"sha": sha, "subject": subject})
+        return {"branch": branch, "track": track, "count": count, "commits": commits}
+    except Exception:
+        return None
+
+
 def _gh_run(args, timeout=20):
     gh = shutil.which("gh")
     if not gh:
@@ -382,7 +403,7 @@ def _pr_areas(paths):
     return sorted(areas)
 
 
-def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at=None, areas=None):
+def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at=None, areas=None, draft=False):
     return {
         "number": number,
         "title": str(title or "")[:200],
@@ -394,12 +415,13 @@ def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at
         "created_at": created_at,
         "updated_at": updated_at,
         "areas": areas or [],
+        "draft": bool(draft),
     }
 
 
 def _prs_via_gh():
     raw = _gh_run(["pr", "list", "--repo", _REPO_SLUG, "--state", "open", "--limit", "30",
-                   "--json", "number,title,headRefName,url,headRefOid"])
+                   "--json", "number,title,headRefName,url,headRefOid,isDraft"])
     if raw is None:
         return None
     try:
@@ -464,7 +486,7 @@ def _prs_via_gh():
                 pass
         result.append(_pr_entry(number, item.get("title"), item.get("headRefName"),
                                 item.get("url"), item.get("headRefOid"), checks,
-                                created_at, updated_at, _pr_areas(paths)))
+                                created_at, updated_at, _pr_areas(paths), item.get("isDraft")))
     return result
 
 
@@ -510,7 +532,8 @@ def _prs_via_api():
             paths = []
         result.append(_pr_entry(number, pull.get("title"), head.get("ref"),
                                 pull.get("html_url"), sha, checks,
-                                pull.get("created_at"), pull.get("updated_at"), _pr_areas(paths)))
+                                pull.get("created_at"), pull.get("updated_at"), _pr_areas(paths),
+                                pull.get("draft")))
     return result
 
 
@@ -1153,7 +1176,9 @@ class UpdateManager:
             pr = next((item for item in prs if item.get("number") == number), None)
             if pr is None:
                 raise UpdateError("PR #%d не открыт или недоступен." % number, "pr_not_open", 404)
-            if pr.get("checks") != "green":
+            # Разрешаем merge при green и при none (draft PR без запущенного CI) — red/pending блокируем.
+            # Push в origin/main всё равно защищён ruleset на GitHub (merge_gate/owner-bypass).
+            if pr.get("checks") not in ("green", "none"):
                 raise UpdateError("PR #%d: проверки не зелёные (статус: %s) — сливать нельзя." % (number, pr.get("checks")), "pr_checks_not_green", 409)
             _git_ok(["fetch", "--no-tags", remote, "pull/%d/head" % number], timeout=60)
             sha = _git_ok(["rev-parse", "FETCH_HEAD"], timeout=10)
@@ -1200,6 +1225,7 @@ class UpdateManager:
             "cached_remote": cached_remote,
             "frontend": _frontend_facts(),
             "unpushed": _unpushed_commits(),
+            "behind": _behind_commits(),
             "open_prs": _open_prs(),
             "dates": {
                 "running": head_date,
@@ -1324,10 +1350,13 @@ class UpdateManager:
         Read-only: не берёт process lock и не перечитывает journal через lock."""
         versions = self.versions()["versions"]
         # Read-only (UPD-04): признак наличия обновления по локальным Git ref, без сети и lock.
+        # Версия может совпадать (PR без релиз-бампа), поэтому учитываем и коммиты origin/main,
+        # которых нет в локальном HEAD (behind > 0) — иначе «обновления нет» при свежих коммитах.
+        behind_count = (versions.get("behind") or {}).get("count") or 0
         update_available = bool(
             versions.get("installed") and versions.get("cached_remote")
             and versions.get("installed") != versions.get("cached_remote")
-        )
+        ) or behind_count > 0
         return {"success": True, "overview": {
             "versions": versions,
             "progress": self.progress()["progress"],
