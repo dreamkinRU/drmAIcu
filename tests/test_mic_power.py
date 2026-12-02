@@ -137,7 +137,7 @@ def test_mic_power_set_partial_unmute_reboot_required(monkeypatch):
     assert res_m["success"] is True and res_m["reboot_required"] is False
 
 
-def test_mic_power_set_unmute_admin_sets_privacy_allow(monkeypatch):
+def test_mic_power_set_unmute_admin_restores_privacy(monkeypatch):
     monkeypatch.setattr(rs.sys, "platform", "win32")
     calls = []
     def fake(script, timeout=30):
@@ -147,15 +147,19 @@ def test_mic_power_set_unmute_admin_sets_privacy_allow(monkeypatch):
     monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": False, "devices": []})
     monkeypatch.setattr(rs, "_is_admin", lambda: True)
     rs.mic_power_set(False)
-    assert "HKLM" in calls[0] and "'Allow'" in calls[0] and "HKCU" in calls[0] and "Remove-ItemProperty" in calls[0]
+    assert "HKLM" in calls[0] and "HKCU" in calls[0] and "Remove-ItemProperty" in calls[0] and "'Deny'" not in calls[0]
     calls.clear()
     rs.mic_power_set(True)
     assert "HKCU" in calls[0] and "'Deny'" in calls[0]
-    assert "HKLM" not in calls[0] and "'Allow'" not in calls[0]
+    assert "HKLM" in calls[0] and "'Deny'" in calls[0]
+    calls.clear()
+    monkeypatch.setattr(rs, "_is_admin", lambda: False)
+    rs.mic_power_set(True)
+    assert "HKLM" not in calls[0] and "HKCU" in calls[0] and "'Deny'" in calls[0]
     calls.clear()
     monkeypatch.setattr(rs, "_is_admin", lambda: False)
     rs.mic_power_set(False)
-    assert "HKLM" not in calls[0] and "'Allow'" not in calls[0] and "Remove-ItemProperty" in calls[0]
+    assert "HKLM" not in calls[0] and "Remove-ItemProperty" in calls[0]
 
 
 def test_mic_power_uses_configmanager_errorcode():
