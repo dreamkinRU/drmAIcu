@@ -24,6 +24,10 @@ Sandbox-контракт (lane5, вливется первым): `from core.sand
 `install_package(path) -> dict` (fail closed без валидной подписи), `revoke(package_id)` +
 `list_packages()`, `chain(package_id)`, `audit_tail(n)`, `generate_key(key_id)`, singleton
 `get_marketplace()` / `set_marketplace()` (как в core/skills/manager.py).
+
+R-181 (lane58, issue #232, волна 10): поверх signing — `preview_install(path)` (single-use review_token,
+как R-146), `install_package(path, review_token=...)` (обязателен при update), `verify_installed(package_id)`,
+`packs()`, `rollback_pack(package_id, rev=None)`.
 """
 import hashlib
 import hmac
@@ -378,8 +382,11 @@ class Marketplace:
 
     # ------------------------------------------------------------- install (fail closed)
 
-    def install_package(self, path, mgr=None):
-        """Установка подписанного пакета в data/skills. Fail closed: без валидной подписи — отказ;
+    def install_package(self, path, mgr=None, review_token=None):
+        """Установка подписанного пакета в data/skills (R-062) + R-181 (b, lane58, issue #232):
+        опциональный single-use `review_token` (выдан preview_install, привязка к realpath(source)+content hash,
+        как R-146); обязателен для UPDATE уже установленного навыка (fail closed `review_token_required`).
+        Fail closed: без валидной подписи — отказ;
         sandbox-контракт lane5 обязателен (недоступен → sandbox_unavailable); revoked → revoked."""
         v = self.verify_package_manifest(path)
         if not v.get('ok'):
@@ -429,6 +436,32 @@ class Marketplace:
         if mgr is None:
             from .manager import get_skill_manager
             mgr = get_skill_manager()
+        # R-181 (b): single-use review_token (как R-146); обязателен для update установленного навыка
+        is_update = mgr.get(v['package']['name']) is not None
+        if review_token is not None:
+            files_tok, err_tok = self._read_package(path)
+            if err_tok:
+                return {'success': False, 'code': err_tok, 'error': 'cannot re-read package: %s' % err_tok}
+            from . import import_guard
+            ch = import_guard.content_hash_of(import_guard.hash_files(files_tok))
+            ok_tok, terr = mgr._reviews.consume(review_token, os.path.realpath(str(path)), ch)
+            if not ok_tok:
+                _audit(self.base, {
+                    'event': 'install_rejected', 'package_id': pid, 'name': v['package']['name'],
+                    'version': v['package']['version'], 'reason': 'review_token_invalid',
+                    'signer': v['signer'], 'hash': v['hash'], 'source': str(path or ''),
+                })
+                return {'success': False, 'code': 'review_token_invalid', 'error': terr}
+        elif is_update:
+            _audit(self.base, {
+                'event': 'install_rejected', 'package_id': pid, 'name': v['package']['name'],
+                'version': v['package']['version'], 'reason': 'review_token_required',
+                'signer': v['signer'], 'hash': v['hash'], 'source': str(path or ''),
+            })
+            return {'success': False, 'code': 'review_token_required',
+                    'error': 'update of installed skill %r requires single-use review_token '
+                             'from install preview (R-146/R-181)' % v['package']['name'],
+                    'update': True}
         files, err = self._read_package(path)
         if err:
             return {'success': False, 'code': err, 'error': 'cannot re-read package: %s' % err}
@@ -496,12 +529,14 @@ class Marketplace:
                               'hash': v['hash'], 'source': str(path or '')})
             return {'success': False, 'code': 'index_unavailable', 'error': str(e)[:200]}
         _audit(self.base, {
-            'event': 'install', 'package_id': pid, 'name': v['package']['name'],
+            'event': 'update' if is_update else 'install', 'package_id': pid, 'name': v['package']['name'],
             'version': v['package']['version'], 'hash': v['hash'], 'signer': v['signer'],
             'source': str(path), 'sandbox': sv.get('reason') or 'ok', 'provenance': prov,
+            'reviewed': review_token is not None, 'update': is_update,
         })
         return {'success': True, 'package_id': pid, 'name': v['package']['name'],
                 'version': v['package']['version'], 'hash': v['hash'], 'signer': v['signer'],
+                'update': is_update, 'reviewed': review_token is not None,
                 'entry': entry, 'rev': r.get('rev'), 'diff': r.get('diff'),
                 'skill': r.get('skill')}
 
@@ -633,15 +668,217 @@ class Marketplace:
             ts = time.strftime('%Y-%m-%dT%H:%M:%S')
             entry['rolled_back'] = {'from_package': pid, 'restored_rev': r.get('restored_rev'),
                                     'at': ts, 'reason': str(reason or '')}
+            # index должен отражать восстановленную версию, иначе verify_installed увидит mismatch
+            restored = r.get('restored_rev')
+            if restored:
+                entry['version'] = restored
+                try:
+                    sp = mgr.skill_path(name)
+                    files = {}
+                    for rel in (SKILL_MD, TOOL_SCHEMA):
+                        fp = os.path.join(sp, rel)
+                        if os.path.isfile(fp) and not is_link_or_reparse(fp):
+                            with open(fp, 'rb') as f:
+                                files[rel] = _sha256_bytes(f.read())
+                    if files:
+                        entry['files'] = files
+                except (ValueError, OSError):
+                    pass
             try:
                 self._save_packages(packages)
             except Exception as e:
                 return {'success': False, 'code': 'storage_error', 'error': str(e)[:200]}
         _audit(self.base, {'event': 'rollback_package', 'package_id': pid, 'name': name,
                           'restored_rev': r.get('restored_rev'), 'reason': str(reason or '')})
+        verify = self.verify_installed(pid, mgr=mgr)
         return {'success': True, 'package_id': pid, 'name': name,
                 'restored_rev': r.get('restored_rev'), 'rolled_back': entry['rolled_back'],
-                'skill': r.get('skill')}
+                'skill': r.get('skill'), 'verify': verify}
+    # ------------------------------------------------------------- R-181 (lane58, issue #232): verify/rollback_pack + review-token install/update
+
+
+    def _revoked_names_ids(self):
+        revoked, rerr = self._revoked()
+        if rerr:
+            return None, rerr
+        ids = set(revoked)
+        names = {r.get('name') for r in revoked.values() if isinstance(r, dict)}
+        return (ids, names), None
+
+    def verify_installed(self, package_id, mgr=None):
+        """R-181 (a): verify установленного пакета — index vs revoked vs диск (sha256 файлов навыка).
+        Read-only, fail closed report: ok=False при любой проблеме."""
+        pid, entry, _pkgs, _rev, err = self._resolve_package(package_id)
+        if err:
+            return err
+        if pid is None:
+            return entry
+        if mgr is None:
+            from .manager import get_skill_manager
+            mgr = get_skill_manager()
+        rev, rerr = self._revoked_names_ids()
+        if rerr:
+            return {'success': False, 'code': 'revoked_unavailable', 'error': rerr}
+        revoked_ids, revoked_names = rev
+        name = entry.get('name') or ''
+        pid_revoked = pid in revoked_ids or name in revoked_names
+        if pid_revoked:
+            # revoked-пакет отсутствует в index: verify fail-closed как not_found
+            return {'success': False, 'code': 'not_found',
+                    'error': 'package not in marketplace index: %s' % package_id}
+        expected = entry.get('files') if isinstance(entry.get('files'), dict) else {}
+        rec = mgr.get(name) if name else None
+        installed = rec is not None
+        actual = {}
+        mismatches = {}
+        if installed:
+            try:
+                p = mgr.skill_path(name)
+                for rel in sorted(set(expected) | {SKILL_MD, TOOL_SCHEMA}):
+                    fp = os.path.join(p, rel)
+                    if os.path.isfile(fp) and not is_link_or_reparse(fp):
+                        with open(fp, 'rb') as f:
+                            actual[rel] = _sha256_bytes(f.read())
+            except (ValueError, OSError):
+                installed = False
+        for rel in sorted(set(expected) | set(actual)):
+            if expected.get(rel) != actual.get(rel):
+                mismatches[rel] = {'expected': expected.get(rel), 'actual': actual.get(rel)}
+        valid = bool(rec is not None and rec.valid)
+        ok = bool(installed and not pid_revoked and not mismatches and valid)
+        return {'success': True, 'ok': ok, 'package_id': pid, 'name': name,
+                'version': entry.get('version', ''), 'hash': entry.get('hash'),
+                'signer': entry.get('signer'), 'revoked': pid_revoked, 'installed': installed,
+                'valid': valid, 'mismatches': mismatches,
+                'errors': list(rec.errors) if rec is not None else ['not loaded']}
+
+    def packs(self, mgr=None):
+        """R-181 (a): витрина установленных пакетов — index + backups/revs навыка (read-only)."""
+        packages, err = self._packages()
+        if err:
+            return {'success': False, 'code': 'index_unavailable', 'error': err}
+        rev, rerr = self._revoked_names_ids()
+        if rerr:
+            return {'success': False, 'code': 'revoked_unavailable', 'error': rerr}
+        revoked_ids, revoked_names = rev
+        if mgr is None:
+            from .manager import get_skill_manager
+            mgr = get_skill_manager()
+        out = []
+        for pid, e in sorted((packages or {}).items()):
+            if not isinstance(e, dict):
+                continue
+            name = e.get('name') or ''
+            try:
+                backups = mgr.list_backups(name) if name else []
+            except Exception:
+                backups = []
+            out.append({
+                'package_id': pid, 'name': name, 'version': e.get('version', ''),
+                'hash': e.get('hash'), 'signer': e.get('signer'),
+                'installed': mgr.get(name) is not None if name else False,
+                'revoked': pid in revoked_ids or name in revoked_names,
+                'installed_at': e.get('installed_at', ''),
+                'backups': backups,
+            })
+        return {'success': True, 'packs': out}
+
+    def rollback_pack(self, package_id, rev=None, mgr=None):
+        """R-181 (a): rollback_pack — восстановить навык пакета из rev-бэкапа (последний или указанный `rev`),
+        обновить index.json (rolled_back) + audit. Fail closed: not_found / not_installed / no_backup."""
+        pid, entry, _pkgs, _rev, err = self._resolve_package(package_id)
+        if err:
+            return err
+        if pid is None:
+            return entry
+        if mgr is None:
+            from .manager import get_skill_manager
+            mgr = get_skill_manager()
+        name = entry.get('name') or ''
+        if not name or mgr.get(name) is None:
+            _audit(self.base, {'event': 'rollback_rejected', 'package_id': pid,
+                              'reason': 'not_installed', 'name': name})
+            return {'success': False, 'code': 'not_installed',
+                    'error': 'skill not installed: %s (package %s)' % (name, pid)}
+        r = mgr.rollback_skill(name, rev=rev)
+        if not r.get('success'):
+            _audit(self.base, {'event': 'rollback_rejected', 'package_id': pid, 'name': name,
+                              'reason': r.get('code') or 'rollback_failed', 'rev': rev})
+            return {'success': False, 'code': r.get('code') or 'rollback_failed',
+                    'error': r.get('error', ''), 'package_id': pid}
+        restored = r.get('restored_rev')
+        with self._lock:
+            packages, ierr = self._packages()
+            if ierr:
+                return {'success': False, 'code': 'index_unavailable', 'error': ierr}
+            e = packages.get(pid)
+            if isinstance(e, dict):
+                e['rolled_back'] = {'rev': restored, 'at': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                                    'package_id': pid}
+                packages[pid] = e
+                try:
+                    self._save_packages(packages)
+                except Exception as ex:
+                    return {'success': False, 'code': 'storage_error', 'error': str(ex)[:200]}
+        # после rollback диск соответствует предыдущему rev — verify против записи того же имени,
+        # чьи files совпадают с диском (приоритет у запрошенного pid)
+        v = self.verify_installed(pid, mgr=mgr)
+        if not v.get('ok'):
+            packages_all, _perr = self._packages()
+            for pid2, e2 in sorted((packages_all or {}).items()):
+                if isinstance(e2, dict) and e2.get('name') == name and pid2 != pid:
+                    v2 = self.verify_installed(pid2, mgr=mgr)
+                    if v2.get('ok'):
+                        v = v2
+                        break
+        _audit(self.base, {'event': 'rollback', 'package_id': pid, 'name': name,
+                          'restored_rev': restored, 'requested_rev': rev,
+                          'verify_ok': bool(v.get('ok'))})
+        return {'success': True, 'package_id': pid, 'name': name, 'restored_rev': restored,
+                'verify': v}
+
+    def preview_install(self, path, mgr=None):
+        """R-181 (b): preview install/update — verify manifest + sandbox + revoked + diff vs текущий +
+        single-use review_token (привязка к realpath(source) + content hash, как R-146)."""
+        if mgr is None:
+            from .manager import get_skill_manager
+            mgr = get_skill_manager()
+        v = self.verify_package_manifest(path)
+        if not v.get('ok'):
+            return {'success': False, 'code': v.get('reason', 'signature_invalid'),
+                    'error': 'package verification failed: %s' % v.get('reason')}
+        pid = '%s@%s' % (v['package']['name'], v['package']['version'])
+        sv = _sandbox_verify(path)
+        if not sv.get('ok'):
+            return {'success': False, 'code': sv.get('reason') or 'sandbox_rejected',
+                    'error': 'sandbox rejected package: %s' % (sv.get('reason') or '')}
+        rev, rerr = self._revoked_names_ids()
+        if rerr:
+            return {'success': False, 'code': 'revoked_unavailable', 'error': rerr}
+        revoked_ids, revoked_names = rev
+        if pid in revoked_ids or v['package']['name'] in revoked_names:
+            return {'success': False, 'code': 'revoked', 'error': 'package is revoked: %s' % pid}
+        files, err = self._read_package(path)
+        if err:
+            return {'success': False, 'code': err, 'error': 'cannot re-read package: %s' % err}
+        from . import import_guard
+        content_hash = import_guard.content_hash_of(import_guard.hash_files(files))
+        name = v['package']['name']
+        is_update = mgr.get(name) is not None
+        diff = ''
+        if is_update:
+            try:
+                diff = mgr.preview_diff(name, files[SKILL_MD].decode('utf-8'),
+                                        files[TOOL_SCHEMA].decode('utf-8')).get('diff', '')
+            except Exception:
+                diff = ''
+        issued = mgr._reviews.issue(os.path.realpath(str(path)), content_hash)
+        return {'success': True, 'package_id': pid, 'name': name,
+                'version': v['package']['version'], 'hash': v['hash'], 'signer': v['signer'],
+                'update': is_update, 'diff': diff,
+                'review_token': issued['token'], 'review_token_ttl': issued['ttl'],
+                'checks': {'manifest': {'ok': True, 'signer': v['signer'], 'hash': v['hash']},
+                           'sandbox': {'ok': True, 'reason': sv.get('reason') or 'ok'}}}
 
     # ------------------------------------------------------------- read API
 
@@ -692,8 +929,26 @@ def verify_package_manifest(path, base_dir=None):
     return (get_marketplace() if base_dir is None else Marketplace(base_dir)).verify_package_manifest(path)
 
 
-def install_package(path, mgr=None, base_dir=None):
-    return (get_marketplace() if base_dir is None else Marketplace(base_dir)).install_package(path, mgr=mgr)
+def install_package(path, mgr=None, review_token=None, base_dir=None):
+    return (get_marketplace() if base_dir is None else Marketplace(base_dir)).install_package(
+        path, mgr=mgr, review_token=review_token)
+
+
+def preview_install(path, mgr=None, base_dir=None):
+    return (get_marketplace() if base_dir is None else Marketplace(base_dir)).preview_install(path, mgr=mgr)
+
+
+def verify_installed(package_id, mgr=None, base_dir=None):
+    return (get_marketplace() if base_dir is None else Marketplace(base_dir)).verify_installed(package_id, mgr=mgr)
+
+
+def packs(mgr=None, base_dir=None):
+    return (get_marketplace() if base_dir is None else Marketplace(base_dir)).packs(mgr=mgr)
+
+
+def rollback_pack(package_id, rev=None, mgr=None, base_dir=None):
+    return (get_marketplace() if base_dir is None else Marketplace(base_dir)).rollback_pack(
+        package_id, rev=rev, mgr=mgr)
 
 
 def revoke(package_id, reason='', base_dir=None):

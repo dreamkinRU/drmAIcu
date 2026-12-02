@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="google" content="notranslate">
+    <meta http-equiv="Content-Language" content="ru">
+    <title>🛒 Витрина skill-пакетов — drmAIcu</title>
+    <style>
+        body { font-family: sans-serif; background: #1a1a2e; color: #eee; margin: 0; padding: 20px; }
+        h1 { font-size: 1.4em; } h2 { font-size: 1.1em; margin-top: 24px; }
+        .container { max-width: 960px; margin: 0 auto; }
+        .card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
+        .pkg-id { font-family: monospace; color: #7dd3fc; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: 0.75em; margin-left: 6px; vertical-align: middle; }
+        .b-ok { background: rgba(76,175,80,0.25); color: #4caf50; border: 1px solid #4caf50; }
+        .b-bad { background: rgba(255,107,107,0.25); color: #ff6b6b; border: 1px solid #ff6b6b; }
+        .b-warn { background: rgba(255,193,7,0.2); color: #ffc107; border: 1px solid #ffc107; }
+        .b-info { background: rgba(125,211,252,0.15); color: #7dd3fc; border: 1px solid #7dd3fc; }
+        button { padding: 6px 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin: 4px 4px 4px 0; }
+        .btn-primary { background: #34d399; color: #06281c; }
+        .btn-danger { background: #ff6b6b; color: #fff; }
+        .btn-ghost { background: rgba(255,255,255,0.1); color: #eee; border: 1px solid rgba(255,255,255,0.2); }
+        input[type=text] { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.3); color: #eee; box-sizing: border-box; }
+        pre { background: rgba(0,0,0,0.4); padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 0.8em; white-space: pre-wrap; word-break: break-all; }
+        .muted { color: #9ca3af; font-size: 0.85em; }
+        #result { margin-top: 12px; }
+        .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🛒 Витрина skill-пакетов <span class="muted">(локально, без публикации — ADR-07 · R-181 волна 10)</span></h1>
+    <p class="muted">Установленные пакеты ниже. Установка — только из локальной папки или .zip с валидной подписью:
+    сначала <b>Preview</b> (выдаёт single-use review-token), затем <b>Install</b> с этим token. Update установленного навыка без token отклоняется (fail closed).</p>
+
+    <h2>Установка / обновление пакета</h2>
+    <div class="card">
+        <input type="text" id="pkgPath" placeholder="Локальный путь к пакету (папка или .zip), например C:\skills\my-skill">
+        <div class="row" style="margin-top:8px">
+            <button class="btn-ghost" onclick="previewInstall()">🔍 Preview (review-token)</button>
+            <button class="btn-primary" onclick="installPackage()">⬇ Install / Update</button>
+            <button class="btn-ghost" onclick="verifyPath()">✅ Verify</button>
+        </div>
+        <div id="previewOut"></div>
+        <div id="result"></div>
+    </div>
+
+    <h2>Установленные пакеты <button class="btn-ghost" onclick="loadPacks()">🔄 Обновить</button></h2>
+    <div id="packs"><p class="muted">Загрузка…</p></div>
+
+    <h2>Аудит (последние события)</h2>
+    <div id="audit"><p class="muted">Загрузка…</p></div>
+
+    <p><a href="/" class="btn-ghost" style="display:inline-block;text-decoration:none">🏠 На главную</a></p>
+</div>
+<script>
+let lastPreview = null;
+
+async function api(path, method, body) {
+    const res = await fetch(path, {
+        method: method || 'GET',
+        headers: {'Content-Type': 'application/json'},
+        body: body ? JSON.stringify(body) : undefined,
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = {success: false, error: 'bad response'}; }
+    return {status: res.status, data: data};
+}
+
+function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function showResult(ok, msg, extra) {
+    document.getElementById('result').innerHTML =
+        '<div class="card" style="border-color:' + (ok ? '#4caf50' : '#ff6b6b') + '">' +
+        (ok ? '✅ ' : '⛔ ') + esc(msg) + (extra ? '<pre>' + esc(extra) + '</pre>' : '') + '</div>';
+}
+
+async function previewInstall() {
+    const path = document.getElementById('pkgPath').value.trim();
+    lastPreview = null;
+    document.getElementById('previewOut').innerHTML = '';
+    const r = await api('/api/skills/marketplace/install/preview', 'POST', {path: path});
+    if (!r.data.success) { showResult(false, 'Preview отклонён: ' + (r.data.code || '') + ' — ' + (r.data.error || '')); return; }
+    lastPreview = {path: path, review_token: r.data.review_token};
+    document.getElementById('previewOut').innerHTML = '<div class="card">' +
+        '<b>' + esc(r.data.package_id) + '</b> ' +
+        '<span class="badge ' + (r.data.update ? 'b-warn' : 'b-info') + '">' + (r.data.update ? 'UPDATE' : 'NEW') + '</span>' +
+        '<div class="muted">signer: ' + esc(r.data.signer) + ' · hash: ' + esc((r.data.hash || '').slice(0, 16)) + '… · token TTL ' + esc(r.data.review_token_ttl) + 's (single-use)</div>' +
+        (r.data.diff ? '<pre>' + esc(r.data.diff) + '</pre>' : '') + '</div>';
+    showResult(true, 'Preview OK — review-token получен. Нажмите Install для применения.');
+}
+
+async function installPackage() {
+    const path = document.getElementById('pkgPath').value.trim();
+    if (!lastPreview || lastPreview.path !== path) { showResult(false, 'Сначала Preview — нужен single-use review-token.'); return; }
+    const r = await api('/api/skills/marketplace/install', 'POST', {path: path, review_token: lastPreview.review_token});
+    lastPreview = null;
+    showResult(!!r.data.success, r.data.success ? ('Установлено: ' + r.data.package_id + (r.data.update ? ' (update)' : '')) :
+        ('Install отклонён: ' + (r.data.code || '') + ' — ' + (r.data.error || '')));
+    loadPacks(); loadAudit();
+}
+
+async function verifyPath() {
+    const path = document.getElementById('pkgPath').value.trim();
+    const r = await api('/api/skills/marketplace/verify', 'POST', {path: path});
+    showResult(!!r.data.success, r.data.success ? ('Verify OK: ' + r.data.package.name + '@' + r.data.package.version + ' (signer ' + r.data.signer + ')')
+        : ('Verify fail: ' + (r.data.reason || r.data.code || '')));
+}
+
+async function verifyInstalled(pid) {
+    const r = await api('/api/skills/marketplace/installed/' + encodeURIComponent(pid), 'GET');
+    showResult(!!r.data.ok, r.data.success ? ('Verify installed ' + pid + ': ok=' + r.data.ok + (r.data.revoked ? ' REVOKED' : '') +
+        (Object.keys(r.data.mismatches || {}).length ? ' mismatches=' + Object.keys(r.data.mismatches).join(',') : ''))
+        : ('Ошибка: ' + (r.data.code || '')));
+}
+
+async function rollbackPack(pid) {
+    const r = await api('/api/skills/marketplace/rollback', 'POST', {package_id: pid});
+    showResult(!!r.data.success, r.data.success ? ('Rollback OK: ' + pid + ' → rev ' + r.data.restored_rev) :
+        ('Rollback отклонён: ' + (r.data.code || '') + ' — ' + (r.data.error || '')));
+    loadPacks(); loadAudit();
+}
+
+async function revokePack(pid) {
+    const reason = prompt('Причина revoke для ' + pid + ':', '') || '';
+    const r = await api('/api/skills/marketplace/revoke', 'POST', {package_id: pid, reason: reason});
+    showResult(!!r.data.success, r.data.success ? ('Revoked: ' + (r.data.revoked || []).join(', ')) :
+        ('Revoke отклонён: ' + (r.data.code || '') + ' — ' + (r.data.error || '')));
+    loadPacks(); loadAudit();
+}
+
+async function loadPacks() {
+    const el = document.getElementById('packs');
+    const r = await api('/api/skills/marketplace/packs', 'GET');
+    if (!r.data.success) { el.innerHTML = '<p class="muted">Ошибка загрузки: ' + esc(r.data.error || r.data.code || '') + '</p>'; return; }
+    if (!r.data.packs.length) { el.innerHTML = '<p class="muted">Пока нет установленных пакетов.</p>'; return; }
+    el.innerHTML = r.data.packs.map(p => {
+        const badges = [];
+        badges.push('<span class="badge ' + (p.installed ? 'b-ok' : 'b-bad') + '">' + (p.installed ? 'installed' : 'not installed') + '</span>');
+        if (p.revoked) badges.push('<span class="badge b-bad">revoked</span>');
+        return '<div class="card"><span class="pkg-id">' + esc(p.package_id) + '</span>' + badges.join('') +
+            '<div class="muted">signer: ' + esc(p.signer || '') + ' · hash: ' + esc((p.hash || '').slice(0, 16)) + '… · installed_at: ' + esc(p.installed_at || '') +
+            (p.backups && p.backups.length ? ' · backups: ' + esc(p.backups.join(', ')) : '') + '</div>' +
+            '<div class="row">' +
+            '<button class="btn-ghost" onclick="verifyInstalled(\'' + esc(p.package_id).replace(/'/g, "\\'") + '\')">🔎 Verify</button>' +
+            '<button class="btn-ghost" onclick="rollbackPack(\'' + esc(p.package_id).replace(/'/g, "\\'") + '\')">↩ Rollback</button>' +
+            '<button class="btn-danger" onclick="revokePack(\'' + esc(p.package_id).replace(/'/g, "\\'") + '\')">🚫 Revoke</button>' +
+            '</div></div>';
+    }).join('');
+}
+
+async function loadAudit() {
+    const el = document.getElementById('audit');
+    const r = await api('/api/skills/marketplace/audit', 'GET');
+    if (!r.data.success) { el.innerHTML = '<p class="muted">Аудит недоступен.</p>'; return; }
+    el.innerHTML = '<pre>' + esc((r.data.audit || []).slice(-30).map(e => e.ts + ' ' + e.event + ' ' + (e.package_id || e.name || '') + (e.reason ? ' (' + e.reason + ')' : '')).join('\n')) + '</pre>';
+}
+
+loadPacks(); loadAudit();
+</script>
+</body>
+</html>

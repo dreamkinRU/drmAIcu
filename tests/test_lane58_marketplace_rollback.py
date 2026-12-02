@@ -70,7 +70,9 @@ def _install(env, sub, name, version):
     src = _pkg(env.tmp, sub, name, version)
     s = env.mp.sign_package(src, 'local-dev')
     assert s['success'] is True
-    r = env.mp.install_package(src)
+    pv = env.mp.preview_install(src)
+    assert pv['success'] is True, pv
+    r = env.mp.install_package(src, review_token=pv.get('review_token'))
     assert r['success'] is True, r
     return src, r
 
@@ -174,7 +176,11 @@ def test_api_rollback_flow(client, env):
         r = client.post('/api/skills/marketplace/sign', json={'path': src, 'key_id': 'local-dev'},
                         headers=GOOD_ORIGIN)
         assert r.status_code == 200 and r.json()['success'] is True
-        r = client.post('/api/skills/marketplace/install', json={'path': src}, headers=GOOD_ORIGIN)
+        pv = client.post('/api/skills/marketplace/install/preview', json={'path': src}, headers=GOOD_ORIGIN)
+        assert pv.status_code == 200 and pv.json()['success'] is True
+        r = client.post('/api/skills/marketplace/install',
+                        json={'path': src, 'review_token': pv.json().get('review_token')},
+                        headers=GOOD_ORIGIN)
         assert r.status_code == 200 and r.json()['success'] is True
     assert 'v2.0.0' in _skill_md(env, 'eps')
     r = client.get('/api/skills/marketplace/backups/eps@2.0.0')
