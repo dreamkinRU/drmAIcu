@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
-import { setMicPowerMuted } from '../../services/api';
+import { setMicPowerMuted, fetchMicPower } from '../../services/api';
 import { isMicMuted, setMicMuted, onMicMuteChange } from '../../utils/micMute';
 
 interface LiveMic {
@@ -141,6 +141,29 @@ export default function MicBadge() {
     setMuted(m);
     if (m) stopAll();
   }), [stopAll]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      const st = await fetchMicPower();
+      if (cancelled || !st || !st.supported || typeof st.muted !== 'boolean') return;
+      const local = isMicMuted();
+      if (st.muted && !local) {
+        setMicMuted(true);
+        setMuted(true);
+        stopAll();
+      } else if (!st.muted && local) {
+        setMicMuted(false);
+        setMuted(false);
+      }
+    };
+    void poll();
+    const id = window.setInterval(() => { void poll(); }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [stopAll]);
 
   const pct = Math.round(level * 100);
   const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : muted ? t('shell.micMuted') : t('shell.micOff');
