@@ -147,7 +147,19 @@ def test_mic_power_set_unmute_admin_sets_privacy_allow(monkeypatch):
     monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": False, "devices": []})
     monkeypatch.setattr(rs, "_is_admin", lambda: True)
     rs.mic_power_set(False)
-    assert "ConsentStore" in calls[0] and "'Allow'" in calls[0]
+    assert "HKLM" in calls[0] and "'Allow'" in calls[0] and "HKCU" in calls[0] and "Remove-ItemProperty" in calls[0]
     calls.clear()
     rs.mic_power_set(True)
-    assert "ConsentStore" not in calls[0]
+    assert "HKCU" in calls[0] and "'Deny'" in calls[0]
+    assert "HKLM" not in calls[0] and "'Allow'" not in calls[0]
+    calls.clear()
+    monkeypatch.setattr(rs, "_is_admin", lambda: False)
+    rs.mic_power_set(False)
+    assert "HKLM" not in calls[0] and "'Allow'" not in calls[0] and "Remove-ItemProperty" in calls[0]
+
+
+def test_mic_power_uses_configmanager_errorcode():
+    for action in ("query", "mute", "unmute"):
+        script = rs._mic_power_script(action)
+        assert "ConfigManagerErrorCode" in script
+        assert "$_.Status" not in script

@@ -77,6 +77,27 @@ def test_required_checks():
     assert not ok and "missing" in reason
 
 
+def test_required_checks_sharded():
+    runs = [{"name": "Change scope (CI-03 path-filter)", "status": "completed", "conclusion": "success", "started_at": "2026-12-01T12:00:00Z"}]
+    for os_name in ("ubuntu-latest", "windows-latest"):
+        for shard in range(1, 11):
+            runs.append({"name": f"Patch engine (pytest) — {os_name} — shard {shard}/10 — full", "status": "completed", "conclusion": "success", "started_at": "2026-12-01T12:00:00Z"})
+    for c in REQUIRED_CHECKS:
+        if "Patch engine" not in c:
+            runs.append({"name": c, "status": "completed", "conclusion": "success", "started_at": "2026-12-01T12:00:00Z"})
+    ok, reason = _required_checks_ok(runs, REQUIRED_CHECKS)
+    assert ok, reason
+    bad = [dict(r) for r in runs]
+    for r in bad:
+        if "shard 7/10" in r["name"] and "ubuntu" in r["name"]:
+            r["conclusion"] = "failure"
+    ok, reason = _required_checks_ok(bad, REQUIRED_CHECKS)
+    assert not ok and "shard 7/10" in reason
+    short = [r for r in runs if not ("shard" in r["name"] and r["name"].endswith("10/10 — full"))]
+    ok, reason = _required_checks_ok(short, REQUIRED_CHECKS)
+    assert not ok and "incomplete shards" in reason
+
+
 def test_workflows_registered():
     spec = workflows.get_workflow_definition(MergeGateWorkflow)
     assert spec.name == "merge_gate", spec.name

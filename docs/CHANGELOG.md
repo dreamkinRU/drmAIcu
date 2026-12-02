@@ -1,4 +1,10 @@
 # drmAIcu — История изменений
+## v4.1.13 — 01.12.2026 — микрофон: системный mute теперь работает (PR #255, #257)
+
+- **STALE-ELEVATED-FLAG** (PR #255): takeover-инстанс, не дошедший до supervision, чистит `restart-elevated.flag` в finally — UAC-диалог больше не пропадает после takeover-таймаута; loser-exit флаг сохраняет
+- **MIC-PNP-CMERRORCODE-HKCU** (PR #257): детект состояния PnP переведён с `Status` на `ConfigManagerErrorCode` (query/targets/post-check); mute — `HKCU ConsentStore\microphone=Deny` (работает без admin), unmute — restore HKCU + `HKLM=Allow` при admin; тесты 18 passed
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.13; бейджи 5 доков → 4.1.13 (R-175); ROADMAP §13 RELEASE-4.1.12/4.1.13
+
 ## v4.1.12 — 01.12.2026 — микрофон: robust system unmute + UI-версии/подвал (PR #248, #249, #243)
 
 - **MIC-UNMUTE-ROBUST** (PR #248): системный unmute — шире PnP-фильтр (array/массив/\bmic\b), retry Enable-PnpDevice, post-check → `PARTIAL`/`reboot_required`, при unmute с admin — privacy-consent `ConsentStore\microphone=Allow`; UI-подсказка `shell.micReboot`; тесты +5
