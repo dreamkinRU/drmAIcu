@@ -78,6 +78,9 @@ assert.equal(updateAvailableLabel(null), '—');
 assert.equal(updateAvailableLabel({installed: null, cached_remote: '3.19.14'}), '—');
 assert.equal(updateAvailableLabel({installed: '3.19.13', cached_remote: '3.19.13'}), 'нет');
 assert.equal(updateAvailableLabel({installed: '3.19.13', cached_remote: '3.19.14'}), 'да');
+assert.equal(updateAvailableLabel({installed: '4.1.13', cached_remote: '4.1.13', behind: {count: 0}}), 'нет');
+assert.equal(updateAvailableLabel({installed: '4.1.13', cached_remote: '4.1.13', behind: {count: 2}}), 'да');
+assert.equal(updateAvailableLabel({installed: '4.1.13', cached_remote: '4.1.13', behind: null}), 'нет');
 
 console.log('25 presentation assertions passed + UPD-04 helpers (steps/labels/blockers/format) passed');
 

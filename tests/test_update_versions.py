@@ -22,12 +22,14 @@ def test_versions_independent_of_journal(monkeypatch):
     monkeypatch.setattr(updater, "_version_or_none", lambda head: {"local": "3.19.8", "remote": "3.19.9"}[head])
     monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
     monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
+    monkeypatch.setattr(updater, "_behind_commits", lambda: None)
     def forbidden():
         raise AssertionError("must not read journal")
     monkeypatch.setattr(updater, "_load_journal", forbidden)
     assert updater.manager.versions()["versions"] == {
         "running": updater.RUNNING_VERSION, "installed": "3.19.8", "cached_remote": "3.19.9", "frontend": FRONTEND,
         "unpushed": None,
+        "behind": None,
         "open_prs": [],
         "dates": {"running": None, "installed": None, "cached_remote": None}}
 
@@ -365,3 +367,35 @@ def test_prs_via_gh_parses_dates_and_areas(monkeypatch):
     pr = prs[0]
     assert pr["created_at"] == "2026-11-30T10:00:00Z" and pr["updated_at"] == "2026-12-01T12:00:00Z"
     assert pr["areas"] == ["backend", "frontend"]
+
+
+def test_behind_commits_parsed_into_versions(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    def git(args, timeout=30):
+        if args[:2] == ["rev-list", "--count"] and args[2] == "HEAD..refs/remotes/origin/main":
+            return "2"
+        if args[:2] == ["rev-list", "--format=%H%x1f%s"] and args[2] == "HEAD..refs/remotes/origin/main":
+            return "d" * 40 + "\x1fdocs: update\n" + "e" * 40 + "\x1ffix: mic"
+        if args[:2] == ["rev-list", "--count"]:
+            return "0"
+        if args[:2] == ["rev-parse", "--verify"]:
+            return "local"
+        raise updater.UpdateError("unexpected %s" % args, "git_failed", 409)
+    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: "4.1.13")
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
+    v = updater.manager.versions()["versions"]
+    assert v["installed"] == "4.1.13"
+    assert v["cached_remote"] == "4.1.13"
+    assert v["behind"]["count"] == 2
+    assert v["behind"]["commits"][0] == {"sha": "d" * 40, "subject": "docs: update"}
+    assert v["behind"]["commits"][1]["subject"] == "fix: mic"
+
+
+def test_behind_none_on_error(monkeypatch):
+    def boom():
+        raise updater.UpdateError("no upstream", "upstream_invalid")
+    monkeypatch.setattr(updater, "_branch_and_upstream", boom)
+    assert updater._behind_commits() is None

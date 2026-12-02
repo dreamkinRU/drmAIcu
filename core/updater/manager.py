@@ -320,6 +320,27 @@ def _unpushed_commits():
         return None
 
 
+def _behind_commits():
+    """Local-only (no network): commits on origin/<branch> that are NOT in local HEAD
+    (remote ahead of installed HEAD); None on any error. Complements _unpushed_commits:
+    unpushed = track..HEAD, behind = HEAD..track."""
+    try:
+        branch, _upstream, remote, remote_branch = _branch_and_upstream()
+        _validate_official_remote(remote)
+        track = "refs/remotes/%s/%s" % (remote, remote_branch)
+        count = int(_git_ok(["rev-list", "--count", "HEAD..%s" % track], timeout=10))
+        commits = []
+        if count > 0:
+            out = _git_ok(["rev-list", "--format=%H%x1f%s", "HEAD..%s" % track, "-n", "20"], timeout=10)
+            for line in out.splitlines():
+                sha, sep, subject = line.partition("\x1f")
+                if sep and re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
+                    commits.append({"sha": sha, "subject": subject})
+        return {"branch": branch, "track": track, "count": count, "commits": commits}
+    except Exception:
+        return None
+
+
 def _gh_run(args, timeout=20):
     gh = shutil.which("gh")
     if not gh:
@@ -1200,6 +1221,7 @@ class UpdateManager:
             "cached_remote": cached_remote,
             "frontend": _frontend_facts(),
             "unpushed": _unpushed_commits(),
+            "behind": _behind_commits(),
             "open_prs": _open_prs(),
             "dates": {
                 "running": head_date,
@@ -1324,10 +1346,13 @@ class UpdateManager:
         Read-only: не берёт process lock и не перечитывает journal через lock."""
         versions = self.versions()["versions"]
         # Read-only (UPD-04): признак наличия обновления по локальным Git ref, без сети и lock.
+        # Версия может совпадать (PR без релиз-бампа), поэтому учитываем и коммиты origin/main,
+        # которых нет в локальном HEAD (behind > 0) — иначе «обновления нет» при свежих коммитах.
+        behind_count = (versions.get("behind") or {}).get("count") or 0
         update_available = bool(
             versions.get("installed") and versions.get("cached_remote")
             and versions.get("installed") != versions.get("cached_remote")
-        )
+        ) or behind_count > 0
         return {"success": True, "overview": {
             "versions": versions,
             "progress": self.progress()["progress"],
