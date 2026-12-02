@@ -396,11 +396,12 @@ _MIC_PNP_FILTER = ("$ds = @(Get-PnpDevice -ErrorAction SilentlyContinue | "
                    "Where-Object { $_.Present -and $_.FriendlyName -match '(?i)микрофон|microphone|гарнитура|headset|массив|\\barray\\b|\\bmic\\b' }); ")
 _MIC_PRIVACY_PATH = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"
 _MIC_PRIVACY_HKCU_PATH = "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"
-_MIC_PRIVACY_ALLOW = ("try { $p='%s'; if (-not (Test-Path $p)) { New-Item -Path $p -Force -ErrorAction Stop | Out-Null }; "
-                      "Set-ItemProperty -Path $p -Name 'Value' -Value 'Allow' -ErrorAction Stop } catch {}" % _MIC_PRIVACY_PATH)
+_MIC_PRIVACY_DENY_HKLM = ("try { $p='%s'; if (-not (Test-Path $p)) { New-Item -Path $p -Force -ErrorAction Stop | Out-Null }; "
+                      "Set-ItemProperty -Path $p -Name 'Value' -Value 'Deny' -ErrorAction Stop } catch {}" % _MIC_PRIVACY_PATH)
 _MIC_PRIVACY_DENY_HKCU = ("try { $p='%s'; if (-not (Test-Path $p)) { New-Item -Path $p -Force -ErrorAction Stop | Out-Null }; "
                       "Set-ItemProperty -Path $p -Name 'Value' -Value 'Deny' -ErrorAction Stop } catch {}" % _MIC_PRIVACY_HKCU_PATH)
 _MIC_PRIVACY_RESTORE_HKCU = ("try { Remove-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue } catch {}" % _MIC_PRIVACY_HKCU_PATH)
+_MIC_PRIVACY_RESTORE_HKLM = ("try { Remove-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue } catch {}" % _MIC_PRIVACY_PATH)
 
 
 def _mic_power_script(action):
@@ -475,10 +476,12 @@ def mic_power_set(muted):
     script = _mic_power_script(action)
     if action == 'mute':
         script += ' ' + _MIC_PRIVACY_DENY_HKCU
+        if admin:
+            script += ' ' + _MIC_PRIVACY_DENY_HKLM
     else:
         script += ' ' + _MIC_PRIVACY_RESTORE_HKCU
         if admin:
-            script += ' ' + _MIC_PRIVACY_ALLOW
+            script += ' ' + _MIC_PRIVACY_RESTORE_HKLM
     out = _run_powershell(script, timeout=30)
     if not out:
         return {'success': False, 'code': 'powershell_unavailable', 'error': 'PowerShell недоступен.', 'supported': True, 'admin': admin}
@@ -536,7 +539,14 @@ async def s_mic_mute(request: Request):
         muted = payload.get('muted') if isinstance(payload, dict) else None
         if not isinstance(muted, bool):
             return JSONResponse({'success': False, 'code': 'invalid_muted', 'error': 'Некорректный параметр muted (нужен boolean).'}, status_code=422)
-        return JSONResponse(mic_power_set(muted))
+        cid = _obs.correlation_from_request(request)
+        _obs.bind_correlation_id(cid)
+        result = mic_power_set(muted)
+        _obs.emit('api.system.mic_mute', 'system mic power -> %s' % ('MUTED' if muted else 'UNMUTED'),
+                  level='warning' if muted else 'info', correlation_id=cid,
+                  path='/api/system/mic-mute', success=result.get('success'), code=result.get('code'),
+                  admin=result.get('admin'), partial=result.get('partial'), reboot_required=result.get('reboot_required'))
+        return JSONResponse(result)
     except GuardRejected as e:
         return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
     except Exception as e:
