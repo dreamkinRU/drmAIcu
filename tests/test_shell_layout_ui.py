@@ -57,10 +57,15 @@ def test_updates_wizard_has_no_horizontal_progress_strip():
     assert "h-[2px]" not in header and 'role="progressbar"' not in header
 
 
-def test_design_row_chip_green_when_configured():
+def test_updates_backend_frontend_side_by_side_no_design_row():
     header = _read("src/components/updates/UpdateHeader.tsx")
-    i = header.index("UI shell")
-    assert "tone: 'ok'" in header[i:i + 600]
+    assert "UI shell" not in header and "Дизайн" not in header
+    grid = 'grid grid-cols-1 md:grid-cols-2 gap-2'
+    assert grid in header
+    i = header.index(grid)
+    assert "Бэкенд · version.py" in header[i:]
+    assert "Фронтенд · dist/" in header[i:]
+    assert header.index("Бэкенд · version.py") < header.index("Фронтенд · dist/") < header.index("</div>", header.index("Фронтенд · dist/"))
 
 
 def test_footer_restart_button_2px_higher():
