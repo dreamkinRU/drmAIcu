@@ -4,8 +4,10 @@ import Tooltip from '../ui/Tooltip';
 import PrivacyBadge from './PrivacyBadge';
 import OtpBadge from './OtpBadge';
 import MicBadge from './MicBadge';
+import OtpRequestsModal from './OtpRequestsModal';
 import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
+import { fetchOtpPending } from '../../services/api';
 import { usePrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
 
@@ -114,6 +116,18 @@ export default function Header(props: HeaderProps) {
     const id = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(id);
   }, []);
+  const [otpOpen, setOtpOpen] = useState(false);
+  const [otpPendingCount, setOtpPendingCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const list = await fetchOtpPending();
+      if (alive) setOtpPendingCount(list.filter(p => !p.expired).length);
+    };
+    void load();
+    const id = window.setInterval(() => void load(), POLL_INTERVALS.UPDATE_CHECK);
+    return () => { alive = false; window.clearInterval(id); };
+  }, []);
   const checkFrac = lastCheckAt
     ? Math.min(1, Math.max(0, (now - lastCheckAt) / POLL_INTERVALS.UPDATE_CHECK))
     : 0;
@@ -138,11 +152,21 @@ export default function Header(props: HeaderProps) {
           <OtpBadge />
           <DiskCluster />
           {prefs.blocks.headerBell && (
-            <Tooltip text={t('shell.actionsTooltip')} position="bottom">
-              <button type="button" className="relative w-6 h-6 rounded-md text-gray-400 hover:text-white hover:bg-gray-800 flex items-center justify-center text-xs" aria-label={t('shell.actions')}>
+            <Tooltip text={otpPendingCount > 0 ? t('otp.bellTooltip') : t('shell.actionsTooltip')} position="bottom">
+              <button
+                type="button"
+                onClick={() => setOtpOpen(true)}
+                className={`relative w-6 h-6 rounded-md flex items-center justify-center text-xs hover:bg-gray-800 ${otpPendingCount > 0 ? 'text-amber-300 hover:text-amber-200' : 'text-gray-400 hover:text-white'}`}
+                aria-label={t('shell.actions')}
+              >
                 <span aria-hidden="true">🔔</span>
+                {otpPendingCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-500 text-black text-[9px] font-bold flex items-center justify-center">
+                    {otpPendingCount}
+                  </span>
+                )}
                 {actionsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
+                  <span className={`absolute min-w-[14px] h-[14px] px-0.5 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center ${otpPendingCount > 0 ? '-bottom-1 -left-1' : '-top-1 -right-1'}`}>
                     {actionsCount}
                   </span>
                 )}
@@ -179,6 +203,7 @@ export default function Header(props: HeaderProps) {
           )}
         </div>
       </div>
+      <OtpRequestsModal open={otpOpen} onClose={() => setOtpOpen(false)} />
     </header>
   );
 }

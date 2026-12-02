@@ -163,3 +163,14 @@ def test_merge_gate_input_action_default():
     assert inp.action == ""
     inp2 = MergeGateInput(pr=262, otp="x", action="merge:262")
     assert inp2.action == "merge:262"
+
+
+def test_pending_filename_sanitizes_action():
+    from merge_gate_workflow import PENDING_DIR, _pending_filename
+    assert _pending_filename("merge:262") == f"{PENDING_DIR}/merge:262.json"
+    assert _pending_filename("Merge:262") == f"{PENDING_DIR}/merge:262.json"
+    weird = _pending_filename("push:vibe/x; rm -rf /")
+    assert weird.startswith(f"{PENDING_DIR}/") and weird.endswith(".json")
+    assert ";" not in weird and "/" not in weird[len(PENDING_DIR) + 1:-5]
+    assert len(_pending_filename("a" * 500)) <= len(PENDING_DIR) + 1 + 100 + 5
+    assert _pending_filename("") == f"{PENDING_DIR}/.json"

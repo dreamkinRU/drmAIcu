@@ -1082,3 +1082,45 @@ export async function forgetMemoryApi(body: { id?: string; expired?: boolean }, 
     return { success: false, error: 'нет ответа от /api/memory/forget' };
   }
 }
+
+export interface OtpPendingEntry {
+  action: string;
+  pr?: number;
+  note?: string;
+  requested_at?: string;
+  exp?: string;
+  expired?: boolean;
+}
+
+export interface OtpPendingResponse {
+  success: boolean;
+  pending?: OtpPendingEntry[];
+}
+
+export async function fetchOtpPending(): Promise<OtpPendingEntry[]> {
+  try {
+    const res = await fetch('/api/otp/pending', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+    const data = (await res.json()) as OtpPendingResponse;
+    return data.success ? (data.pending || []) : [];
+  } catch {
+    return [];
+  }
+}
+
+export interface OtpIssueResult {
+  success: boolean;
+  otp?: string;
+  action?: string;
+  exp?: string;
+  error?: string;
+  code?: string;
+}
+
+export async function issueOtp(action: string, ttl = 15): Promise<OtpIssueResult | null> {
+  try {
+    const res = await fetch('/api/otp/issue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ttl }) });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}

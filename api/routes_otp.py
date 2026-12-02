@@ -5,11 +5,18 @@ GET /api/otp/current читает локальный кэш владельца (
 что пишет tools/otp_display.py) и отдаёт активный одноразовый код для показа в шапке.
 Секрет виден только на локальной машине владельца; в state-репо/Studio — только sha256.
 """
+import base64
 import json
 import os
+import re
+import shutil
+import subprocess
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 
 router = APIRouter(prefix="/api/otp", tags=["otp"])
 
@@ -44,3 +51,91 @@ async def otp_current():
         "action": data.get("action"),
         "exp": data.get("exp"),
     }
+
+
+# --- Pending gated requests (request_gate workflow writes .merge-gate/pending/<action>.json) ---
+# Read-only list NEVER contains the OTP itself — only action/pr/note/exp metadata from the state repo.
+STATE_REPO = "dreamkinRU/drmaicu-gate-state"
+PENDING_DIR = ".merge-gate/pending"
+_ACTION_RE = re.compile(r"[a-z0-9:._-]{1,120}")
+
+from .routes_updates import _check_local_browser_request  # noqa: E402
+
+BASE = Path(__file__).resolve().parent.parent
+
+
+def _gh_api_json(args, timeout=15):
+    gh = shutil.which("gh")
+    if not gh:
+        return None
+    proc = subprocess.run([gh, "api"] + args, cwd=str(BASE), capture_output=True, text=True, timeout=timeout, shell=False)
+    if proc.returncode != 0:
+        return None
+    try:
+        return json.loads(proc.stdout)
+    except ValueError:
+        return None
+
+
+def _pending_entries():
+    """List pending gated requests from the state repo (metadata only, no secrets)."""
+    items = _gh_api_json([f"repos/{STATE_REPO}/contents/{PENDING_DIR}", "--jq", "."])
+    out = []
+    if isinstance(items, list):
+        for it in items:
+            if not isinstance(it, dict) or it.get("type") != "file" or not str(it.get("name", "")).endswith(".json"):
+                continue
+            f = _gh_api_json([f"repos/{STATE_REPO}/contents/{PENDING_DIR}/{it['name']}"])
+            if not isinstance(f, dict) or not f.get("content"):
+                continue
+            try:
+                p = json.loads(base64.b64decode(f["content"]).decode())
+            except Exception:
+                continue
+            exp = str(p.get("exp") or "")
+            try:
+                exp_dt = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+                expired = datetime.now(timezone.utc) >= exp_dt
+            except Exception:
+                expired = True
+            out.append({
+                "action": p.get("action"), "pr": p.get("pr"), "note": p.get("note"),
+                "requested_at": p.get("requested_at"), "exp": exp, "expired": expired,
+            })
+    out.sort(key=lambda x: str(x.get("requested_at") or ""), reverse=True)
+    return out
+
+
+@router.get("/pending")
+async def otp_pending():
+    """Read-only: pending gated requests registered by agents via request_gate (no secrets)."""
+    return {"success": True, "pending": _pending_entries()}
+
+
+@router.post("/issue")
+async def otp_issue(request: Request):
+    """Issue a fresh OTP locally (tools/otp_display.py) for the given action and register its sha256.
+    Loopback+Origin guarded. The plaintext OTP is returned ONLY to this local response — never logged."""
+    from core.updater.manager import UpdateError
+
+    try:
+        _check_local_browser_request(request)
+    except UpdateError as exc:
+        return JSONResponse({"success": False, "error": str(exc), "code": exc.code}, status_code=exc.status)
+    body = await request.json()
+    action = str((body or {}).get("action") or "").strip().lower() if isinstance(body, dict) else ""
+    ttl = body.get("ttl") if isinstance(body, dict) else None
+    if not _ACTION_RE.fullmatch(action):
+        return JSONResponse({"success": False, "error": "bad action (use e.g. merge:262)", "code": "bad_action"}, status_code=422)
+    ttl = 15 if not isinstance(ttl, int) or isinstance(ttl, bool) or not (1 <= ttl <= 120) else ttl
+    script = BASE / "tools" / "otp_display.py"
+    proc = subprocess.run(
+        [sys.executable, str(script), "issue", "--action", action, "--register", "--ttl", str(ttl)],
+        cwd=str(BASE), capture_output=True, text=True, timeout=30, shell=False,
+    )
+    if proc.returncode != 0:
+        return JSONResponse({"success": False, "error": "otp_display failed", "code": "issue_failed"}, status_code=500)
+    data = _read_active()
+    if not data or data.get("action") != action:
+        return JSONResponse({"success": False, "error": "issued OTP not active", "code": "issue_failed"}, status_code=500)
+    return {"success": True, "otp": data.get("otp"), "action": data.get("action"), "exp": data.get("exp")}

@@ -18,7 +18,13 @@ DEFAULT_REPO = "dreamkinRU/drmAIcu"
 OTP_STATE_REPO = "dreamkinRU/drmaicu-gate-state"
 OTP_STATE_PATH = ".merge-gate/otp.json"
 PENDING_PATH = ".merge-gate/pending.json"
+PENDING_DIR = ".merge-gate/pending"
 DEFAULT_TTL_MINUTES = 15
+
+
+def _pending_filename(action: str) -> str:
+    safe = re.sub(r"[^a-z0-9:._-]", "_", (action or "").strip().lower())[:100]
+    return f"{PENDING_DIR}/{safe}.json"
 REQUIRED_CHECKS = [
     "Change scope (CI-03 path-filter)",
     "Patch engine (pytest) — ubuntu-latest — full",
@@ -262,8 +268,10 @@ async def request_gate(action: str, pr: int, note: str, ttl_minutes: int) -> dic
     exp = now + timedelta(minutes=ttl_minutes)
     pending = {"action": a, "pr": pr, "note": note[:200], "requested_at": now.isoformat(), "exp": exp.isoformat()}
     async with _client() as c:
-        await _write_json_state(c, PENDING_PATH, pending, "merge_gate: pending request")
-    return {"ok": True, "reason": "pending registered", "action": a, "exp": exp.isoformat(), "state_repo": OTP_STATE_REPO, "state_path": PENDING_PATH}
+        # per-action файл (несколько агентов/PR одновременно) + pending.json как "последний" для совместимости
+        await _write_json_state(c, _pending_filename(a), pending, "merge_gate: pending request")
+        await _write_json_state(c, PENDING_PATH, pending, "merge_gate: pending request (latest)")
+    return {"ok": True, "reason": "pending registered", "action": a, "exp": exp.isoformat(), "state_repo": OTP_STATE_REPO, "state_path": _pending_filename(a)}
 
 
 @workflows.activity(name="register_otp_hash")
@@ -317,7 +325,7 @@ async def do_merge(repo: str, pr: int) -> dict:
 
 
 @workflows.activity(name="burn_otp")
-async def burn_otp() -> dict:
+async def burn_otp(action: str = "") -> dict:
     async with _client() as c:
         repo_info = await _get(c, f"/repos/{OTP_STATE_REPO}")
         branch = (repo_info.get("default_branch") if isinstance(repo_info, dict) else None) or "master"
@@ -325,6 +333,11 @@ async def burn_otp() -> dict:
         if not isinstance(f, dict) or not f.get("sha"):
             return {"burned": False, "reason": "otp state file not found"}
         r = await c.request("DELETE", f"/repos/{OTP_STATE_REPO}/contents/{OTP_STATE_PATH}", json={"message": "merge_gate: burn used otp", "sha": f["sha"], "branch": branch})
+        # best-effort: снести и pending-запись этого action
+        if action:
+            pf = await _get(c, f"/repos/{OTP_STATE_REPO}/contents/{_pending_filename(action)}", {"ref": branch})
+            if isinstance(pf, dict) and pf.get("sha"):
+                await c.request("DELETE", f"/repos/{OTP_STATE_REPO}/contents/{_pending_filename(action)}", json={"message": "merge_gate: clear pending", "sha": pf["sha"], "branch": branch})
     return {"burned": r.status_code == 200, "reason": f"HTTP {r.status_code}"}
 
 
@@ -378,7 +391,7 @@ class MergeGateWorkflow:
                 return MergeGateOutput(merged=False, reason=v.get("reason", "gate closed"), repo=inp.repo, pr=inp.pr)
             m = await do_merge(inp.repo, inp.pr)
             if m.get("merged"):
-                await burn_otp()
+                await burn_otp(action)
             return MergeGateOutput(
                 merged=bool(m.get("merged")),
                 reason=m.get("reason", ""),
