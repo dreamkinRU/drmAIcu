@@ -399,3 +399,25 @@ def test_behind_none_on_error(monkeypatch):
         raise updater.UpdateError("no upstream", "upstream_invalid")
     monkeypatch.setattr(updater, "_branch_and_upstream", boom)
     assert updater._behind_commits() is None
+
+
+def test_merge_pr_allows_no_checks_draft(monkeypatch):
+    pr = dict(GREEN_PR, checks="none", draft=True)
+    _merge_pr_stubs(monkeypatch, [pr])
+    res = updater.manager.merge_pr(225)
+    assert res["success"] is True and res["merged"] is True
+
+
+def test_merge_pr_still_rejects_pending(monkeypatch):
+    pr = dict(GREEN_PR, checks="pending")
+    _merge_pr_stubs(monkeypatch, [pr])
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.manager.merge_pr(225)
+    assert exc.value.code == "pr_checks_not_green"
+
+
+def test_pr_entry_has_draft_flag():
+    e = updater._pr_entry(1, "t", "h", "u", "a" * 40, [], draft=True)
+    assert e["draft"] is True
+    e2 = updater._pr_entry(1, "t", "h", "u", "a" * 40, [])
+    assert e2["draft"] is False

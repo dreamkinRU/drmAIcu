@@ -218,6 +218,11 @@ export function stepTimings(live: { created_at?: string; events?: { at?: string;
   });
 }
 
+/** Может ли PR быть залит в main через панель: green ИЛИ none (draft без запущенного CI); red/pending — нет. */
+export function canMergePr(checks: unknown): boolean {
+  return checks === 'green' || checks === 'none';
+}
+
 /** Read-only признак наличия обновления по read-model версий (R-004/UPD-04): версия отличается ИЛИ origin/main впереди по коммитам (behind.count > 0, PR без релиз-бампа). */
 export function updateAvailableLabel(versions: unknown): string {
   if (!versions || typeof versions !== 'object') return '—';

@@ -735,6 +735,7 @@ export interface OpenPr {
   created_at?: string | null;
   updated_at?: string | null;
   areas?: string[];
+  draft?: boolean;
 }
 
 export interface UpdateVersions {

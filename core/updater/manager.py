@@ -403,7 +403,7 @@ def _pr_areas(paths):
     return sorted(areas)
 
 
-def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at=None, areas=None):
+def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at=None, areas=None, draft=False):
     return {
         "number": number,
         "title": str(title or "")[:200],
@@ -415,12 +415,13 @@ def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at
         "created_at": created_at,
         "updated_at": updated_at,
         "areas": areas or [],
+        "draft": bool(draft),
     }
 
 
 def _prs_via_gh():
     raw = _gh_run(["pr", "list", "--repo", _REPO_SLUG, "--state", "open", "--limit", "30",
-                   "--json", "number,title,headRefName,url,headRefOid"])
+                   "--json", "number,title,headRefName,url,headRefOid,isDraft"])
     if raw is None:
         return None
     try:
@@ -485,7 +486,7 @@ def _prs_via_gh():
                 pass
         result.append(_pr_entry(number, item.get("title"), item.get("headRefName"),
                                 item.get("url"), item.get("headRefOid"), checks,
-                                created_at, updated_at, _pr_areas(paths)))
+                                created_at, updated_at, _pr_areas(paths), item.get("isDraft")))
     return result
 
 
@@ -531,7 +532,8 @@ def _prs_via_api():
             paths = []
         result.append(_pr_entry(number, pull.get("title"), head.get("ref"),
                                 pull.get("html_url"), sha, checks,
-                                pull.get("created_at"), pull.get("updated_at"), _pr_areas(paths)))
+                                pull.get("created_at"), pull.get("updated_at"), _pr_areas(paths),
+                                pull.get("draft")))
     return result
 
 
@@ -1174,7 +1176,9 @@ class UpdateManager:
             pr = next((item for item in prs if item.get("number") == number), None)
             if pr is None:
                 raise UpdateError("PR #%d не открыт или недоступен." % number, "pr_not_open", 404)
-            if pr.get("checks") != "green":
+            # Разрешаем merge при green и при none (draft PR без запущенного CI) — red/pending блокируем.
+            # Push в origin/main всё равно защищён ruleset на GitHub (merge_gate/owner-bypass).
+            if pr.get("checks") not in ("green", "none"):
                 raise UpdateError("PR #%d: проверки не зелёные (статус: %s) — сливать нельзя." % (number, pr.get("checks")), "pr_checks_not_green", 409)
             _git_ok(["fetch", "--no-tags", remote, "pull/%d/head" % number], timeout=60)
             sha = _git_ok(["rev-parse", "FETCH_HEAD"], timeout=10)
