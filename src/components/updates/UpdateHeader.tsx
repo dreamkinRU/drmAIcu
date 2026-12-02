@@ -19,7 +19,6 @@ import {
 } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
 import { POLL_INTERVALS } from '../../utils/constants';
-import { usePrefs } from '../../utils/prefs';
 import { t } from '../../i18n';
 import { pushMain, mergePr } from '../../services/api';
 import { canMergePr } from '../tabs/updatePresentation';
@@ -103,7 +102,6 @@ export default function UpdateHeader({
   onApplyIncoming: () => void;
   lastVersionCheckAt: number | null;
 }) {
-  const prefs = usePrefs();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -118,7 +116,6 @@ export default function UpdateHeader({
 
   const { secsLeft } = checkCountdown(lastVersionCheckAt, now, POLL_INTERVALS.UPDATE_CHECK);
 
-  const enabledBlocks = Object.values(prefs.blocks).filter(Boolean).length;
   const incoming = (journal?.incoming_commits || []).slice(0, 3);
   const unpushed = versions?.unpushed ?? null;
   const [pushBusy, setPushBusy] = useState(false);
@@ -169,6 +166,7 @@ export default function UpdateHeader({
       </div>
 
       <div className="space-y-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
         <GroupRow
           icon="🐍"
           title="Бэкенд · version.py"
@@ -185,6 +183,17 @@ export default function UpdateHeader({
             </div>
           )}
         </GroupRow>
+
+        <GroupRow
+          icon="⚛"
+          title="Фронтенд · dist/"
+          accent="text-cyan-400"
+          chip={{ text: versions?.frontend?.built ? 'собран' : 'не собран', tone: versions?.frontend?.built ? 'ok' : 'idle' }}
+        >
+          <Kv k="Сборка dist" v={`сборка ${formatMsk(versions?.frontend?.updated_at)} МСК · ${versions?.frontend?.assets ?? 0} ассетов`} />
+          <Kv k="Отпечаток" v={formatFingerprint(versions?.frontend?.fingerprint)} />
+        </GroupRow>
+        </div>
 
         {unpushed && unpushed.count > 0 && (
         <GroupRow
@@ -277,27 +286,6 @@ export default function UpdateHeader({
           </div>
         </GroupRow>
         )}
-
-        <GroupRow
-          icon="⚛"
-          title="Фронтенд · dist/"
-          accent="text-cyan-400"
-          chip={{ text: versions?.frontend?.built ? 'собран' : 'не собран', tone: versions?.frontend?.built ? 'ok' : 'idle' }}
-        >
-          <Kv k="Сборка dist" v={`сборка ${formatMsk(versions?.frontend?.updated_at)} МСК · ${versions?.frontend?.assets ?? 0} ассетов`} />
-          <Kv k="Отпечаток" v={formatFingerprint(versions?.frontend?.fingerprint)} />
-        </GroupRow>
-
-        <GroupRow
-          icon="🎨"
-          title="Дизайн · UI shell"
-          accent="text-sky-400"
-          chip={{ text: 'настроен', tone: 'ok' }}
-        >
-          <Kv k="Язык / тема / плотность" v={`${prefs.language.toUpperCase()} · ${prefs.theme === 'dark' ? 'Тёмная' : 'Светлая'} · ${prefs.view === 'compact' ? 'Компактная' : 'Комфортная'}`} />
-          <Kv k="Блоки на экране" v={`${enabledBlocks}/7`} />
-          <Kv k="Рельс" v={prefs.railCollapsed ? 'свёрнут 56px' : `${prefs.railWidth}px (drag)`} />
-        </GroupRow>
 
         <GroupRow icon="⏱" title="Шаги мастера" accent="text-gray-300" chip={{ text: showProgress ? 'выполняется' : 'ожидание', tone: showProgress ? 'warn' : 'idle' }}>
           <div className="flex flex-wrap gap-1.5">
