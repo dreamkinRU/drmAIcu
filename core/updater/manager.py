@@ -568,10 +568,11 @@ def _open_prs(force=False):
 
 
 def _merged_prs(limit=12):
-    """Read-only: recent merge-commits on origin/main parsed as merged PRs (#N + subject)."""
+    """Read-only: recent merge-commits on origin/main parsed as merged PRs (#N + subject).
+    Never raises (any failure -> []) so the read-only overview/versions contract holds."""
     try:
         out = _git_ok(["log", "--merges", "--format=%H%x1f%s", "-n", "40", "refs/remotes/origin/main"], timeout=10)
-    except UpdateError:
+    except Exception:
         return []
     prs = []
     for line in out.splitlines():

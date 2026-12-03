@@ -155,7 +155,7 @@ def test_overview_update_available_when_same_version_but_remote_ahead(read_only_
         "running": updater.RUNNING_VERSION, "installed": "4.1.13", "cached_remote": "4.1.13",
         "unpushed": None,
         "behind": {"branch": "main", "track": "refs/remotes/origin/main", "count": 2, "commits": []},
-        "open_prs": [], "dates": {}}})
+        "open_prs": [], "merged_prs": [], "dates": {}}})
     result = updater.manager.overview()["overview"]
     assert result["versions"]["installed"] == result["versions"]["cached_remote"] == "4.1.13"
     assert result["update_available"] is True
@@ -166,7 +166,7 @@ def test_overview_update_available_when_version_differs(read_only_env, monkeypat
     monkeypatch.setattr(updater.manager, "versions", lambda refresh_remote=False: {"success": True, "versions": {
         "running": updater.RUNNING_VERSION, "installed": "4.1.13", "cached_remote": "4.1.14",
         "unpushed": None, "behind": {"count": 1, "commits": []},
-        "open_prs": [], "dates": {}}})
+        "open_prs": [], "merged_prs": [], "dates": {}}})
     assert updater.manager.overview()["overview"]["update_available"] is True
 
 
@@ -175,5 +175,5 @@ def test_overview_no_update_when_same_version_and_not_behind(read_only_env, monk
     monkeypatch.setattr(updater.manager, "versions", lambda refresh_remote=False: {"success": True, "versions": {
         "running": updater.RUNNING_VERSION, "installed": "4.1.13", "cached_remote": "4.1.13",
         "unpushed": None, "behind": {"count": 0, "commits": []},
-        "open_prs": [], "dates": {}}})
+        "open_prs": [], "merged_prs": [], "dates": {}}})
     assert updater.manager.overview()["overview"]["update_available"] is False
