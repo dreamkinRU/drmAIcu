@@ -392,8 +392,9 @@ def _get_vram_used_gb():
 
 
 _MIC_POWER_ACTIONS = ('query', 'mute', 'unmute')
-_MIC_PNP_FILTER = ("$ds = @(Get-PnpDevice -ErrorAction SilentlyContinue | "
-                   "Where-Object { $_.Present -and $_.FriendlyName -match '(?i)микрофон|microphone|гарнитура|headset|массив|\\barray\\b|\\bmic\\b' }); ")
+_MIC_PNP_FILTER = ("$play = '(?i)speaker|динамик|наушник|headphone|output|выход|playback|hdmi|display audio'; "
+                   "$ds = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.Present -and (($_.FriendlyName -match '(?i)микрофон|microphone|гарнитура|headset|массив|\\barray\\b|\\bmic\\b') -or (($_.Class -eq 'AudioEndpoint') -and ($_.FriendlyName -notmatch $play))) }); ")
+
 _MIC_PRIVACY_PATH = "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"
 _MIC_PRIVACY_HKCU_PATH = "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone"
 _MIC_PRIVACY_DENY_HKLM = ("try { $p='%s'; if (-not (Test-Path $p)) { New-Item -Path $p -Force -ErrorAction Stop | Out-Null }; "
@@ -402,6 +403,11 @@ _MIC_PRIVACY_DENY_HKCU = ("try { $p='%s'; if (-not (Test-Path $p)) { New-Item -P
                       "Set-ItemProperty -Path $p -Name 'Value' -Value 'Deny' -ErrorAction Stop } catch {}" % _MIC_PRIVACY_HKCU_PATH)
 _MIC_PRIVACY_RESTORE_HKCU = ("try { Remove-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue } catch {}" % _MIC_PRIVACY_HKCU_PATH)
 _MIC_PRIVACY_RESTORE_HKLM = ("try { Remove-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue } catch {}" % _MIC_PRIVACY_PATH)
+_MIC_DA_PATH = "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DeviceAccess\\Global\\{E5323777-F976-4f5b-9B55-B94699C46E44}"
+_MIC_DA_DENY = ("try { $p='%s'; if (-not (Test-Path $p)) { New-Item -Path $p -Force -ErrorAction Stop | Out-Null }; "
+                "Set-ItemProperty -Path $p -Name 'Value' -Value 'Deny' -ErrorAction Stop } catch {}" % _MIC_DA_PATH)
+_MIC_DA_RESTORE = ("try { Remove-ItemProperty -Path '%s' -Name 'Value' -ErrorAction SilentlyContinue } catch {}" % _MIC_DA_PATH)
+
 
 
 def _mic_power_script(action):
@@ -477,20 +483,34 @@ def mic_power_set(muted):
     admin = _is_admin()
     action = 'mute' if muted else 'unmute'
     if action == 'mute':
-        script = _MIC_PRIVACY_DENY_HKCU + (' ' + _MIC_PRIVACY_DENY_HKLM if admin else '') + ' ' + _mic_power_script(action)
+        script = _MIC_PRIVACY_DENY_HKCU + ' ' + _MIC_DA_DENY + (' ' + _MIC_PRIVACY_DENY_HKLM if admin else '') + ' ' + _mic_power_script(action) + ' ' + _mic_power_script('query')
     else:
-        script = _MIC_PRIVACY_RESTORE_HKCU + (' ' + _MIC_PRIVACY_RESTORE_HKLM if admin else '') + ' ' + _mic_power_script(action)
-    out = _run_powershell(script, timeout=30)
+        script = _MIC_PRIVACY_RESTORE_HKCU + ' ' + _MIC_DA_RESTORE + (' ' + _MIC_PRIVACY_RESTORE_HKLM if admin else '') + ' ' + _mic_power_script(action) + ' ' + _mic_power_script('query')
+    out = _run_powershell(script, timeout=25)
     if not out:
         return {'success': False, 'code': 'powershell_unavailable', 'error': 'PowerShell недоступен.', 'supported': True, 'admin': admin}
     text, _code = out
-    last = text.splitlines()[-1] if text else ''
+    lines_out = [ln for ln in text.splitlines() if ln.strip()]
+    state = {}
+    if lines_out:
+        try:
+            state = json.loads(lines_out[-1])
+            last = lines_out[-2].strip() if len(lines_out) > 1 else 'OK'
+        except (ValueError, IndexError):
+            last = lines_out[-1].strip()
+    else:
+        last = ''
+    def _state():
+        devices = state.get('devices') if isinstance(state.get('devices'), list) else []
+        return {'supported': bool(state.get('supported', True)), 'muted': state.get('muted'), 'device': state.get('device'),
+                'devices': [{'name': str(d.get('name')), 'ok': bool(d.get('ok'))} for d in devices if isinstance(d, dict)][:20],
+                'admin': admin, 'privacy': state.get('privacy'), 'privacy_hkcu': state.get('privacy_hkcu')}
     if last == 'OK':
-        return {'success': True, 'muted': bool(muted), 'supported': True, 'admin': admin, **mic_power_state()}
+        return {'success': True, 'muted': bool(muted), 'supported': True, 'admin': admin, **_state()}
     if last == 'PARTIAL':
-        return {'success': True, 'partial': True, 'reboot_required': action == 'unmute', 'muted': bool(muted), 'supported': True, 'admin': admin, **mic_power_state()}
+        return {'success': True, 'partial': True, 'reboot_required': action == 'unmute', 'muted': bool(muted), 'supported': True, 'admin': admin, **_state()}
     if last == 'NO_DEVICE':
-        return {'success': True, 'code': 'privacy_only', 'muted': bool(muted), 'supported': True, 'admin': admin, 'note': 'PnP-device not found; ConsentStore privacy applied.', **mic_power_state()}
+        return {'success': True, 'code': 'privacy_only', 'muted': bool(muted), 'supported': True, 'admin': admin, 'note': 'PnP-device not found; ConsentStore privacy applied.', **_state()}
     err = last[:300] or text[-300:]
     if not admin:
         err = (err + ' | Нужны права администратора: нажмите кнопку «Рестарт» (UAC) и подтвердите elevation.')[:400]
