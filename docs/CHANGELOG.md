@@ -1,4 +1,14 @@
 # drmAIcu — История изменений
+## v4.1.15 — 03.12.2026 — OTP-флоу агентов + UI мастера обновлений (PR #272–#276)
+
+- **OTP-REQUEST-GATE** (PR #266/#267/#268, redeploy `drmaicu-merge-gate` @ be6c60c): агент запрашивает гейт через `request_gate` → pending в state-репо `.merge-gate/pending/<action>.json`; владелец выдаёт OTP из поповера колокольчика или терминала; `merge_gate` сверяет sha256+action+PR+green CI и сжигает OTP после merge
+- **OTP-BELL-POPOVER** (PR #273): hover-поповер на 🔔 вместо модалки (список pending, «Выдать OTP», копирование), общий 10с таймер Header, timeout fetch 15s, фильтр expired/merged (ручной merge скрывает карточку), diag пустого списка; OTP убран из шапки — `/api/otp/current` больше не отдаёт plaintext
+- **UPDATES-UI-LAYOUT** (PR #272): модалки через createPortal (фикс «уехавшей за экран» модалки из-за backdrop-blur в header); versionError после 2 подряд неудач и вправо в строке диагностики; бейджи статуса вправо к заголовку; кнопка merge PR вправо в строке чипов; «Коммиты» только при >0; убрана строка автопроверки
+- **CI-PATH-GATE** (PR #274): path-aware CI — UI-only PRы пропускают backend-suite (frontend mode)
+- **PR-LIST-REFRESH** (PR #275): force-refresh списка open PR при смене remote head (кеш 120s был stale)
+- **MIC-FASTER-MUTE** (PR #276): mute быстрее (300ms settle, cap 15s), client-side abort 20s, device_disabled в ответе
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.15; бейджи 5 доков → 4.1.15 (R-175); ROADMAP_CONSOLIDATED §13 RELEASE-4.1.15; CHANGELOG §v4.1.15 (CRLF)
+
 ## v4.1.14 — 02.12.2026 — микрофон: системный mute во всей системе (PR #263)
 
 - **MIC-SYSTEM-WIDE-MUTE** (PR #263): клик по микрофону в панели drmAIcu выключает микрофон на уровне системы — PnP Disable-PnpDevice + ConsentStore\microphone=Deny в HKCU всегда и в HKLM при admin; unmute — restore (Remove-ItemProperty) HKCU/HKLM; аудит `_obs.emit('api.system.mic_mute', ...)`; MicBadge опрашивает GET /api/system/mic-power каждые 5 с и отражает внешнее состояние системы; тесты 40 passed
