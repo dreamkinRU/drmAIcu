@@ -77,9 +77,14 @@ def test_mic_power_set_ok(monkeypatch):
 
 def test_mic_power_set_no_device(monkeypatch):
     monkeypatch.setattr(rs.sys, "platform", "win32")
-    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: ("NO_DEVICE", 3))
+    calls = []
+    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: (calls.append(script) or ("NO_DEVICE", 0)))
+    monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": True, "devices": []})
     res = rs.mic_power_set(True)
-    assert res["success"] is False and res["code"] == "no_device"
+    assert res["success"] is True and res["code"] == "privacy_only" and res["muted"] is True
+    assert "'Deny'" in calls[0] and "HKCU" in calls[0]
+    assert calls[0].index("'Deny'") < calls[0].index("Get-PnpDevice")
+    assert "exit 3" not in calls[0] and "exit 4" not in calls[0]
 
 
 def test_mic_power_set_ps_error(monkeypatch):

@@ -167,29 +167,19 @@ export default function MicBadge() {
 
   const pct = Math.round(level * 100);
   const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : muted ? t('shell.micMuted') : t('shell.micOff');
-  const onToggle = () => {
-    const applySys = (muted: boolean) => {
-      void setMicPowerMuted(muted).then(r => {
-        if (!r) {
-          setSysErr('');
-        } else if (r.reboot_required) {
-          setSysErr(t('shell.micReboot'));
-        } else if (r.success) {
-          setSysErr('');
-        } else if (r.code === 'ps_failed' && r.admin === false) {
-          setSysErr(t('shell.micNeedsAdmin'));
-        } else {
-          setSysErr(r.code || 'sys');
-        }
-      });
-    };
-    if (liveRef.current) {
-      setMicMuted(true);
+  const onToggle = async () => {
+    const willMute = !!liveRef.current;
+    const r = await setMicPowerMuted(willMute);
+    if (!r || !r.success) {
+      if (r && r.code === 'ps_failed' && r.admin === false) setSysErr(t('shell.micNeedsAdmin'));
+      else setSysErr((r && r.code) || 'sys');
+      return;
+    }
+    setSysErr(r.reboot_required ? t('shell.micReboot') : '');
+    setMicMuted(willMute);
+    if (willMute) {
       stopAll();
-      applySys(true);
     } else {
-      setMicMuted(false);
-      applySys(false);
       void start();
     }
   };
