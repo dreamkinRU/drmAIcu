@@ -33,7 +33,7 @@ def test_header_mic_badge_wide_dark_block():
 
 def test_header_update_button_own_border_progress():
     header = _read("src/components/layout/Header.tsx")
-    assert "BorderArc" in header and "PillContour" in header
+    assert "conic-gradient" in header and "PillContour" in header  # заполняющаяся 10с conic-обводка на ⬇ «Открыть Updates» + PillContour на плашке обновления
     assert "#34d399" in header
     assert "CheckRing" not in header
 
@@ -46,7 +46,7 @@ def test_updates_status_button_plain_outline_moved_to_open_updates():
     app = _read("src/App.tsx")
     assert "checkFrac" in app and "strokeDasharray" in app and "toast.openUpdates" in app  # обводка 10с на «Открыть Updates» в тосте новой версии
     header = _read("src/components/layout/Header.tsx")
-    assert "<BorderArc frac={checkFrac} />" in header  # обводка 10с на ⬇ «Открыть Updates» в шапке показывается всегда
+    assert "conic-gradient" in header and "checkFrac" in header  # заполняющаяся 10с conic-обводка на ⬇ «Открыть Updates» в шапке показывается всегда
 
 
 def test_updates_wizard_keeps_versions_on_poll_error():
