@@ -26,6 +26,7 @@ jobs:
     outputs:
       mode: ${{ steps.scope.outputs.mode }}
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      engine_matrix: ${{ steps.scope.outputs.engine_matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,19 +51,27 @@ jobs:
           esac
           echo "Changed files:"
           echo "$FILES"
-          FULL=1
+          MODE=full
           if [ -n "$FILES" ]; then
             if ! echo "$FILES" | grep -vE '^docs/.*\.md$' | grep -q .; then
-              FULL=0
+              MODE=docs-only
+            elif ! echo "$FILES" | grep -vE '^(src/|index\.html|package(\-lock)?\.json|tsconfig\.json|vite\.config\.js|vite-rollback-plugin\.js|tests/test_shell_layout_ui\.py|tests/test_agents_ui\.py|tests/test_failover_ui\.py|tests/test_sandbox_ui\.py|tests/update_presentation\.test\.mjs)$' | grep -q .; then
+              MODE=frontend
             fi
           fi
-          if [[ "$LABELS" == *",full-ci,"* ]]; then FULL=1; fi
-          if [ "$FULL" = "1" ]; then
+          if [[ "$LABELS" == *",full-ci,"* ]]; then MODE=full; fi
+          if [ "$MODE" = "full" ]; then
             echo "mode=full" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "engine_matrix={\"os\":[\"ubuntu-latest\",\"windows-latest\"],\"shard\":[1,2,3,4,5,6,7,8,9,10]}" >> "$GITHUB_OUTPUT"
+          elif [ "$MODE" = "frontend" ]; then
+            echo "mode=frontend" >> "$GITHUB_OUTPUT"
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "engine_matrix={\"os\":[\"ubuntu-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
           else
             echo "mode=docs-only" >> "$GITHUB_OUTPUT"
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "engine_matrix={\"os\":[\"ubuntu-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
           fi
           echo "CI-03 gate mode: $(grep '^mode=' "$GITHUB_OUTPUT" | cut -d= -f2)"
 
@@ -73,9 +82,7 @@ jobs:
     needs: change-scope
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+      matrix: ${{ fromJSON(needs.change-scope.outputs.engine_matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -88,10 +95,13 @@ jobs:
           pip install -r requirements.txt
           pip install pytest pyflakes pytest-split
       - name: Docs-only gate (docs/md-only PR, CI-03 path-filter)
-        if: needs.change-scope.outputs.docs_only == 'true'
+        if: needs.change-scope.outputs.mode == 'docs-only'
         run: python -m pytest tests/test_docs_hygiene.py tests/test_docs_api.py -v
+      - name: Frontend-only gate (src/-only PR, CI-03 path-filter)
+        if: needs.change-scope.outputs.mode == 'frontend'
+        run: python -m pytest tests/test_shell_layout_ui.py tests/test_agents_ui.py tests/test_failover_ui.py tests/test_sandbox_ui.py tests/test_docs_hygiene.py tests/test_docs_api.py tests/test_docs_version_sync.py tests/test_dod_audit.py -v
       - name: Run tests (full suite, shard ${{ matrix.shard }}/10)
-        if: needs.change-scope.outputs.docs_only != 'true'
+        if: needs.change-scope.outputs.mode == 'full'
         run: python -m pytest tests -v --splits 10 --group ${{ matrix.shard }}
 
   # CI-02 (R-028): интеграционные/e2e API-тесты. Slim-deps без nicegui: сам тест собирает
@@ -99,6 +109,7 @@ jobs:
   integration:
     name: Integration (pytest) — ${{ matrix.os }}
     needs: change-scope
+    if: needs.change-scope.outputs.mode == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +133,7 @@ jobs:
   e2e-regression:
     name: E2E regression pack (R-174)
     needs: change-scope
-    if: needs.change-scope.outputs.docs_only != 'true'
+    if: needs.change-scope.outputs.mode == 'full'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

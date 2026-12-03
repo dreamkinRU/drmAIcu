@@ -40,10 +40,17 @@ def test_engine_job_has_adaptive_docs_only_gate_and_full_suite():
     text = _ci_text()
     engine = _job_block(text, 'engine')
     assert 'needs: change-scope' in engine
-    assert "needs.change-scope.outputs.docs_only == 'true'" in engine, 'docs-only step (path-filter) missing'
+    assert "needs.change-scope.outputs.mode == 'docs-only'" in engine, 'docs-only step (path-filter) missing'
+    assert "needs.change-scope.outputs.mode == 'frontend'" in engine, 'frontend-only step (path-filter) missing'
+    assert 'tests/test_shell_layout_ui.py' in engine
     assert 'tests/test_docs_hygiene.py' in engine
-    assert "needs.change-scope.outputs.docs_only != 'true'" in engine, 'full-suite step missing'
+    assert "needs.change-scope.outputs.mode == 'full'" in engine, 'full-suite step missing'
     assert 'python -m pytest tests -v' in engine
+    assert 'fromJSON(needs.change-scope.outputs.engine_matrix)' in engine, 'adaptive matrix missing'
+    integration = _job_block(text, 'integration')
+    assert "needs.change-scope.outputs.mode == 'full'" in integration, 'integration must run only in full mode'
+    e2e = _job_block(text, 'e2e-regression')
+    assert "needs.change-scope.outputs.mode == 'full'" in e2e, 'e2e-regression must run only in full mode' 
 
 
 def test_change_scope_path_filter_docs_md_only_plus_full_ci_label():
@@ -51,6 +58,9 @@ def test_change_scope_path_filter_docs_md_only_plus_full_ci_label():
     scope = _job_block(text, 'change-scope')
     assert 'docs_only' in scope
     assert r'^docs/.*\.md$' in scope, 'path-filter должен матчить только docs/**/*.md'
+    assert r'^(src/|' in scope, 'frontend path-filter (src/) missing'
+    assert 'mode=frontend' in scope
+    assert 'engine_matrix' in scope
     assert 'full-ci' in scope, 'label full-ci должен форсировать полный suite'
 
 

@@ -137,7 +137,7 @@ def test_mic_system_mute_wired():
     routes = _read("api/routes_system.py")
     assert "@router.post('/api/system/mic-mute')" in routes and "@router.get('/api/system/mic-power')" in routes
     assert "Disable-PnpDevice" in routes and "Enable-PnpDevice" in routes
-    assert "foreach" in routes and "AudioEndpoint" not in routes
+    assert "foreach" in routes and "AudioEndpoint" in routes
     assert "_MIC_PRIVACY_DENY_HKLM" in routes and "_MIC_PRIVACY_RESTORE_HKLM" in routes
     assert "_obs.emit('api.system.mic_mute'" in routes
     mic = mic + "fetchMicPower" + "setInterval"

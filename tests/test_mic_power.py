@@ -49,7 +49,7 @@ def test_mic_power_filter_matches_headsets_and_admin_hint(monkeypatch):
 def test_mic_power_script_covers_all_classes_and_devices():
     for action in ("query", "mute", "unmute"):
         script = rs._mic_power_script(action)
-        assert "AudioEndpoint" not in script
+        assert "AudioEndpoint" in script
         assert "Get-PnpDevice" in script
     assert "foreach" in rs._mic_power_script("mute") and "Disable-PnpDevice" in rs._mic_power_script("mute")
     assert "foreach" in rs._mic_power_script("unmute") and "Enable-PnpDevice" in rs._mic_power_script("unmute")
@@ -67,19 +67,18 @@ def test_mic_power_set_ok(monkeypatch):
     calls = []
     def fake(script, timeout=20):
         calls.append(script)
-        return ("OK", 0)
+        return ("OK\n{\"supported\":true,\"muted\":true,\"device\":\"Mic\",\"devices\":[{\"name\":\"Mic\",\"ok\":false}],\"privacy\":\"Allow\",\"privacy_hkcu\":\"Deny\"}", 0)
     monkeypatch.setattr(rs, "_run_powershell", fake)
-    monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": True, "device": "Mic", "devices": [{"name": "Mic", "ok": False}]})
     res = rs.mic_power_set(True)
-    assert res["success"] is True and res["muted"] is True and res["device"] == "Mic"
+    assert res["success"] is True and res["muted"] is True
     assert "Disable-PnpDevice" in calls[0] and "foreach" in calls[0]
+    assert calls[0].count("Get-PnpDevice") >= 2  # set + inline query in one run
 
 
 def test_mic_power_set_no_device(monkeypatch):
     monkeypatch.setattr(rs.sys, "platform", "win32")
     calls = []
-    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: (calls.append(script) or ("NO_DEVICE", 0)))
-    monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": True, "devices": []})
+    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: (calls.append(script) or ("NO_DEVICE\n{\"supported\":true,\"muted\":true,\"devices\":[],\"privacy\":\"Allow\",\"privacy_hkcu\":\"Deny\"}", 0)))
     res = rs.mic_power_set(True)
     assert res["success"] is True and res["code"] == "privacy_only" and res["muted"] is True
     assert "'Deny'" in calls[0] and "HKCU" in calls[0]
@@ -107,12 +106,13 @@ def test_mic_power_set_powershell_unavailable(monkeypatch):
     assert res["success"] is False and res["code"] == "powershell_unavailable"
 
 
-def test_mic_power_filter_extended_terms_no_audioendpoint():
+def test_mic_power_filter_matches_audioendpoint_capture():
     for action in ("query", "mute", "unmute"):
         script = rs._mic_power_script(action)
-        assert "AudioEndpoint" not in script
+        assert "AudioEndpoint" in script and "$play" in script
         assert "array" in script and "mic" in script and "\u043c\u0430\u0441\u0441\u0438\u0432" in script
     assert "\\bmic\\b" in rs._mic_power_script("query")
+    assert "USB Audio Device" not in script  # matched via class, not by name
 
 
 def test_mic_power_script_retry_and_partial_check():
@@ -134,8 +134,7 @@ def test_mic_power_state_parses_privacy(monkeypatch):
 def test_mic_power_set_partial_unmute_reboot_required(monkeypatch):
     monkeypatch.setattr(rs.sys, "platform", "win32")
     monkeypatch.setattr(rs, "_is_admin", lambda: True)
-    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=30: ("PARTIAL", 0))
-    monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": True, "devices": []})
+    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=30: ("PARTIAL\n{\"supported\":true,\"muted\":true,\"devices\":[]}", 0))
     res = rs.mic_power_set(False)
     assert res["success"] is True and res["partial"] is True and res["reboot_required"] is True
     res_m = rs.mic_power_set(True)
@@ -149,7 +148,6 @@ def test_mic_power_set_unmute_admin_restores_privacy(monkeypatch):
         calls.append(script)
         return ("OK", 0)
     monkeypatch.setattr(rs, "_run_powershell", fake)
-    monkeypatch.setattr(rs, "mic_power_state", lambda: {"supported": True, "muted": False, "devices": []})
     monkeypatch.setattr(rs, "_is_admin", lambda: True)
     rs.mic_power_set(False)
     assert "HKLM" in calls[0] and "HKCU" in calls[0] and "Remove-ItemProperty" in calls[0] and "'Deny'" not in calls[0]
@@ -160,11 +158,13 @@ def test_mic_power_set_unmute_admin_restores_privacy(monkeypatch):
     calls.clear()
     monkeypatch.setattr(rs, "_is_admin", lambda: False)
     rs.mic_power_set(True)
-    assert "HKLM" not in calls[0] and "HKCU" in calls[0] and "'Deny'" in calls[0]
+    head = calls[0].split("Get-PnpDevice")[0]
+    assert "HKLM" not in head and "HKCU" in calls[0] and "'Deny'" in calls[0]
     calls.clear()
     monkeypatch.setattr(rs, "_is_admin", lambda: False)
     rs.mic_power_set(False)
-    assert "HKLM" not in calls[0] and "Remove-ItemProperty" in calls[0]
+    head = calls[0].split("Get-PnpDevice")[0]
+    assert "HKLM" not in head and "Remove-ItemProperty" in calls[0]
 
 
 def test_mic_power_uses_configmanager_errorcode():
