@@ -5,7 +5,6 @@ import type {
   UpdateProgress,
   UpdateVersions,
 } from '../../types';
-import StatusChip from '../ui/StatusChip';
 import {
   activeStepLabel,
   formatFingerprint,
@@ -105,6 +104,7 @@ export default function UpdateHeader({
     return () => window.clearInterval(id);
   }, []);
   const showProgress = busy || ['APPLYING', 'RESTORING', 'PREPARING'].includes(state);
+  const checkPct = lastVersionCheckAt ? Math.min(100, ((now - lastVersionCheckAt) / 10000) * 100) : 0;
   const live = progress?.events?.length ? progress : journal;
   const timings = stepTimings(live, now);
   const dates = versions?.dates;
@@ -161,27 +161,18 @@ export default function UpdateHeader({
   if ((dirtyCount ?? 0) > 0) attention.push(`${dirtyCount} ${t('shell.attnDirty')}`);
   if (prs.length > 0) attention.push(`${prs.length} ${t('shell.attnOpenPrs')}`);
   if (restartPending) attention.push(t('shell.attnRestart'));
+  if (versions?.running && versions?.installed && versions.running !== versions.installed) {
+    attention.push(t('shell.attnVersionMismatch').replace('{running}', versions.running).replace('{installed}', versions.installed));
+  }
 
   return (
     <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-lg font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
-        <div className="flex items-center gap-2 flex-wrap justify-end">
-          <StatusChip tone="ok" label={`✓ v${runningLabel} ${t('shell.runningLocal')}`}>
-            ✓ v{runningLabel} {t('shell.runningLocal')}
-          </StatusChip>
-          {updateAvailable !== null && (
-            <StatusChip tone={updateAvailable ? 'warn' : 'ok'} label={updateAvailable ? `${t('shell.updateBehind')} ${behind?.count ?? journal?.behind ?? 0}` : 'актуальна'}>
-              {updateAvailable ? `⇧ ${t('shell.updateBehind')} ${behind?.count ?? journal?.behind ?? 0}` : `✓ v${remoteLabel} актуальна`}
-            </StatusChip>
-          )}
-          <StatusChip
-            tone={state === 'COMPLETED' ? 'ok' : canRecover ? 'err' : 'idle'}
-            label={localOnly ? 'Локальные изменения' : updateStateLabel(state)}
-          >
-            {localOnly ? 'Локальные изменения' : `${updateStateLabel(state)} · ${formatMsk(journal?.updated_at)} МСК`}
-          </StatusChip>
-        </div>
+        <span className="text-xs font-mono text-gray-500">v{runningLabel} · {updateStateLabel(state)}</span>
+      </div>
+      <div className="h-[2px] rounded bg-gray-800 overflow-hidden" role="progressbar" aria-label="проверка обновлений" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(checkPct)}>
+        <div className="h-full bg-cyan-400 transition-[width] duration-1000 ease-linear" style={{ width: `${checkPct}%` }} />
       </div>
 
       {attention.length > 0 ? (
@@ -203,11 +194,7 @@ export default function UpdateHeader({
             {attention.map((a, i) => <li key={i}>• {a}</li>)}
           </ul>
         </div>
-      ) : (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-mono text-emerald-300">
-          ✓ {t('shell.allApplied')}
-        </div>
-      )}
+      ) : null}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-start">
         <GroupRow

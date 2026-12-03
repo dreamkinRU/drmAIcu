@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchUpdateVersions, pushMain, mergePr, type PushMainResult, type MergePrResult } from '../services/api';
-import { canMergePr, isUpdateAvailable } from '../components/tabs/updatePresentation';
+import { isUpdateAvailable } from '../components/tabs/updatePresentation';
 import { POLL_INTERVALS } from '../utils/constants';
 import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed } from '../utils/prefs';
 import type { TabId } from '../types';
@@ -13,6 +13,7 @@ export interface UnpushedToast {
 export interface PrToast {
   number: number;
   title: string;
+  checks: 'none' | 'pending' | 'green' | 'red';
 }
 
 export interface VersionWatch {
@@ -74,9 +75,9 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
       } else {
         setUnpushedToast(null);
       }
-      const greenPrs = (versions.open_prs || []).filter(p => canMergePr(p.checks));
+      const greenPrs = (versions.open_prs || []).filter(p => p.checks === 'green');
       const visiblePr = greenPrs.find(p => !prDismissedRef.current.has('#' + p.number)) || null;
-      setPrToast(visiblePr ? { number: visiblePr.number, title: visiblePr.title } : null);
+      setPrToast(visiblePr ? { number: visiblePr.number, title: visiblePr.title, checks: visiblePr.checks } : null);
     }
     void poll();
     const timer = window.setInterval(() => void poll(), POLL_INTERVALS.UPDATE_CHECK);

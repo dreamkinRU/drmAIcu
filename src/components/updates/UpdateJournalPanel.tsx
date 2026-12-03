@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { UpdateJournal } from '../../types';
+import type { UpdateHistoryRecord, UpdateJournal } from '../../types';
 import { cleanCommandOutput, formatDate, hasNpmWarnings, updateStateLabel } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
 
@@ -19,12 +19,14 @@ export default function UpdateJournalPanel({
   activity,
   live,
   patchLog,
+  history,
 }: {
   busy: boolean;
   restarting: boolean;
   activity: string;
   live: UpdateJournal | null;
   patchLog?: string[];
+  history?: UpdateHistoryRecord[];
 }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -129,7 +131,15 @@ export default function UpdateJournalPanel({
             <span className="break-all">{line.text}</span>
           </div>
         ))}
-        {!filtered.length && <p className="text-gray-400">{busy ? 'Ожидание первого события сервера…' : lines.length ? 'Ничего не найдено по фильтру.' : 'Нет записей в журнале.'}</p>}
+        {!filtered.length && (
+          <p className="text-gray-400">
+            {busy ? 'Ожидание первого события сервера…' : lines.length ? 'Ничего не найдено по фильтру.' : (
+              history && history.length > 0
+                ? `Нет активной операции. Последняя: ${updateStateLabel(history[0].state)} · ${formatDate(history[0].created_at)} · записей в истории: ${history.length}`
+                : 'Нет записей в журнале.'
+            )}
+          </p>
+        )}
       </div>
       <p className="text-xs text-gray-500">События сервера, не имя COMMAND. Полный вывод доступен после завершения к командам.</p>
     </section>

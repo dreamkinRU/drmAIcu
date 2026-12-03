@@ -9,6 +9,8 @@ export interface ResourceSample {
   cpu: number | null;
   diskMinFreePct: number | null;
   netMbps: number | null;
+  netInMbps: number | null;
+  netOutMbps: number | null;
 }
 
 let data: SystemResources | null = null;
@@ -29,10 +31,14 @@ async function poll(): Promise<void> {
     ? Math.min(...next.disks.map(d => Math.max(0, 100 - d.percent)))
     : null;
   let netMbps: number | null = null;
+  let netInMbps: number | null = null;
+  let netOutMbps: number | null = null;
   if (next.net && prevNet) {
     const dt = (now - prevNet.t) / 1000;
     if (dt > 0 && next.net.recv >= prevNet.recv && next.net.sent >= prevNet.sent) {
-      netMbps = (((next.net.recv - prevNet.recv) + (next.net.sent - prevNet.sent)) * 8) / dt / 1e6;
+      netInMbps = ((next.net.recv - prevNet.recv) * 8) / dt / 1e6;
+      netOutMbps = ((next.net.sent - prevNet.sent) * 8) / dt / 1e6;
+      netMbps = netInMbps + netOutMbps;
     }
   }
   if (next.net) prevNet = { recv: next.net.recv, sent: next.net.sent, t: now };
@@ -41,7 +47,7 @@ async function poll(): Promise<void> {
   const cpu = next.cpu_percent ?? lastCpu;
   const netShown = netMbps ?? lastNetMbps;
   data = next;
-  history = [...history, { t: now, ramPct, vramPct, cpu, diskMinFreePct, netMbps: netShown }].slice(-60);
+  history = [...history, { t: now, ramPct, vramPct, cpu, diskMinFreePct, netMbps: netShown, netInMbps, netOutMbps }].slice(-60);
   listeners.forEach(l => l());
 }
 

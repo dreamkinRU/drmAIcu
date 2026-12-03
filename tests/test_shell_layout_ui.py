@@ -38,11 +38,11 @@ def test_header_update_button_own_border_progress():
     assert "CheckRing" not in header
 
 
-def test_updates_no_horizontal_timer_bar():
+def test_updates_check_progress_bar_present():
     uh = _read("src/components/updates/UpdateHeader.tsx")
-    assert 'role="progressbar"' not in uh
-    assert "h-[2px]" not in uh and "h-[3px]" not in uh
-    assert "secsLeft" not in uh and "автопроверка GitHub" not in uh
+    assert 'role="progressbar"' in uh  # рамка, заполняющаяся 10с до проверки обновлений
+    assert "h-[2px]" in uh
+    assert "checkPct" in uh and "lastVersionCheckAt" in uh
 
 
 def test_updates_wizard_keeps_versions_on_poll_error():
@@ -51,15 +51,15 @@ def test_updates_wizard_keeps_versions_on_poll_error():
     assert "setVersionError(true)" in wiz
 
 
-def test_updates_wizard_has_no_horizontal_progress_strip():
+def test_updates_wizard_has_check_progress_strip():
     header = _read("src/components/updates/UpdateHeader.tsx")
-    assert "ProgressBar" not in header
-    assert "h-[2px]" not in header and 'role="progressbar"' not in header
+    assert 'role="progressbar"' in header and "h-[2px]" in header  # заполняющаяся рамка 10с проверки обновлений
+    assert "lastVersionCheckAt" in header and "checkPct" in header
 
 
 def test_updates_header_layout_compact():
     uh = _read("src/components/updates/UpdateHeader.tsx")
-    assert "justify-end" in uh  # бейджи статуса прижаты вправо к заголовку
+    assert "updateStateLabel(state)" in uh  # компактный статус вместо трёх дублирующих бейджей
     assert "ml-auto" in uh  # кнопка merge PR прижата вправо в строке чипов
     assert "text-right" in uh  # versionError вправо в одной строке с диагностикой
     assert "shell.attnTitle" in uh  # attention-bar «Требует внимания»
