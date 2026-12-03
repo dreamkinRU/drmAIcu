@@ -9,7 +9,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # CI-03 (R-029): nightly полный gate (full pytest suite + integration) на обеих OS
+    # CI-03 (R-029): nightly полный gate (full pytest suite + integration) на windows (ubuntu-раннеры отключены)
     - cron: '17 3 * * *'
   workflow_dispatch:
 
@@ -22,7 +22,7 @@ jobs:
   # полный suite — в nightly (schedule выше) или по label `full-ci` на PR.
   change-scope:
     name: Change scope (CI-03 path-filter)
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     outputs:
       mode: ${{ steps.scope.outputs.mode }}
       docs_only: ${{ steps.scope.outputs.docs_only }}
@@ -63,15 +63,15 @@ jobs:
           if [ "$MODE" = "full" ]; then
             echo "mode=full" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "engine_matrix={\"os\":[\"ubuntu-latest\",\"windows-latest\"],\"shard\":[1,2,3,4,5,6,7,8,9,10]}" >> "$GITHUB_OUTPUT"
+            echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1,2,3,4,5,6,7,8,9,10]}" >> "$GITHUB_OUTPUT"
           elif [ "$MODE" = "frontend" ]; then
             echo "mode=frontend" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "engine_matrix={\"os\":[\"ubuntu-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
+            echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
           else
             echo "mode=docs-only" >> "$GITHUB_OUTPUT"
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
-            echo "engine_matrix={\"os\":[\"ubuntu-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
+            echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
           fi
           echo "CI-03 gate mode: $(grep '^mode=' "$GITHUB_OUTPUT" | cut -d= -f2)"
 
@@ -113,7 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -129,12 +129,12 @@ jobs:
 
   # R-174 (lane54, issue #203): единый e2e-regression pack по всем доменам (tests/test_e2e_regression.py).
   # Slim-deps как у integration (без nicegui); fake-бэкенды внутри pack'а (mcp_fake_server, fake-UIA, tmp DRMAICU_BASE);
-  # fail-closed — без skip. Одна OS (ubuntu), чтобы не удваивать время CI.
+  # fail-closed — без skip. Одна OS (windows), чтобы не удваивать время CI.
   e2e-regression:
     name: E2E regression pack (R-174)
     needs: change-scope
     if: needs.change-scope.outputs.mode == 'full'
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -183,7 +183,7 @@ jobs:
 
   frontend:
     name: Frontend (typecheck + build)
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

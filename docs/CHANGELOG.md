@@ -1,4 +1,12 @@
 # drmAIcu — История изменений
+## v4.1.17 — 03.12.2026 (unreleased) — микрофонная диагностика в UI, merge PR сразу обновляет фронтенд, CI windows-only (PR #284, #285)
+
+- **MIC-API-DIAG** (PR #284): тултип MicBadge показывает admin (да/нет/?) и последний code ответа mic-mute; во вкладке «Логи» — панель «Микрофон — диагностика API»: текущее состояние `GET /api/system/mic-power` и полный JSON последнего ответа `POST /api/system/mic-mute` (code, partial, reboot_required, device_disabled, pnp_error, devices); ответы хранятся в localStorage (`drmMicDiag`) с синкой между вкладками
+- **DOMAIN-STATUS-COLLAPSE** (PR #284): панели доменов (Auto/MCP/Screen/Voice) — сырой статус скрыт за кнопкой «▸ Служебные данные»
+- **MERGE-PR-AUTO-UI-BUILD** (PR #285): после «Влить PR» `merge_pr` сам считает diff и при frontend-изменениях запускает `npm run build` (панель подхватит новый dist через hot-swap, без рестарта); `restart_required` при изменениих .py/requirements.txt; ошибка сборки не ронет merge (`frontend_build_error`)
+- **CI-WINDOWS-ONLY**: `.github/workflows/ci.yml` — все джобы на windows-latest (engine 10 шардов, integration, e2e-regression, frontend, change-scope); ubuntu-раннеры отключены; гейт-тесты `test_docs_hygiene.py`/`test_ci_gate.py` обновлены
+- **Тесты**: test_update_versions.py +3 кейса (rebuild / skip+restart / build-fail); локально 35 passed (update_versions) + 105 passed (updater/UI/mic); tsc чист; npm run build ок
+
 ## v4.1.16 — 03.12.2026 — финал OTP-колокольчика + фиксы апдейтера (PR #279–#282)
 
 - **OTP-BELL-POPOVER-FINAL** (PR #282): в main отсутствовал финал #273 (merge прошёл на промежуточном коммите) — cherry-pick: hover-поповер на 🔔 вместо модалки, `/api/otp/current` без plaintext, бейдж только `🔑 OTP <action>`, diag-строка в пустом поповере, guard-тест против регрессии

@@ -55,7 +55,7 @@
 
 - Полный запуск: `launcher.bat` (watchdog: Python Core на :8080 + Vite dev на :5173 + браузер). Только бэкенд: `python main.py`.
 - Тесты бэкенда: `python -m pytest tests -q` (на 3.17.0 — 335 passed, 1 skipped).
-- Фронтенд: `npx tsc --noEmit` (typecheck), `npm run build` (сборка). CI гоняет pytest на ubuntu-latest **и** windows-latest + typecheck/build — см. `.github/workflows/ci.yml`.
+- Фронтенд: `npx tsc --noEmit` (typecheck), `npm run build` (сборка). CI гоняет pytest на windows-latest (ubuntu-раннеры отключены) + typecheck/build — см. `.github/workflows/ci.yml`.
 - Версия в шапке UI приходит из `GET /api/version` (значение `version.py`); после обновления у заказчика **обязателен** `npm run build`, иначе он видит старую сборку.
 
 ## 3. Замороженные правила (НЕ НАРУШАТЬ)

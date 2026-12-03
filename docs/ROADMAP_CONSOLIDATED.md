@@ -372,6 +372,23 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 - **ADR-07** автопубликация в marketplace — вне v1.0, отдельное owner-решение.
 - Legacy-фазы §8.1–8.7 (LOC/SKILL/MCP/voice/PC-actions/vibe/матрицы, статусы PROPOSED без дат) — по факту перекрыты реализацией фаз A–E и волны 9 (`core/providers_profile.py`, `core/skills/`, `core/mcp/`, `core/voice/`, `core/screen/`, `core/router/`, `core/memory/`); поддерживаются как исторический источник, новых работ по ним нет.
 
+### 9.6 Статус на 03.12.2026 (v4.1.16, PR #284/#285) — снимок: сделано / в работе / осталось
+
+**Сделано (DONE):**
+- **PR #284** — диагностика микрофона в UI: тултип MicBadge (admin да/нет/? + последний code), панель «Микрофон — диагностика API» во вкладке Логи (последний полный ответ `POST /api/system/mic-mute`: code/partial/reboot_required/device_disabled/pnp_error/devices); DomainStatusPanel (Auto/MCP/Screen/Voice) — свернуты в кнопку «Служебные данные».
+- **PR #285** — merge PR в мастере сразу пересобирает фронтенд (`npm run build` → dist hot-swap, UI без рестарта); в ответе `frontend_rebuilt`/`frontend_fingerprint`/`restart_required`; падение сборки не ронет merge.
+- **CI windows-only** — `.github/workflows/ci.yml`: все джобы на windows-latest (engine 10 шардов, integration, e2e-regression, frontend, change-scope); ubuntu-раннеры отключены; гейт-тесты `test_docs_hygiene.py`/`test_ci_gate.py` обновлены.
+
+**В работе (DOING):**
+- **R-181 SKILL-ECOSYSTEM (Marketplace v2)** — волна 10, issue #232, lane58, draft PR `vibe/lane58-r181-mkt-v2-a233a2` (без изменений в относи в main).
+
+**Осталось / не реализовано (OPEN):**
+- **R-183 CLOUD-QUOTA-FAILOVER (ADR-16, issue #231, волна 10, P2)** — без изменений со става §9.5.
+- Открытые owner-вопросы §12.4 (5 шт.).
+- **Новое (владелец, 03.12.2026):** покомпонентный аудит панели по каждой вкладке + подробное руководство пользователю (раздел USER_GUIDE по вкладкам) — следующишая задача после v4.1.16.
+
+**DEFERRED (не планируем сейчас):** R-182 EDGE-REMOTE / ADR-08; ADR-06 (GitHub App); ADR-07 autopublish marketplace; legacy-фазы §8.1–8.7 — см. §9.5.
+
 ## 10. Метрики, наблюдаемость и Definition of Done
 
 ### 10.1 10 ключевых метрик Vision 4.x (источник: ROADMAP_z.md §18)
@@ -616,6 +633,8 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 | RELEASE-4.1.15 | 03.12.2026 | Релиз v4.1.15: PR #272 (updates UI layout: портал модалок, compact header, merge-кнопка вправо), PR #273 (OTP: hover-поповер колокольчика, OTP убран из шапки, 10с таймер, diag, merged-фильтр), PR #274 (CI path-aware gate), PR #275 (PR list force-refresh при смене remote head), PR #276 (mic: быстрее mute, device_disabled) — version.py/package.json/package-lock.json (root + packages[""]) → 4.1.15; бейджи 5 доков → 4.1.15 (R-175); CHANGELOG §v4.1.15 (CRLF) |
 | RELEASE-4.1.16 | 03.12.2026 | Релиз v4.1.16: PR #279 (header updateAvailable учитывает behind), PR #280 (секция «Залитые PR»), PR #281 (hot-swap dist-снапшота фронтенда), PR #282 (финал #273: поповер колокольчика, OTP вне шапки + фикс _merged_prs) — version.py/package.json/package-lock.json (root + packages[""]) → 4.1.16; бейджи 5 доков → 4.1.16 (R-175); CHANGELOG §v4.1.16 (CRLF) |
 | DOCS-STATUS-4.1.13 | 01.12.2026 | Актуализация документации под v4.1.13 (append-only, ADR-15, без перезаписи существующих записей): новый §9.5 «Статус на 01.12.2026» (сделано: Phase A–E + волна 9 R-171..R-180 + релизы v4.1.0–v4.1.13; в работе: R-181 волна 10; осталось: R-183 + owner-вопросы §12.4; DEFERRED: R-182/ADR-06/ADR-07/legacy §8); даты «Обновлено» в README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES → 01.12.2026; NEW_FEATURES — новая секция 4.1.x; счётчик тестов → 1699 passed/1 skipped (full suite v4.1.3) |
+
+| PR-284-285 | 03.12.2026 | PR #284 (mic-диагностика в UI: тултип badge admin+code, панель в Логах, домены свернуты в кнопку) + PR #285 (merge-pr сразу собирает dist → hot-swap UI, restart_required при изменении бэкенда); CI переведён на windows-only (ubuntu отключен) — ci.yml + гейт-тесты |
 
 ## Приложение A. Маппинг R-xxx → оригинальные ID → источник
 

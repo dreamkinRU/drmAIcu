@@ -76,10 +76,10 @@ def test_gitattributes_pins_changelog_crlf():
 
 
 def test_ci_workflow_green_baseline_matrix():
-    """CI-00 (R-026): ci.yml обязан гонять pytest на Ubuntu и Windows + typecheck/build фронтенда на PR."""
+    """CI-00 (R-026): ci.yml обязан гонять pytest на Windows (ubuntu-раннеры отключены) + typecheck/build фронтенда на PR."""
     raw = io.open(ROOT / '.github' / 'workflows' / 'ci.yml', encoding='utf-8', newline='').read()
     assert 'pull_request' in raw, 'CI должен триггериться на pull_request'
-    assert 'ubuntu-latest' in raw and 'windows-latest' in raw, 'pytest-матрица обязана включать ubuntu-latest и windows-latest'
+    assert 'windows-latest' in raw and 'ubuntu-latest' not in raw, 'pytest-матрица на windows-latest (ubuntu-раннеры отключены)'
     assert 'pytest' in raw, 'CI обязан запускать pytest'
     assert 'typecheck' in raw and 'build' in raw, 'CI обязан запускать typecheck и build фронтенда'
 
