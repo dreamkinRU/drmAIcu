@@ -38,11 +38,15 @@ def test_header_update_button_own_border_progress():
     assert "CheckRing" not in header
 
 
-def test_updates_topright_conic_outline_no_strip():
+def test_updates_status_button_plain_outline_moved_to_open_updates():
     uh = _read("src/components/updates/UpdateHeader.tsx")
-    assert "conic-gradient" in uh and "checkPct" in uh and "lastVersionCheckAt" in uh  # обводка верхнего правого статуса заполняется 10с
+    assert "conic-gradient" not in uh and "checkPct" not in uh and "lastVersionCheckAt" not in uh  # заполняющаяся 10с обводка убрана со статус-кнопки мастера
     assert 'role="progressbar"' not in uh and "h-[2px]" not in uh  # горизонтальной полоски нет
     assert "Проверить обновления" not in uh  # отдельной кнопки проверки нет
+    app = _read("src/App.tsx")
+    assert "checkFrac" in app and "strokeDasharray" in app and "toast.openUpdates" in app  # обводка 10с на «Открыть Updates» в тосте новой версии
+    header = _read("src/components/layout/Header.tsx")
+    assert "<BorderArc frac={checkFrac} />" in header  # обводка 10с на ⬇ «Открыть Updates» в шапке показывается всегда
 
 
 def test_updates_wizard_keeps_versions_on_poll_error():
@@ -52,12 +56,13 @@ def test_updates_wizard_keeps_versions_on_poll_error():
 
 
 
-def test_updates_check_button_conic_outline_and_no_steps_panel():
+def test_updates_status_button_manual_check_no_steps_panel():
     uh = _read("src/components/updates/UpdateHeader.tsx")
-    assert "conic-gradient" in uh and "onCheck" in uh and "canCheck" in uh  # обводка верхнего правого статуса, заполняющаяся 10с
+    assert "conic-gradient" not in uh and "onCheck" in uh and "canCheck" in uh  # ручная проверка — кликом по статус-кнопке, без обводки 10с
     assert "Шаги мастера" not in uh  # панель шагов удалена
     secs = _read("src/components/updates/UpdateActionSections.tsx")
     assert "if (idle) return null" in secs  # дубль «Действия · автопроверка» убран
+    assert "/api/updates/check" not in secs  # кнопки «Проверить обновления» в секциях нет
 
 
 def test_updates_header_layout_compact():

@@ -8,7 +8,7 @@ import UpdateHistorySection from '../updates/UpdateHistorySection';
 import UpdateReport from '../updates/UpdateReport';
 import { cleanCommandOutput } from './updatePresentation';
 
-export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog, lastVersionCheckAt }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[]; lastVersionCheckAt: number | null }) {
+export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[] }) {
   const wiz = useUpdateWizard({ visible, incomingRequest, onBusyChange });
   const [recoverConfirmOpen, setRecoverConfirmOpen] = useState(false);
 
@@ -36,7 +36,6 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         onApplyIncoming={() => void wiz.run('/api/updates/incoming')}
         onCheck={() => void wiz.run('/api/updates/check')}
         canCheck={wiz.canCheck}
-        lastVersionCheckAt={lastVersionCheckAt}
       />
 
       <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} patchLog={patchLog} history={wiz.history} />
@@ -63,7 +62,6 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         state={wiz.state}
         busy={wiz.busy}
         restarting={wiz.restarting}
-        canCheck={wiz.canCheck}
         canApply={wiz.canApply}
         confirmed={wiz.confirmed}
         setConfirmed={wiz.setConfirmed}
