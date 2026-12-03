@@ -1187,6 +1187,7 @@ class UpdateManager:
             if remote_branch != "main":
                 raise UpdateError("Upstream-ветка: %s (нужна main)" % remote_branch, "not_main_upstream", 409)
             _validate_official_remote(remote)
+            old_head = _git_ok(["rev-parse", "HEAD"], timeout=10)
             dirty = _git_ok(["status", "--porcelain"], timeout=10).strip()
             if dirty:
                 files = [ln[3:].strip() for ln in dirty.splitlines() if ln[3:].strip()][:20]
@@ -1223,7 +1224,25 @@ class UpdateManager:
                     "Push в origin/main отклонён (ruleset/merge_gate): PR с green checks мержится через merge_gate + одноразовый OTP (бейдж в шапке). Детали: %s" % str(exc)[:300],
                     "push_rejected_use_merge_gate", 409,
                 )
-            return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title}
+            post = {"frontend_rebuilt": None, "restart_required": False, "change_summary": None}
+            try:
+                new_head = _git_ok(["rev-parse", "HEAD"], timeout=10)
+                summary = _read_update_diff(old_head, new_head)
+                post["change_summary"] = {key: summary[key] for key in ("python_changed", "requirements_changed", "npm_lock_changed", "frontend_changed")}
+                post["restart_required"] = bool(summary["python_changed"] or summary["requirements_changed"])
+                if summary["frontend_changed"]:
+                    npm = "npm.cmd" if os.name == "nt" else "npm"
+                    proc = _run_environment_step("frontend_build", [npm, "run", "build"])
+                    if proc.returncode == 0:
+                        post["frontend_rebuilt"] = True
+                        post["frontend_fingerprint"] = _frontend_facts().get("fingerprint")
+                    else:
+                        post["frontend_rebuilt"] = False
+                        post["frontend_build_error"] = ((proc.stderr or "") + "\n" + (proc.stdout or ""))[-500:]
+            except Exception as exc:
+                post["frontend_rebuilt"] = None
+                post["postmerge_error"] = str(exc)[:300]
+            return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title, **post}
 
     def versions(self, refresh_remote=False):
         """Read local version facts without waiting for the update operation lock.

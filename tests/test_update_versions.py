@@ -300,6 +300,64 @@ def test_merge_pr_happy_path(monkeypatch):
     assert any(c[0] == "push" and c[1] == "origin" and c[2] == "main:main" for c in calls)
 
 
+def test_merge_pr_rebuilds_frontend_on_frontend_change(monkeypatch):
+    _merge_pr_stubs(monkeypatch, [GREEN_PR])
+    summary = {"files": ["src/x.ts"], "python_changed": False, "requirements_changed": False, "npm_lock_changed": False, "frontend_changed": True}
+    monkeypatch.setattr(updater, "_read_update_diff", lambda old, new: summary)
+    built = []
+
+    class Proc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def run_step(label, argv):
+        built.append((label, list(argv)))
+        return Proc()
+
+    monkeypatch.setattr(updater, "_run_environment_step", run_step)
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: {"fingerprint": "fp123"})
+    res = updater.manager.merge_pr(225)
+    assert res["success"] is True and res["merged"] is True and res["pushed"] is True
+    assert res["frontend_rebuilt"] is True
+    assert res["frontend_fingerprint"] == "fp123"
+    assert res["restart_required"] is False
+    assert res["change_summary"]["frontend_changed"] is True
+    assert built and built[0][0] == "frontend_build" and built[0][1][-1] == "build"
+
+
+def test_merge_pr_skips_build_and_marks_restart_on_backend_change(monkeypatch):
+    _merge_pr_stubs(monkeypatch, [GREEN_PR])
+    summary = {"files": ["api/x.py"], "python_changed": True, "requirements_changed": False, "npm_lock_changed": False, "frontend_changed": False}
+    monkeypatch.setattr(updater, "_read_update_diff", lambda old, new: summary)
+
+    def boom(label, argv):
+        raise AssertionError("build must not run for backend-only change")
+
+    monkeypatch.setattr(updater, "_run_environment_step", boom)
+    res = updater.manager.merge_pr(225)
+    assert res["success"] is True
+    assert res["frontend_rebuilt"] is None
+    assert res["restart_required"] is True
+
+
+def test_merge_pr_build_failure_does_not_fail_merge(monkeypatch):
+    _merge_pr_stubs(monkeypatch, [GREEN_PR])
+    summary = {"files": ["src/x.ts"], "python_changed": False, "requirements_changed": False, "npm_lock_changed": False, "frontend_changed": True}
+    monkeypatch.setattr(updater, "_read_update_diff", lambda old, new: summary)
+
+    class Proc:
+        returncode = 1
+        stdout = "out"
+        stderr = "EPERM locked"
+
+    monkeypatch.setattr(updater, "_run_environment_step", lambda label, argv: Proc())
+    res = updater.manager.merge_pr(225)
+    assert res["success"] is True and res["merged"] is True and res["pushed"] is True
+    assert res["frontend_rebuilt"] is False
+    assert "EPERM" in res["frontend_build_error"]
+
+
 def test_merge_pr_rejects_non_green(monkeypatch):
     pr = dict(GREEN_PR, checks="red")
     _merge_pr_stubs(monkeypatch, [pr])

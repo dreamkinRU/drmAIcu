@@ -752,6 +752,17 @@ export interface MergePrResult {
   title?: string;
   error?: string;
   code?: string;
+  frontend_rebuilt?: boolean | null;
+  frontend_fingerprint?: string | null;
+  frontend_build_error?: string;
+  restart_required?: boolean;
+  change_summary?: {
+    python_changed?: boolean;
+    requirements_changed?: boolean;
+    npm_lock_changed?: boolean;
+    frontend_changed?: boolean;
+  } | null;
+  postmerge_error?: string;
 }
 
 export async function mergePr(number: number): Promise<MergePrResult | null> {
