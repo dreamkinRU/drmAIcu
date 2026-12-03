@@ -179,7 +179,7 @@ export default function Header(props: HeaderProps) {
               aria-label="Входящая синхронизация из GitHub"
               className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center"
             >
-              {!updateAvailable && <BorderArc frac={checkFrac} />}
+              <BorderArc frac={checkFrac} />
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
             </button>
           </Tooltip>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { TabId } from './types';
-import { agentStore } from './utils/constants';
+import { agentStore, POLL_INTERVALS } from './utils/constants';
 import { storage, STORAGE_KEYS } from './utils/storage';
 import { useLogs } from './hooks/useLogs';
 import { useCodeIssues } from './hooks/useCodeIssues';
@@ -134,6 +134,12 @@ export default function App() {
   const seenPatchFilesRef = useRef<Set<string>>(new Set());
   const returnTabRef = useRef<TabId | null>(null);
   const versionWatch = useVersionWatch(setActiveTab);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 200);
+    return () => window.clearInterval(id);
+  }, []);
+  const checkFrac = versionWatch.lastCheckAt ? Math.min(1, Math.max(0, (now - versionWatch.lastCheckAt) / POLL_INTERVALS.UPDATE_CHECK)) : 0;
   const prefs = usePrefs();
   const footerH = footerHeightPx(prefs.blocks);
   const activeAgentsCount = agents.filter(a => a.enabled).length;
@@ -477,7 +483,7 @@ export default function App() {
         )}
 
         <div hidden={activeTab !== 'updates'}>
-          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} lastVersionCheckAt={versionWatch.lastCheckAt} />
+          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} />
         </div>
 
         {activeTab === 'tasks' && (
@@ -595,8 +601,11 @@ export default function App() {
             <button type="button" onClick={versionWatch.dismissToast} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
               {t('toast.close')}
             </button>
-            <button type="button" onClick={versionWatch.openUpdates} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
-              {t('toast.openUpdates')}
+            <button type="button" onClick={versionWatch.openUpdates} className="relative px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
+              <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" className="absolute -inset-[2px] w-[calc(100%+4px)] h-[calc(100%+4px)] pointer-events-none">
+                <rect x="1" y="1" width="98" height="98" rx="9" stroke="#fbbf24" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.round(checkFrac * 100)} 100`} />
+              </svg>
+              <span className="relative">{t('toast.openUpdates')}</span>
             </button>
           </div>
         </div>

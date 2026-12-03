@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type {
   UpdateDiagnostics,
   UpdateJournal,
@@ -76,7 +76,6 @@ export default function UpdateHeader({
   onApplyIncoming,
   onCheck,
   canCheck,
-  lastVersionCheckAt,
 }: {
   versions: UpdateVersions | null;
   updateAvailable: boolean | null;
@@ -98,15 +97,8 @@ export default function UpdateHeader({
   onApplyIncoming: () => void;
   onCheck: () => void;
   canCheck: boolean;
-  lastVersionCheckAt: number | null;
 }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
   const showProgress = busy || ['APPLYING', 'RESTORING', 'PREPARING'].includes(state);
-  const checkPct = lastVersionCheckAt ? Math.min(100, ((now - lastVersionCheckAt) / 10000) * 100) : 0;
   const dates = versions?.dates;
   const remoteLabel = versions?.cached_remote || '—';
   const installedLabel = versions?.installed || '—';
@@ -173,13 +165,10 @@ export default function UpdateHeader({
           type="button"
           onClick={onCheck}
           disabled={!canCheck || busy || restarting}
-          title="v{runningLabel} · {updateStateLabel(state)} — клик: проверить обновления сейчас · обводка заполняется 10с до автопроверки GitHub"
-          className="relative px-3 py-1.5 rounded-lg text-xs font-mono disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          title={`v${runningLabel} · ${updateStateLabel(state)} — клик: проверить обновления сейчас · автопроверка GitHub каждые 10с (индикатор — кнопка «Открыть Updates»)`}
+          className="px-3 py-1.5 rounded-lg text-xs font-mono border border-gray-700 bg-gray-800 text-gray-300 hover:border-gray-500 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
-          <span aria-hidden="true" className="absolute -inset-[2px] rounded-lg"
-            style={{ background: `conic-gradient(#22d3ee ${checkPct}%, #1f2937 ${checkPct}%)` }} />
-          <span aria-hidden="true" className="absolute inset-[2px] rounded-md bg-gray-900" />
-          <span className="relative text-gray-300">v{runningLabel} · {updateStateLabel(state)}{busy ? ' · проверка…' : ''}</span>
+          v{runningLabel} · {updateStateLabel(state)}{busy ? ' · проверка…' : ''}
         </button>
       </div>
 

@@ -8,7 +8,6 @@ export default function UpdateActionSections({
   state,
   busy,
   restarting,
-  canCheck,
   canApply,
   confirmed,
   setConfirmed,
@@ -24,7 +23,6 @@ export default function UpdateActionSections({
   state: string;
   busy: boolean;
   restarting: boolean;
-  canCheck: boolean;
   canApply: boolean;
   confirmed: boolean;
   setConfirmed: (value: boolean) => void;
@@ -38,7 +36,7 @@ export default function UpdateActionSections({
 }) {
   const blockers = journal?.blockers || [];
   const idle = !busy && !restarting && (state === 'IDLE' || state === 'COMPLETED');
-  if (idle) return null;  // в idle действий нет: кнопка «Проверить обновления» с обводкой 10с — в шапке мастера
+  if (idle) return null;  // в idle действий нет: ручная проверка — кнопка-статус в шапке мастера
   return (
     <>
       <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-3">
@@ -47,9 +45,6 @@ export default function UpdateActionSections({
           <h3 className="font-bold text-white">Проверить обновления и построить план</h3>
         </div>
         <p className="text-sm text-gray-400">Выполняется fetch официального репозитория, анализ входящих коммитов и локальных изменений. Рабочие файлы не изменяются.</p>
-        <button disabled={!canCheck || busy || restarting} onClick={() => onRun('/api/updates/check')} className="px-4 py-2 rounded-lg text-sm font-semibold bg-cyan-500/15 border border-cyan-400/50 text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
-          {busy ? 'Проверка…' : 'Проверить обновления'}
-        </button>
         {journal && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
             <Metric label="Ветка" value={journal.branch || '—'} />
