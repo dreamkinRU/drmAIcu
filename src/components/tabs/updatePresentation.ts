@@ -224,6 +224,14 @@ export function canMergePr(checks: unknown): boolean {
 }
 
 /** Read-only признак наличия обновления по read-model версий (R-004/UPD-04): версия отличается ИЛИ origin/main впереди по коммитам (behind.count > 0, PR без релиз-бампа). */
+export function isUpdateAvailable(versions: unknown): boolean {
+  if (!versions || typeof versions !== 'object') return false;
+  const v = versions as { installed?: string | null; cached_remote?: string | null; behind?: { count?: number } | null };
+  if (!v.installed || !v.cached_remote) return false;
+  if (v.installed !== v.cached_remote) return true;
+  return Boolean(v.behind && typeof v.behind.count === 'number' && v.behind.count > 0);
+}
+
 export function updateAvailableLabel(versions: unknown): string {
   if (!versions || typeof versions !== 'object') return '—';
   const v = versions as { installed?: string | null; cached_remote?: string | null; behind?: { count?: number } | null };

@@ -146,8 +146,8 @@ export default function UpdateHeader({
         <h2 className="text-lg font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
         <div className="flex items-center gap-2 flex-wrap justify-end">
         {updateAvailable !== null && (
-          <StatusChip tone={updateAvailable ? 'warn' : 'ok'} label={updateAvailable ? `Доступна v${remoteLabel}` : 'актуальна'}>
-            {updateAvailable ? `⬇ Доступна v${remoteLabel}` : `✓ v${versions?.running || appVersion || '…'} актуальна`}
+          <StatusChip tone={updateAvailable ? 'warn' : 'ok'} label={updateAvailable ? (remoteLabel !== installedLabel ? `Доступна v${remoteLabel}` : `обновление · behind ${versions?.behind?.count ?? journal?.behind ?? 0}`) : 'актуальна'}>
+            {updateAvailable ? (remoteLabel !== installedLabel ? `⬇ Доступна v${remoteLabel}` : `⬇ обновление · behind ${versions?.behind?.count ?? journal?.behind ?? 0}`) : `✓ v${versions?.running || appVersion || '…'} актуальна`}
           </StatusChip>
         )}
         <StatusChip
