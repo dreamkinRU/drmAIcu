@@ -34,6 +34,8 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         steps={wiz.steps}
         onOpenRepositories={onOpenRepositories}
         onApplyIncoming={() => void wiz.run('/api/updates/incoming')}
+        onCheck={() => void wiz.run('/api/updates/check')}
+        canCheck={wiz.canCheck}
         lastVersionCheckAt={lastVersionCheckAt}
       />
 

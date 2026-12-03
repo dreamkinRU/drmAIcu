@@ -57,6 +57,14 @@ def test_updates_wizard_has_check_progress_strip():
     assert "lastVersionCheckAt" in header and "checkPct" in header
 
 
+def test_updates_check_button_conic_outline_and_no_steps_panel():
+    uh = _read("src/components/updates/UpdateHeader.tsx")
+    assert "conic-gradient" in uh and "onCheck" in uh and "canCheck" in uh  # обводка кнопки «Проверить обновления», заполняющаяся 10с
+    assert "Шаги мастера" not in uh  # панель шагов удалена
+    secs = _read("src/components/updates/UpdateActionSections.tsx")
+    assert "if (idle) return null" in secs  # дубль «Действия · автопроверка» убран
+
+
 def test_updates_header_layout_compact():
     uh = _read("src/components/updates/UpdateHeader.tsx")
     assert "updateStateLabel(state)" in uh  # компактный статус вместо трёх дублирующих бейджей

@@ -38,16 +38,7 @@ export default function UpdateActionSections({
 }) {
   const blockers = journal?.blockers || [];
   const idle = !busy && !restarting && (state === 'IDLE' || state === 'COMPLETED');
-  if (idle) {
-    return (
-      <section className="rounded-xl border border-gray-800 bg-gray-900/60 px-4 py-2.5 flex items-center gap-3 flex-wrap">
-        <span className="text-xs font-mono text-gray-500">Действия · автопроверка каждые 10с</span>
-        <button disabled={!canCheck || busy || restarting} onClick={() => onRun('/api/updates/check')} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 border border-cyan-400/50 text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
-          Проверить обновления
-        </button>
-      </section>
-    );
-  }
+  if (idle) return null;  // в idle действий нет: кнопка «Проверить обновления» с обводкой 10с — в шапке мастера
   return (
     <>
       <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-3">
