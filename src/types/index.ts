@@ -742,6 +742,8 @@ export interface MergedPr {
   number?: number;
   sha?: string;
   subject?: string;
+  /** merge-коммит является предком локального HEAD (реально применён локально, а не только на GitHub); null при ошибке проверки. */
+  applied?: boolean | null;
 }
 
 export interface UpdateVersions {
@@ -755,6 +757,10 @@ export interface UpdateVersions {
   open_prs?: OpenPr[] | null;
   merged_prs?: MergedPr[] | null;
   dates?: UpdateVersionDates;
+  /** Некомиченные изменения (git status --porcelain); null при ошибке. */
+  dirty_count?: number | null;
+  /** Запущенный процесс backend. */
+  process?: { pid?: number } | null;
 }
 
 export interface UpdateJournalEvent {

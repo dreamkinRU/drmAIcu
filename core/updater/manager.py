@@ -569,7 +569,8 @@ def _open_prs(force=False):
 
 def _merged_prs(limit=12):
     """Read-only: recent merge-commits on origin/main parsed as merged PRs (#N + subject).
-    Never raises (any failure -> []) so the read-only overview/versions contract holds."""
+    Each entry gets `applied` = merge-commit is an ancestor of local HEAD (i.e. really
+    installed locally, not just on GitHub). Never raises (any failure -> [])."""
     try:
         out = _git_ok(["log", "--merges", "--format=%H%x1f%s", "-n", "40", "refs/remotes/origin/main"], timeout=10)
     except Exception:
@@ -583,10 +584,25 @@ def _merged_prs(limit=12):
         m = re.search(r"[Mm]erge (?:PR|pull request) #(\d+)", subject)
         if not m:
             continue
-        prs.append({"number": int(m.group(1)), "sha": sha[:12], "subject": subject[:200]})
+        applied = None
+        try:
+            _git_ok(["merge-base", "--is-ancestor", sha, "HEAD"], timeout=5)
+            applied = True
+        except Exception:
+            applied = False
+        prs.append({"number": int(m.group(1)), "sha": sha[:12], "subject": subject[:200], "applied": applied})
         if len(prs) >= limit:
             break
     return prs
+
+
+def _dirty_count():
+    """Local-only: uncommitted changes count (git status --porcelain); None on any error."""
+    try:
+        out = _git_ok(["status", "--porcelain"], timeout=10)
+        return len([l for l in out.splitlines() if l.strip()])
+    except Exception:
+        return None
 
 
 def _version_or_none(head):
@@ -1268,6 +1284,8 @@ class UpdateManager:
             "behind": _behind_commits(),
             "open_prs": _open_prs(force=refreshed),
             "merged_prs": _merged_prs(),
+            "dirty_count": _dirty_count(),
+            "process": {"pid": os.getpid()},
             "dates": {
                 "running": head_date,
                 "installed": head_date,

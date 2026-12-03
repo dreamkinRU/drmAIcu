@@ -1,11 +1,16 @@
+import { useMemo, useState } from 'react';
 import type { UpdateJournal } from '../../types';
 import { cleanCommandOutput, formatDate, hasNpmWarnings, updateStateLabel } from '../tabs/updatePresentation';
+import { t } from '../../i18n';
+
+type FeedTone = 'event' | 'env-ok' | 'env-fail' | 'patch' | 'error';
+type Filter = 'all' | 'events' | 'env' | 'patches' | 'errors';
 
 interface FeedLine {
   key: string;
   time: number;
   text: string;
-  tone: 'event' | 'env-ok' | 'env-fail' | 'patch';
+  tone: FeedTone;
 }
 
 export default function UpdateJournalPanel({
@@ -21,51 +26,112 @@ export default function UpdateJournalPanel({
   live: UpdateJournal | null;
   patchLog?: string[];
 }) {
-  const lines: FeedLine[] = [];
-  (live?.events || []).forEach((event, i) => {
-    const at = event.at ? Date.parse(event.at) : NaN;
-    lines.push({
-      key: `e-${i}`,
-      time: Number.isNaN(at) ? 0 : at,
-      tone: 'event',
-      text: `${formatDate(event.at)} · ${updateStateLabel(event.state)}${event.step ? ' · ' + event.step : ''}${event.code ? ' · ' + event.code : ''}`,
-    });
-  });
-  (live?.environment_steps || []).forEach(step => {
-    const at = step.at ? Date.parse(step.at) : NaN;
-    lines.push({
-      key: `s-${step.step}`,
-      time: Number.isNaN(at) ? 0 : at,
-      tone: step.ok ? 'env-ok' : 'env-fail',
-      text: `${step.step} · ${step.ok ? 'PASS' : 'FAIL'} · exit ${step.code ?? '—'}${step.diagnostic ? ' · ' + step.diagnostic : ''}`,
-    });
-  });
-  (patchLog || []).slice(-50).forEach((entry, i) => {
-    lines.push({ key: `p-${i}`, time: 0, tone: 'patch', text: `[patch] ${cleanCommandOutput(entry)}` });
-  });
-  lines.sort((a, b) => a.time - b.time);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
 
-  const toneClass = {
+  const lines: FeedLine[] = useMemo(() => {
+    const out: FeedLine[] = [];
+    (live?.events || []).forEach((event, i) => {
+      const at = event.at ? Date.parse(event.at) : NaN;
+      const isErr = /fail|error/i.test(event.state || '') || (event.code !== undefined && event.code !== null && String(event.code) !== '0');
+      out.push({
+        key: `e-${i}`,
+        time: Number.isNaN(at) ? 0 : at,
+        tone: isErr ? 'error' : 'event',
+        text: `${formatDate(event.at)} · ${updateStateLabel(event.state)}${event.step ? ' · ' + event.step : ''}${event.code ? ' · ' + event.code : ''}`,
+      });
+    });
+    (live?.environment_steps || []).forEach(step => {
+      const at = step.at ? Date.parse(step.at) : NaN;
+      out.push({
+        key: `s-${step.step}`,
+        time: Number.isNaN(at) ? 0 : at,
+        tone: step.ok ? 'env-ok' : 'env-fail',
+        text: `${step.step} · ${step.ok ? 'PASS' : 'FAIL'} · exit ${step.code ?? '—'}${step.diagnostic ? ' · ' + step.diagnostic : ''}`,
+      });
+    });
+    (patchLog || []).slice(-50).forEach((entry, i) => {
+      out.push({ key: `p-${i}`, time: 0, tone: 'patch', text: `[patch] ${cleanCommandOutput(entry)}` });
+    });
+    out.sort((a, b) => a.time - b.time);
+    return out;
+  }, [live, patchLog]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return lines.filter(l => {
+      if (filter === 'events' && l.tone !== 'event') return false;
+      if (filter === 'env' && l.tone !== 'env-ok' && l.tone !== 'env-fail') return false;
+      if (filter === 'patches' && l.tone !== 'patch') return false;
+      if (filter === 'errors' && l.tone !== 'error' && l.tone !== 'env-fail') return false;
+      if (q && !l.text.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [lines, filter, query]);
+
+  const toneClass: Record<FeedTone, string> = {
     event: 'text-gray-200',
     'env-ok': 'text-emerald-300',
     'env-fail': 'text-red-300',
     patch: 'text-amber-200/80',
-  } as const;
+    error: 'text-red-300',
+  };
+  const dotClass: Record<FeedTone, string> = {
+    event: 'bg-cyan-400',
+    'env-ok': 'bg-emerald-400',
+    'env-fail': 'bg-red-400',
+    patch: 'bg-amber-400',
+    error: 'bg-red-500',
+  };
+  const filters: { id: Filter; label: string }[] = [
+    { id: 'all', label: t('shell.journalFilterAll') },
+    { id: 'events', label: t('shell.journalFilterEvents') },
+    { id: 'env', label: t('shell.journalFilterEnv') },
+    { id: 'patches', label: t('shell.journalFilterPatches') },
+    { id: 'errors', label: t('shell.journalFilterErrors') },
+  ];
 
   return (
-    <section className="rounded-xl border border-cyan-500/40 bg-gray-950 p-4 space-y-2" aria-label="Единый журнал">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-cyan-200">Единый журнал (обновление + окружение + патчи)</h3>
+    <section className="rounded-xl border border-cyan-500/40 bg-gray-950 p-4 space-y-2" aria-label="Журнал">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h3 className="font-bold text-cyan-200">Журнал (обновление + окружение + патчи)</h3>
         <span className="text-xs text-gray-400">{busy || restarting ? 'Обновляется автоматически' : 'Последняя операция'}</span>
       </div>
-      {(busy || restarting) && <p className="text-sm text-cyan-300">{restarting ? 'Ожидание подтверждения перезапуска API' : activity}</p>}
-      <div className="max-h-72 overflow-auto space-y-1 font-mono text-xs" role="log" aria-live="polite" aria-label="Единый журнал">
-        {lines.map(line => (
-          <div key={line.key} className={`border-b border-gray-800/80 py-1 ${toneClass[line.tone]}`}>{line.text}</div>
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {filters.map(f => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            className={`px-2 py-0.5 rounded-md text-[10px] font-mono border ${
+              filter === f.id
+                ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-200'
+                : 'border-gray-700 bg-gray-900 text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            {f.label}
+          </button>
         ))}
-        {!lines.length && <p className="text-gray-400">{busy ? 'Ожидание первого события сервера…' : 'Нет записей в журнале.'}</p>}
+        <input
+          type="search"
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          placeholder={t('shell.journalSearch')}
+          aria-label={t('shell.journalSearch')}
+          className="ml-auto px-2 py-0.5 rounded-md text-[10px] font-mono border border-gray-700 bg-gray-900 text-gray-200 placeholder:text-gray-600 focus:border-cyan-500/60 focus:outline-none w-44"
+        />
       </div>
-      <p className="text-xs text-gray-500">События сервера, не имя COMMAND. Полный вывод доступен после завершения команды.</p>
+      {(busy || restarting) && <p className="text-sm text-cyan-300">{restarting ? 'Ожидание подтверждения перезапуска API' : activity}</p>}
+      <div className="max-h-72 overflow-auto space-y-1 font-mono text-xs" role="log" aria-live="polite" aria-label="Журнал">
+        {filtered.map(line => (
+          <div key={line.key} className={`flex items-baseline gap-2 border-b border-gray-800/80 py-1 ${toneClass[line.tone]}`}>
+            <span aria-hidden="true" className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 translate-y-[-1px] ${dotClass[line.tone]}`} />
+            <span className="break-all">{line.text}</span>
+          </div>
+        ))}
+        {!filtered.length && <p className="text-gray-400">{busy ? 'Ожидание первого события сервера…' : lines.length ? 'Ничего не найдено по фильтру.' : 'Нет записей в журнале.'}</p>}
+      </div>
+      <p className="text-xs text-gray-500">События сервера, не имя COMMAND. Полный вывод доступен после завершения к командам.</p>
     </section>
   );
 }
@@ -76,7 +142,7 @@ export function EnvironmentStepList({ steps }: { steps?: UpdateJournal['environm
     <>
       {steps.map(item => (
         <div key={item.step} className="rounded-lg border border-gray-800 bg-gray-950/70 p-3">
-          <div className="flex justify-between text-sm"><b className="text-gray-200">{item.step}</b><span className={item.ok ? (hasNpmWarnings(item) ? 'text-amber-300' : 'text-emerald-300') : 'text-red-300'}>{item.ok ? (hasNpmWarnings(item) ? 'Выполнен с предупреждениями' : 'Выполнен') : 'Ошибка'}</span></div>
+          <div className="flex justify-between text-sm"><b className="text-gray-200">{item.step}</b><span className={item.ok ? (hasNpmWarnings(item) ? 'text-amber-300' : 'text-emerald-300') : 'text-red-300'}>{item.ok ? (hasNpmWarnings(item) ? 'Выполнено с предупреждениями' : 'Выполнено') : 'Ошибка'}</span></div>
           {(item.stderr || item.stdout) && <details className="mt-2 text-xs text-gray-400"><summary className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded">Вывод команды</summary><pre className="whitespace-pre-wrap max-h-48 overflow-auto">{[item.stdout, item.stderr].map(cleanCommandOutput).filter(Boolean).join('\n')}</pre></details>}
         </div>
       ))}
