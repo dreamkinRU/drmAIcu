@@ -1090,6 +1090,7 @@ export interface OtpPendingEntry {
   requested_at?: string;
   exp?: string;
   expired?: boolean;
+  merged?: boolean;
 }
 
 export interface OtpPendingResponse {

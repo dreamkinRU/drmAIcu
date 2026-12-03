@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TabId } from '../../types';
 import Tooltip from '../ui/Tooltip';
 import PrivacyBadge from './PrivacyBadge';
@@ -7,7 +7,7 @@ import MicBadge from './MicBadge';
 import OtpRequestsModal from './OtpRequestsModal';
 import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
-import { fetchOtpPending } from '../../services/api';
+import { fetchOtpPending, type OtpPendingEntry } from '../../services/api';
 import { usePrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
 
@@ -117,12 +117,17 @@ export default function Header(props: HeaderProps) {
     return () => window.clearInterval(id);
   }, []);
   const [otpOpen, setOtpOpen] = useState(false);
-  const [otpPendingCount, setOtpPendingCount] = useState(0);
+  const [otpPending, setOtpPending] = useState<OtpPendingEntry[]>([]);
+  const otpPendingCount = otpPending.filter(p => !p.expired && !p.merged).length;
+  const loadOtpPending = useCallback(async () => {
+    const list = await fetchOtpPending();
+    setOtpPending(list);
+  }, []);
   useEffect(() => {
     let alive = true;
     const load = async () => {
       const list = await fetchOtpPending();
-      if (alive) setOtpPendingCount(list.filter(p => !p.expired).length);
+      if (alive) setOtpPending(list);
     };
     void load();
     const id = window.setInterval(() => void load(), POLL_INTERVALS.UPDATE_CHECK);
@@ -203,7 +208,7 @@ export default function Header(props: HeaderProps) {
           )}
         </div>
       </div>
-      <OtpRequestsModal open={otpOpen} onClose={() => setOtpOpen(false)} />
+      <OtpRequestsModal open={otpOpen} onClose={() => setOtpOpen(false)} pending={otpPending} onRefresh={() => void loadOtpPending()} />
     </header>
   );
 }
