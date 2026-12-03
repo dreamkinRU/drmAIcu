@@ -37,7 +37,9 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         lastVersionCheckAt={lastVersionCheckAt}
       />
 
-      <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} patchLog={patchLog} />
+      {(wiz.busy || wiz.restarting || !['IDLE', 'COMPLETED'].includes(wiz.state)) && (
+        <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} patchLog={patchLog} />
+      )}
       </div>
 
       {wiz.latestReport && <section className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 space-y-2">

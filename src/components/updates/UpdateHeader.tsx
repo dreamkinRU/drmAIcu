@@ -8,7 +8,6 @@ import type {
 import StatusChip from '../ui/StatusChip';
 import {
   activeStepLabel,
-  formatDate,
   formatFingerprint,
   formatMsk,
   frontendFactsLabel,
@@ -355,6 +354,9 @@ export default function UpdateHeader({
       </div>
 
       <GroupRow icon="⏱" title="Шаги мастера" accent="text-gray-300" chip={{ text: showProgress ? 'выполняется' : 'ожидание', tone: showProgress ? 'warn' : 'idle' }}>
+        {!showProgress ? (
+          <p className="text-xs text-gray-400 font-mono">Ожидание · при наличии входящих: одна кнопка «Применить входящие» в плашке внимания</p>
+        ) : (
         <div className="flex flex-wrap gap-1.5">
           {steps.map((step, i) => {
             const timing = timings[i];
@@ -378,32 +380,10 @@ export default function UpdateHeader({
             );
           })}
         </div>
+        )}
       </GroupRow>
 
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-800 bg-gray-900/70 px-3 py-2">
-        <span className={`text-xs font-mono ${updateAvailable ? 'text-amber-300' : 'text-gray-400'}`}>
-          {updateAvailable
-            ? `v${installedLabel} → v${remoteLabel} доступно на GitHub origin/main`
-            : `v${installedLabel} актуальна (проверено ${formatMsk(journal?.updated_at)} МСК)`}
-        </span>
-        <button
-          type="button"
-          onClick={onApplyIncoming}
-          disabled={!canApply || busy || restarting}
-          className="px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 whitespace-nowrap"
-        >
-          Применить входящие вручную
-        </button>
-      </div>
-
       <div className="flex items-baseline justify-between gap-3">
-      {diagnostics && <details className="text-xs text-gray-400"><summary className="cursor-pointer text-cyan-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded">Диагностика Update Manager (структурированная, без вывода команд и секретов)</summary>
-        <div className="mt-2 space-y-1 font-mono">
-          <div>journal: {diagnostics.journal?.state || '—'} · error: {diagnostics.journal?.error_code || '—'} · history: {diagnostics.history_records ?? 0} · backups: {diagnostics.backups?.bundles ?? 0}</div>
-          <div>git: {diagnostics.git?.branch || '—'} → {diagnostics.git?.upstream || '—'} · head {diagnostics.git?.head?.slice(0, 12) || '—'}</div>
-          <div>frontend dist: {frontendFactsLabel(diagnostics.frontend)}</div>
-        </div>
-      </details>}
       {versionError && <p role="status" className="ml-auto text-right text-xs text-amber-300">Снимок Git-версии недоступен; повторяю попытку автоматически.</p>}
       </div>
       {showProgress && <div role="status" className="text-sm text-cyan-200">
@@ -411,7 +391,6 @@ export default function UpdateHeader({
       </div>}
       {upToDate && !localOnly && <div className="rounded-lg border border-emerald-500/30 p-2.5 text-xs text-emerald-200">По последней проверке входящих коммитов нет.</div>}
       {localOnly && <div className="rounded-lg border border-amber-500/40 p-2.5 text-xs text-amber-200">Нет входящих коммитов. Для публикации локальных изменений используйте <button onClick={onOpenRepositories} className="underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded">Репозитории</button>.</div>}
-      <p className="text-[11px] text-gray-600">{formatDate(journal?.created_at) !== '—' ? `Последняя операция: ${formatDate(journal?.created_at)}. ` : ''}Обновление применяется только по вашей команде.</p>
     </div>
   );
 }

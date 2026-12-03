@@ -74,7 +74,7 @@ export default function UpdateActionSections({
           </div>
         ) : null}
 
-        {journal?.change_summary?.files?.length ? (
+        {state === 'CHECKED' && journal?.change_summary?.files?.length ? (
           <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3">
             <div className="text-xs uppercase tracking-wide text-gray-500">Файлы, которые попадут в обновление ({journal.change_summary.files.length})</div>
             <ul className="mt-2 space-y-1 text-xs font-mono text-gray-300 max-h-40 overflow-auto">
