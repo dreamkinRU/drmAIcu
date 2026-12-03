@@ -137,7 +137,17 @@ export default function UpdateHeader({
     setMergeMsg(m => ({ ...m, [number]: '' }));
     const res = await mergePr(number);
     setMergeBusy(null);
-    setMergeMsg(m => ({ ...m, [number]: res?.success ? `\u2713 ${t('shell.mergedOk')} #${res.number} (${String(res.head || '').slice(0, 7)})` : `\u2717 ${res?.error || t('shell.mergeFailed')}` }));
+    let msg: string;
+    if (!res?.success) {
+      msg = `\u2717 ${res?.error || t('shell.mergeFailed')}`;
+    } else {
+      const parts = [`\u2713 ${t('shell.mergedOk')} #${res.number} (${String(res.head || '').slice(0, 7)})`];
+      if (res.frontend_rebuilt === true) parts.push(t('shell.mergedUiRebuilt'));
+      else if (res.frontend_rebuilt === false) parts.push(t('shell.mergedUiStale'));
+      if (res.restart_required) parts.push(t('shell.mergedRestartNeeded'));
+      msg = parts.join(' \u00b7 ');
+    }
+    setMergeMsg(m => ({ ...m, [number]: msg }));
     if (res?.success) onApplyIncoming();
   };
 
