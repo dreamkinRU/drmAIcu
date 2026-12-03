@@ -38,11 +38,11 @@ def test_header_update_button_own_border_progress():
     assert "CheckRing" not in header
 
 
-def test_updates_check_progress_bar_present():
+def test_updates_topright_conic_outline_no_strip():
     uh = _read("src/components/updates/UpdateHeader.tsx")
-    assert 'role="progressbar"' in uh  # рамка, заполняющаяся 10с до проверки обновлений
-    assert "h-[2px]" in uh
-    assert "checkPct" in uh and "lastVersionCheckAt" in uh
+    assert "conic-gradient" in uh and "checkPct" in uh and "lastVersionCheckAt" in uh  # обводка верхнего правого статуса заполняется 10с
+    assert 'role="progressbar"' not in uh and "h-[2px]" not in uh  # горизонтальной полоски нет
+    assert "Проверить обновления" not in uh  # отдельной кнопки проверки нет
 
 
 def test_updates_wizard_keeps_versions_on_poll_error():
@@ -51,15 +51,10 @@ def test_updates_wizard_keeps_versions_on_poll_error():
     assert "setVersionError(true)" in wiz
 
 
-def test_updates_wizard_has_check_progress_strip():
-    header = _read("src/components/updates/UpdateHeader.tsx")
-    assert 'role="progressbar"' in header and "h-[2px]" in header  # заполняющаяся рамка 10с проверки обновлений
-    assert "lastVersionCheckAt" in header and "checkPct" in header
-
 
 def test_updates_check_button_conic_outline_and_no_steps_panel():
     uh = _read("src/components/updates/UpdateHeader.tsx")
-    assert "conic-gradient" in uh and "onCheck" in uh and "canCheck" in uh  # обводка кнопки «Проверить обновления», заполняющаяся 10с
+    assert "conic-gradient" in uh and "onCheck" in uh and "canCheck" in uh  # обводка верхнего правого статуса, заполняющаяся 10с
     assert "Шаги мастера" not in uh  # панель шагов удалена
     secs = _read("src/components/updates/UpdateActionSections.tsx")
     assert "if (idle) return null" in secs  # дубль «Действия · автопроверка» убран
