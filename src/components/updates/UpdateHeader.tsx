@@ -10,8 +10,6 @@ import {
   formatFingerprint,
   formatMsk,
   frontendFactsLabel,
-  stepTimings,
-  formatDurationSec,
   updateStateLabel,
 } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
@@ -76,6 +74,8 @@ export default function UpdateHeader({
   steps,
   onOpenRepositories,
   onApplyIncoming,
+  onCheck,
+  canCheck,
   lastVersionCheckAt,
 }: {
   versions: UpdateVersions | null;
@@ -96,6 +96,8 @@ export default function UpdateHeader({
   steps: UpdateStepView[];
   onOpenRepositories: () => void;
   onApplyIncoming: () => void;
+  onCheck: () => void;
+  canCheck: boolean;
   lastVersionCheckAt: number | null;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -105,8 +107,6 @@ export default function UpdateHeader({
   }, []);
   const showProgress = busy || ['APPLYING', 'RESTORING', 'PREPARING'].includes(state);
   const checkPct = lastVersionCheckAt ? Math.min(100, ((now - lastVersionCheckAt) / 10000) * 100) : 0;
-  const live = progress?.events?.length ? progress : journal;
-  const timings = stepTimings(live, now);
   const dates = versions?.dates;
   const remoteLabel = versions?.cached_remote || '—';
   const installedLabel = versions?.installed || '—';
@@ -169,7 +169,21 @@ export default function UpdateHeader({
     <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-lg font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
-        <span className="text-xs font-mono text-gray-500">v{runningLabel} · {updateStateLabel(state)}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-mono text-gray-500">v{runningLabel} · {updateStateLabel(state)}</span>
+          <button
+            type="button"
+            onClick={onCheck}
+            disabled={!canCheck || busy || restarting}
+            title="Автопроверка GitHub каждые 10с · обводка заполняется до следующей проверки"
+            className="relative px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          >
+            <span aria-hidden="true" className="absolute -inset-[2px] rounded-lg"
+              style={{ background: `conic-gradient(#22d3ee ${checkPct}%, #1f2937 ${checkPct}%)` }} />
+            <span aria-hidden="true" className="absolute inset-[2px] rounded-md bg-gray-900" />
+            <span className="relative text-cyan-200">{busy ? 'Проверка…' : 'Проверить обновления'}</span>
+          </button>
+        </div>
       </div>
       <div className="h-[2px] rounded bg-gray-800 overflow-hidden" role="progressbar" aria-label="проверка обновлений" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(checkPct)}>
         <div className="h-full bg-cyan-400 transition-[width] duration-1000 ease-linear" style={{ width: `${checkPct}%` }} />
@@ -340,35 +354,6 @@ export default function UpdateHeader({
         </GroupRow>
       </div>
 
-      <GroupRow icon="⏱" title="Шаги мастера" accent="text-gray-300" chip={{ text: showProgress ? 'выполняется' : 'ожидание', tone: showProgress ? 'warn' : 'idle' }}>
-        {!showProgress ? (
-          <p className="text-xs text-gray-400 font-mono">Ожидание · при наличии входящих: одна кнопка «Применить входящие» в плашке внимания</p>
-        ) : (
-        <div className="flex flex-wrap gap-1.5">
-          {steps.map((step, i) => {
-            const timing = timings[i];
-            const label = step.state === 'done'
-              ? `✓ за ${formatDurationSec(timing.durationSec)}`
-              : step.state === 'active'
-              ? `… прошло ${formatDurationSec(timing.elapsedSec)} · ETA ~${formatDurationSec(timing.etaSec)}`
-              : `ожидает · ETA ~${formatDurationSec(timing.etaSec)}`;
-            return (
-              <span
-                key={step.number}
-                className={`text-[10px] font-mono px-2 py-1 rounded-md border ${
-                  step.state === 'done' ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/5'
-                  : step.state === 'active' ? 'border-cyan-500/50 text-cyan-300 bg-cyan-500/10'
-                  : 'border-gray-700 text-gray-500 bg-gray-900/70'
-                }`}
-                title={`${step.number}. ${step.title}`}
-              >
-                {step.number} {step.title} — {label}
-              </span>
-            );
-          })}
-        </div>
-        )}
-      </GroupRow>
 
       <div className="flex items-baseline justify-between gap-3">
       {versionError && <p role="status" className="ml-auto text-right text-xs text-amber-300">Снимок Git-версии недоступен; повторяю попытку автоматически.</p>}
