@@ -169,24 +169,18 @@ export default function UpdateHeader({
     <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-lg font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-mono text-gray-500">v{runningLabel} · {updateStateLabel(state)}</span>
-          <button
-            type="button"
-            onClick={onCheck}
-            disabled={!canCheck || busy || restarting}
-            title="Автопроверка GitHub каждые 10с · обводка заполняется до следующей проверки"
-            className="relative px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-          >
-            <span aria-hidden="true" className="absolute -inset-[2px] rounded-lg"
-              style={{ background: `conic-gradient(#22d3ee ${checkPct}%, #1f2937 ${checkPct}%)` }} />
-            <span aria-hidden="true" className="absolute inset-[2px] rounded-md bg-gray-900" />
-            <span className="relative text-cyan-200">{busy ? 'Проверка…' : 'Проверить обновления'}</span>
-          </button>
-        </div>
-      </div>
-      <div className="h-[2px] rounded bg-gray-800 overflow-hidden" role="progressbar" aria-label="проверка обновлений" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(checkPct)}>
-        <div className="h-full bg-cyan-400 transition-[width] duration-1000 ease-linear" style={{ width: `${checkPct}%` }} />
+        <button
+          type="button"
+          onClick={onCheck}
+          disabled={!canCheck || busy || restarting}
+          title="v{runningLabel} · {updateStateLabel(state)} — клик: проверить обновления сейчас · обводка заполняется 10с до автопроверки GitHub"
+          className="relative px-3 py-1.5 rounded-lg text-xs font-mono disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        >
+          <span aria-hidden="true" className="absolute -inset-[2px] rounded-lg"
+            style={{ background: `conic-gradient(#22d3ee ${checkPct}%, #1f2937 ${checkPct}%)` }} />
+          <span aria-hidden="true" className="absolute inset-[2px] rounded-md bg-gray-900" />
+          <span className="relative text-gray-300">v{runningLabel} · {updateStateLabel(state)}{busy ? ' · проверка…' : ''}</span>
+        </button>
       </div>
 
       {attention.length > 0 ? (
