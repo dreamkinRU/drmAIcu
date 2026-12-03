@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 
 interface ModalProps {
   isOpen: boolean;
@@ -11,7 +12,7 @@ interface ModalProps {
 
 export default function Modal({ isOpen, onClose, title, children, maxWidth = 'max-w-4xl', maxHeight = 'max-h-[90vh]' }: ModalProps) {
   if (!isOpen) return null;
-  return (
+  return createPortal(
     <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div
         className={`bg-gray-900 border border-gray-700 rounded-xl p-6 ${maxWidth} w-full ${maxHeight} overflow-hidden flex flex-col`}
@@ -27,6 +28,7 @@ export default function Modal({ isOpen, onClose, title, children, maxWidth = 'ma
         )}
         <div className="flex-1 overflow-y-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
