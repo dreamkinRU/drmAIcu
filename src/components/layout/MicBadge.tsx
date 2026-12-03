@@ -3,6 +3,7 @@ import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
 import { setMicPowerMuted, fetchMicPower } from '../../services/api';
 import { isMicMuted, setMicMuted, onMicMuteChange } from '../../utils/micMute';
+import { saveMicDiag } from '../../utils/micDiag';
 
 interface LiveMic {
   stream: MediaStream;
@@ -50,6 +51,8 @@ export default function MicBadge() {
   const [level, setLevel] = useState(0);
   const [muted, setMuted] = useState(() => isMicMuted());
   const [sysErr, setSysErr] = useState('');
+  const [admin, setAdmin] = useState<boolean | null>(null);
+  const [lastCode, setLastCode] = useState('');
   const liveRef = useRef<LiveMic | null>(null);
 
   const stopAll = useCallback(() => {
@@ -146,7 +149,10 @@ export default function MicBadge() {
     let cancelled = false;
     const poll = async () => {
       const st = await fetchMicPower();
-      if (cancelled || !st || !st.supported || typeof st.muted !== 'boolean') return;
+      if (cancelled || !st || !st.supported) return;
+      if (typeof st.admin === 'boolean') setAdmin(st.admin);
+      saveMicDiag({ power: st as unknown as Record<string, unknown> });
+      if (typeof st.muted !== 'boolean') return;
       const local = isMicMuted();
       if (st.muted && !local) {
         setMicMuted(true);
@@ -167,9 +173,18 @@ export default function MicBadge() {
 
   const pct = Math.round(level * 100);
   const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : muted ? t('shell.micMuted') : t('shell.micOff');
+  const adminLabel = admin === null ? t('shell.micAdminUnknown') : admin ? t('shell.micAdminYes') : t('shell.micAdminNo');
+  const statusLine = `${adminLabel} · ${t('shell.micLastCode')}: ${lastCode || '—'}`;
   const onToggle = async () => {
     const willMute = !!liveRef.current;
     const r = await setMicPowerMuted(willMute);
+    if (r) {
+      saveMicDiag({ mute: r as unknown as Record<string, unknown> });
+      if (typeof r.admin === 'boolean') setAdmin(r.admin);
+      setLastCode(r.code || (r.success ? 'OK' : 'error'));
+    } else {
+      setLastCode('abort/timeout');
+    }
     if (r && r.reboot_required) setSysErr(t('shell.micReboot'));
     else if (r && !r.success) setSysErr(r.code || 'sys');
     else if (r && r.code === 'privacy_only' && r.admin === false && willMute === false) setSysErr(t('shell.micNeedsAdmin'));
@@ -184,7 +199,7 @@ export default function MicBadge() {
   const fillW = on ? Math.max(8, pct) : 0;
 
   return (
-    <Tooltip text={`${tooltip} · ${pct}%${sysErr ? ` [${sysErr}]` : ''}`} position="bottom">
+    <Tooltip text={`${tooltip} · ${pct}%${sysErr ? ` [${sysErr}]` : ''} · ${statusLine}`} position="bottom">
       <button
         type="button"
         onClick={onToggle}

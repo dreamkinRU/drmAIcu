@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { LogEntry } from '../../types';
+import MicDiagPanel from '../ui/MicDiagPanel';
 
 type LogFilter = 'all' | 'issues';
 
@@ -60,6 +61,8 @@ export default function LogsTab({ logs, onClearIssues }: LogsTabProps) {
           <span className="text-xs text-gray-500">Обновление каждые 10 сек</span>
         </div>
       </div>
+
+      <MicDiagPanel />
 
       <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-4 max-h-[70vh] overflow-y-auto">
         {shown.length === 0 ? (
