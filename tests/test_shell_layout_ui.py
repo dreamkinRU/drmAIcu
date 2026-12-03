@@ -111,7 +111,7 @@ def test_pr_merge_feature_wired():
     routes = _read("api/routes_updates.py")
     assert '@router.post("/api/updates/merge-pr")' in routes
     manager = _read("core/updater/manager.py")
-    assert "def merge_pr(self, number)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs()' in manager
+    assert "def merge_pr(self, number)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs(force=refreshed)' in manager
     watch = _read("src/hooks/useVersionWatch.ts")
     assert "prToast" in watch and "doMergePr" in watch and "open_prs" in watch
     header = _read("src/components/updates/UpdateHeader.tsx")
