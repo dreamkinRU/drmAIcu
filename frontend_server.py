@@ -1,7 +1,9 @@
 """Loopback production frontend: static snapshot plus streaming API proxy."""
+import hashlib
 import logging
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import requests
@@ -27,7 +29,61 @@ class SnapshotStaticFiles(StaticFiles):
         return response
 
 
-def create_app(directory):
+def _dist_fingerprint(src: Path):
+    """Cheap content fingerprint of a dist/ tree (name+size+mtime); None if unreadable."""
+    try:
+        h = hashlib.sha256()
+        for p in sorted(src.rglob("*")):
+            if p.is_file():
+                st = p.stat()
+                h.update(str(p.relative_to(src)).encode())
+                h.update(str(st.st_size).encode())
+                h.update(str(st.st_mtime_ns).encode())
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+class ResyncStaticFiles(SnapshotStaticFiles):
+    """Per-process dist snapshot that hot-swaps when dist/ changes on disk (after
+    `npm run build` in the update pipeline) — no frontend process restart needed.
+    The new snapshot is adopted only after the fingerprint is stable across two checks,
+    so a mid-build partial dist/ is never served."""
+
+    def __init__(self, directory, source: Path, interval: float = 2.0):
+        super().__init__(directory=str(directory), html=True)
+        self._source = source
+        self._interval = interval
+        self._snap_fp = _dist_fingerprint(source)
+        self._last_fp = None
+        self._last_check = 0.0
+        self._retired = []
+
+    async def get_response(self, path: str, scope):
+        now = time.monotonic()
+        if now - self._last_check >= self._interval:
+            self._last_check = now
+            fp = _dist_fingerprint(self._source)
+            if fp and fp != self._snap_fp:
+                if fp == self._last_fp:
+                    tmp = Path(tempfile.mkdtemp(prefix="drmaicu-ui-")) / "dist"
+                    shutil.copytree(self._source, tmp)
+                    self._retired.append(Path(self.directory))
+                    self.directory = str(tmp)
+                    self.all_directories = [str(tmp)]
+                    self._snap_fp = fp
+                    self._last_fp = None
+                else:
+                    self._last_fp = fp
+            else:
+                self._last_fp = None
+        response = await super().get_response(path, scope)
+        while self._retired:
+            shutil.rmtree(self._retired.pop(), ignore_errors=True)
+        return response
+
+
+def create_app(directory, resync_source=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
@@ -66,13 +122,19 @@ def create_app(directory):
         return StreamingResponse(chunks(), status_code=response.status_code,
                                  headers={k: v for k, v in response.headers.items() if k.lower() not in HOP})
 
-    app.mount("/", SnapshotStaticFiles(directory=str(directory), html=True), name="frontend")
+    if resync_source is not None:
+        static = ResyncStaticFiles(directory, Path(resync_source))
+    else:
+        static = SnapshotStaticFiles(directory=str(directory), html=True)
+    app.mount("/", static, name="frontend")
     return app
 
 
 if __name__ == "__main__":
     import uvicorn
-    # An immutable per-process snapshot keeps the active UI available during rebuild.
-    with tempfile.TemporaryDirectory(prefix="drmaicu-ui-") as temp:
-        shutil.copytree(ROOT / "dist", Path(temp) / "dist")
-        uvicorn.run(create_app(Path(temp) / "dist"), host="127.0.0.1", port=5173, access_log=False, use_colors=False)
+    # Per-process snapshot keeps the active UI available during rebuild; ResyncStaticFiles
+    # hot-swaps to the freshly built dist/ once it is stable, so the panel picks up a new
+    # UI after an update even if only the backend process was restarted.
+    snap = Path(tempfile.mkdtemp(prefix="drmaicu-ui-")) / "dist"
+    shutil.copytree(ROOT / "dist", snap)
+    uvicorn.run(create_app(snap, resync_source=ROOT / "dist"), host="127.0.0.1", port=5173, access_log=False, use_colors=False)
