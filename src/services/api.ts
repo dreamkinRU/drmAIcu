@@ -789,7 +789,10 @@ export async function fetchMicPower(): Promise<MicPowerState | null> {
 
 export async function setMicPowerMuted(muted: boolean): Promise<MicPowerState | null> {
   try {
-    const res = await fetch('/api/system/mic-mute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ muted }) });
+    const ac = new AbortController();
+    const timer = window.setTimeout(() => ac.abort(), 20000);
+    const res = await fetch('/api/system/mic-mute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ muted }), signal: ac.signal });
+    window.clearTimeout(timer);
     return await res.json();
   } catch {
     return null;
