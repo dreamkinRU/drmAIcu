@@ -1208,8 +1208,7 @@ class UpdateManager:
         origin/main is a cached Git ref, not a fresh network query.
         With refresh_remote=True a throttled ls-remote probe runs first (auto-poll path).
         Включает фактическую версию статического frontend (dist/)."""
-        if refresh_remote:
-            self.refresh_remote()
+        refreshed = self.refresh_remote() if refresh_remote else False
         def read_ref(ref):
             try:
                 return _version_or_none(_git_ok(["rev-parse", "--verify", ref]))
@@ -1226,7 +1225,7 @@ class UpdateManager:
             "frontend": _frontend_facts(),
             "unpushed": _unpushed_commits(),
             "behind": _behind_commits(),
-            "open_prs": _open_prs(),
+            "open_prs": _open_prs(force=refreshed),
             "dates": {
                 "running": head_date,
                 "installed": head_date,
