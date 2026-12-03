@@ -19,15 +19,15 @@ interface FooterProps {
   ollamaStatus: 'checking' | 'online' | 'offline';
 }
 
-function Sparkline({ values, color }: { values: (number | null)[]; color: string }) {
+function Sparkline({ values, color, domain }: { values: (number | null)[]; color: string; domain?: [number, number] }) {
   const pts = values.filter((v): v is number => v !== null && Number.isFinite(v));
   if (pts.length < 2) return <svg width="64" height="21" aria-hidden="true" />;
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
+  const min = domain ? domain[0] : Math.min(...pts);
+  const max = domain ? domain[1] : Math.max(...pts);
   const span = max - min || 1;
   const step = 64 / (values.length - 1);
   const coords = values
-    .map((v, i) => (v === null || !Number.isFinite(v) ? null : [i * step, 18 - ((v - min) / span) * 16]))
+    .map((v, i) => (v === null || !Number.isFinite(v) ? null : [i * step, 18 - ((Math.min(Math.max(v, min), max) - min) / span) * 16]))
     .filter((p): p is [number, number] => p !== null);
   const points = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   return (
@@ -38,7 +38,7 @@ function Sparkline({ values, color }: { values: (number | null)[]; color: string
 }
 
 function MetricSeg({
-  label, value, sub, tooltip, color, samples,
+  label, value, sub, tooltip, color, samples, domain, extra,
 }: {
   label: string;
   value: string;
@@ -46,6 +46,8 @@ function MetricSeg({
   tooltip: string;
   color: string;
   samples: Array<{ key: number | null }>;
+  domain?: [number, number];
+  extra?: React.ReactNode;
 }) {
   const values = samples.map(s => s.key);
   return (
@@ -53,7 +55,8 @@ function MetricSeg({
       <div className="flex items-center gap-1.5 px-1.5 h-7 rounded-md bg-gray-800/40 hover:bg-gray-800/70 select-none">
         <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wide w-14 truncate">{label}</span>
         <span className="text-xs font-mono font-bold text-gray-200 whitespace-nowrap">{value}</span>
-        <Sparkline values={values} color={color} />
+        <Sparkline values={values} color={color} domain={domain} />
+        {extra}
         {sub && <span className="text-[10px] font-mono text-gray-500 whitespace-nowrap">{sub}</span>}
       </div>
     </Tooltip>
@@ -93,6 +96,8 @@ export default function Footer(props: FooterProps) {
   const vramSamples = history.map(s => ({ key: s.vramPct }));
   const cpuSamples = history.map(s => ({ key: s.cpu }));
   const netSamples = history.map(s => ({ key: s.netMbps }));
+  const netInSamples = history.map(s => ({ key: s.netInMbps }));
+  const netOutSamples = history.map(s => ({ key: s.netOutMbps }));
 
   const ramPct = data && data.ram_total_gb > 0 ? (data.ram_used_gb / data.ram_total_gb) * 100 : null;
   const vramPct = data && data.vram_total_gb > 0 ? (data.vram_used_gb / data.vram_total_gb) * 100 : null;
@@ -116,6 +121,7 @@ export default function Footer(props: FooterProps) {
             tooltip={`RAM: ${data ? `${data.ram_used_gb.toFixed(1)} / ${data.ram_total_gb.toFixed(0)} ГБ (${Math.round(ramPct ?? 0)}%)` : '—'}`}
             color="#34d399"
             samples={ramSamples}
+            domain={[0, 100]}
           />
           <MetricSeg
             label={t('metric.vram')}
@@ -124,6 +130,7 @@ export default function Footer(props: FooterProps) {
             tooltip={`VRAM: ${data && data.vram_total_gb > 0 ? `${data.vram_used_gb.toFixed(1)} / ${data.vram_total_gb.toFixed(0)} ГБ (${Math.round(vramPct ?? 0)}%)` : '—'}`}
             color="#e879f9"
             samples={vramSamples}
+            domain={[0, 100]}
           />
           <MetricSeg
             label={t('metric.cpu')}
@@ -131,13 +138,20 @@ export default function Footer(props: FooterProps) {
             tooltip={`CPU: ${lastCpu !== null ? lastCpu.toFixed(1) + '%' : '—'}`}
             color="#38bdf8"
             samples={cpuSamples}
+            domain={[0, 100]}
           />
           <MetricSeg
             label={t('metric.net')}
             value={lastNet !== null ? `${lastNet.toFixed(1)} МБ/с` : '—'}
-            tooltip={t('metric.net')}
+            tooltip={`Сеть: всего ${lastNet !== null ? lastNet.toFixed(1) + ' МБ/с' : '—'} · ↓ входящий зелёный · ↑ исходящий красный`}
             color="#22c55e"
             samples={netSamples}
+            extra={(
+              <span className="flex items-center gap-0.5" aria-hidden="true">
+                <Sparkline values={netInSamples.map(x => x.key)} color="#22c55e" />
+                <Sparkline values={netOutSamples.map(x => x.key)} color="#ef4444" />
+              </span>
+            )}
           />
         </div>
       )}

@@ -46,6 +46,7 @@ def test_engine_job_has_adaptive_docs_only_gate_and_full_suite():
     assert 'tests/test_docs_hygiene.py' in engine
     assert "needs.change-scope.outputs.mode == 'full'" in engine, 'full-suite step missing'
     assert 'python -m pytest tests -v' in engine
+    assert '--durations .pytest-durations' in engine  # баланс шардов по длительности (pytest-split)
     assert 'fromJSON(needs.change-scope.outputs.engine_matrix)' in engine, 'adaptive matrix missing'
     integration = _job_block(text, 'integration')
     assert "needs.change-scope.outputs.mode == 'full'" in integration, 'integration must run only in full mode'
