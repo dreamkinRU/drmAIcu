@@ -4,7 +4,6 @@ import Tooltip from '../ui/Tooltip';
 interface OtpStatus {
   success: boolean;
   active: boolean;
-  otp: string | null;
   action: string | null;
   exp: string | null;
 }
@@ -31,8 +30,8 @@ export default function OtpBadge() {
     return () => { stopped = true; window.clearTimeout(timer); };
   }, []);
 
-  if (!status || !status.active || !status.otp) return null;
-  const tip = `Одноразовый ключ (${status.action ?? 'action'}) • действует до ${status.exp ?? '?'}. Виден только на этом экране.`;
+  if (!status || !status.active) return null;
+  const tip = `Одноразовый ключ активен (${status.action ?? 'action'}) • действует до ${status.exp ?? '?'}. Сам код не показывается в шапке — он виден только в окне колокольчика или в вашем терминале.`;
   return (
     <Tooltip text={tip} position="bottom">
       <span
@@ -40,7 +39,7 @@ export default function OtpBadge() {
         className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-mono font-semibold border whitespace-nowrap border-amber-400/70 bg-amber-500/15 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.25)]"
       >
         <span>🔑</span>
-        <span>{status.otp}</span>
+        <span>OTP {status.action ?? ''}</span>
       </span>
     </Tooltip>
   );

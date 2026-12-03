@@ -4,10 +4,10 @@ import Tooltip from '../ui/Tooltip';
 import PrivacyBadge from './PrivacyBadge';
 import OtpBadge from './OtpBadge';
 import MicBadge from './MicBadge';
-import OtpRequestsModal from './OtpRequestsModal';
+import OtpRequestsPopover from './OtpRequestsPopover';
 import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
-import { fetchOtpPending, type OtpPendingEntry } from '../../services/api';
+import { fetchOtpPending, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
 import { usePrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
 
@@ -116,18 +116,19 @@ export default function Header(props: HeaderProps) {
     const id = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(id);
   }, []);
-  const [otpOpen, setOtpOpen] = useState(false);
   const [otpPending, setOtpPending] = useState<OtpPendingEntry[]>([]);
+  const [otpDiag, setOtpDiag] = useState<OtpPendingDiag | null>(null);
   const otpPendingCount = otpPending.filter(p => !p.expired && !p.merged).length;
   const loadOtpPending = useCallback(async () => {
-    const list = await fetchOtpPending();
-    setOtpPending(list);
+    const { entries, diag } = await fetchOtpPending();
+    setOtpPending(entries);
+    setOtpDiag(diag);
   }, []);
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      const list = await fetchOtpPending();
-      if (alive) setOtpPending(list);
+      const { entries, diag } = await fetchOtpPending();
+      if (alive) { setOtpPending(entries); setOtpDiag(diag); }
     };
     void load();
     const id = window.setInterval(() => void load(), POLL_INTERVALS.UPDATE_CHECK);
@@ -157,26 +158,13 @@ export default function Header(props: HeaderProps) {
           <OtpBadge />
           <DiskCluster />
           {prefs.blocks.headerBell && (
-            <Tooltip text={otpPendingCount > 0 ? t('otp.bellTooltip') : t('shell.actionsTooltip')} position="bottom">
-              <button
-                type="button"
-                onClick={() => setOtpOpen(true)}
-                className={`relative w-6 h-6 rounded-md flex items-center justify-center text-xs hover:bg-gray-800 ${otpPendingCount > 0 ? 'text-amber-300 hover:text-amber-200' : 'text-gray-400 hover:text-white'}`}
-                aria-label={t('shell.actions')}
-              >
-                <span aria-hidden="true">🔔</span>
-                {otpPendingCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-500 text-black text-[9px] font-bold flex items-center justify-center">
-                    {otpPendingCount}
-                  </span>
-                )}
-                {actionsCount > 0 && (
-                  <span className={`absolute min-w-[14px] h-[14px] px-0.5 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center ${otpPendingCount > 0 ? '-bottom-1 -left-1' : '-top-1 -right-1'}`}>
-                    {actionsCount}
-                  </span>
-                )}
-              </button>
-            </Tooltip>
+            <OtpRequestsPopover
+              pending={otpPending}
+              diag={otpDiag}
+              badgeCount={otpPendingCount}
+              actionsCount={actionsCount}
+              onRefresh={() => void loadOtpPending()}
+            />
           )}
           {prefs.blocks.headerVersion && (
             <span className="h-6 px-2 inline-flex items-center rounded-md border border-emerald-500/50 bg-emerald-500/10 text-[10px] font-mono font-bold text-emerald-300" title={version ?? ''}>
@@ -208,7 +196,6 @@ export default function Header(props: HeaderProps) {
           )}
         </div>
       </div>
-      <OtpRequestsModal open={otpOpen} onClose={() => setOtpOpen(false)} pending={otpPending} onRefresh={() => void loadOtpPending()} />
     </header>
   );
 }

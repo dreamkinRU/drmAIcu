@@ -1,0 +1,150 @@
+import { useEffect, useRef, useState } from 'react';
+import Tooltip from '../ui/Tooltip';
+import { t } from '../../i18n';
+import { issueOtp, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
+import { formatMsk } from '../tabs/updatePresentation';
+
+interface OtpRequestsPopoverProps {
+  pending: OtpPendingEntry[];
+  diag: OtpPendingDiag | null;
+  badgeCount: number;
+  actionsCount: number;
+  onRefresh: () => void;
+}
+
+interface IssuedState {
+  otp: string;
+  exp?: string;
+}
+
+export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsCount, onRefresh }: OtpRequestsPopoverProps) {
+  const [open, setOpen] = useState(false);
+  const [issued, setIssued] = useState<Record<string, IssuedState>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState<string | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const visible = pending.filter(p => !p.expired && !p.merged);
+
+  useEffect(() => {
+    if (!open) return;
+    onRefresh();
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [open, onRefresh]);
+
+  const onIssue = async (action: string) => {
+    if (busy) return;
+    setBusy(action);
+    setError('');
+    const res = await issueOtp(action);
+    setBusy(null);
+    if (res?.success && res.otp) {
+      setIssued(m => ({ ...m, [action]: { otp: res.otp!, exp: res.exp } }));
+      onRefresh();
+    } else {
+      setError(res?.error || t('otp.issueFailed'));
+    }
+  };
+
+  const onCopy = async (action: string) => {
+    const code = issued[action]?.otp;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(action);
+      window.setTimeout(() => setCopied(c => (c === action ? null : c)), 1500);
+    } catch {
+      setError(t('otp.copyFailed'));
+    }
+  };
+
+  return (
+    <div className="relative" ref={ref}>
+      <Tooltip text={badgeCount > 0 ? t('otp.bellTooltip') : t('shell.actionsTooltip')} position="bottom">
+        <button
+          type="button"
+          onClick={() => setOpen(o => !o)}
+          onMouseEnter={() => { setOpen(true); onRefresh(); }}
+          className={`relative w-6 h-6 rounded-md flex items-center justify-center text-xs hover:bg-gray-800 ${badgeCount > 0 ? 'text-amber-300 hover:text-amber-200' : 'text-gray-400 hover:text-white'}`}
+          aria-label={t('shell.actions')}
+          aria-expanded={open}
+        >
+          <span aria-hidden="true">🔔</span>
+          {badgeCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-500 text-black text-[9px] font-bold flex items-center justify-center">
+              {badgeCount}
+            </span>
+          )}
+          {actionsCount > 0 && (
+            <span className={`absolute min-w-[14px] h-[14px] px-0.5 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center ${badgeCount > 0 ? '-bottom-1 -left-1' : '-top-1 -right-1'}`}>
+              {actionsCount}
+            </span>
+          )}
+        </button>
+      </Tooltip>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 w-96 max-w-[90vw] rounded-lg border border-gray-700 bg-gray-900 shadow-2xl p-3 z-[100] space-y-3 text-sm">
+          <div>
+            <div className="text-xs font-bold text-gray-200">🔔 {t('otp.title')}</div>
+            <p className="text-[10px] text-gray-500 mt-0.5">{t('otp.hint')}</p>
+          </div>
+          {error && <div className="text-xs text-red-300 font-mono">{error}</div>}
+          {visible.length === 0 && (
+            <div className="py-3 text-center space-y-1">
+              <div className="text-xs text-gray-500 font-mono">{t('otp.empty')}</div>
+              {diag && (
+                <div className={`text-[10px] font-mono break-all ${(!diag.gh_available || (diag.error && !diag.listed)) ? 'text-amber-400/80' : 'text-gray-600'}`}>
+                  diag: gh={diag.gh_available ? 'ok' : 'missing'} listed={diag.listed ? 'ok' : 'no'}{diag.error ? ` · ${diag.error}` : ''}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="space-y-2 max-h-72 overflow-y-auto">
+            {visible.map(p => {
+              const got = issued[p.action];
+              return (
+                <div key={p.action} className="rounded-lg border border-amber-500/30 bg-gray-800/50 p-2.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono font-bold text-amber-300">{p.action}</span>
+                    <span className="text-[10px] font-mono text-gray-500">exp {formatMsk(p.exp)}</span>
+                  </div>
+                  {p.pr ? <div className="text-[11px] font-mono text-gray-400">PR #{p.pr}</div> : null}
+                  {p.note ? <div className="text-[11px] text-gray-400 break-words">{p.note}</div> : null}
+                  <div className="text-[10px] font-mono text-gray-500">requested {formatMsk(p.requested_at)}</div>
+                  {got ? (
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <span className="text-xs font-mono font-bold text-emerald-300 select-all break-all">{got.otp}</span>
+                      <button
+                        type="button"
+                        onClick={() => void onCopy(p.action)}
+                        className="px-2 py-1 rounded-md text-[10px] font-bold border border-emerald-500/60 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 whitespace-nowrap"
+                      >
+                        {copied === p.action ? `✓ ${t('otp.copied')}` : t('otp.copy')}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => void onIssue(p.action)}
+                        disabled={busy !== null}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 whitespace-nowrap"
+                      >
+                        {busy === p.action ? '…' : `🔑 ${t('otp.issue')}`}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

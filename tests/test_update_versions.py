@@ -30,7 +30,7 @@ def test_versions_independent_of_journal(monkeypatch):
         "running": updater.RUNNING_VERSION, "installed": "3.19.8", "cached_remote": "3.19.9", "frontend": FRONTEND,
         "unpushed": None,
         "behind": None,
-        "open_prs": [],
+        "open_prs": [], "merged_prs": [],
         "dates": {"running": None, "installed": None, "cached_remote": None}}
 
 
@@ -421,3 +421,13 @@ def test_pr_entry_has_draft_flag():
     assert e["draft"] is True
     e2 = updater._pr_entry(1, "t", "h", "u", "a" * 40, [])
     assert e2["draft"] is False
+
+
+def test_merged_prs_never_raises_on_unexpected_git(monkeypatch):
+    import core.updater.manager as updater
+
+    def boom(args, timeout=30):
+        raise AssertionError("unexpected git call: %r" % (args,))
+
+    monkeypatch.setattr(updater, "_git_ok", boom)
+    assert updater._merged_prs() == []

@@ -249,3 +249,13 @@ def test_history_shows_versions_not_bare_hashes():
     assert "v${item.current_version}" in rep and "v${item.target_version}" in rep
     mgr = _read("core/updater/manager.py")
     assert 're.fullmatch(r"[0-9a-f]{7,64}", head)' in mgr
+
+
+def test_header_bell_is_popover_not_modal_and_no_otp_in_header():
+    header = _read("src/components/layout/Header.tsx")
+    assert "OtpRequestsPopover" in header and "OtpRequestsModal" not in header
+    badge = _read("src/components/layout/OtpBadge.tsx")
+    assert "status.otp" not in badge  # код не показываем в шапке
+    routes = _read("api/routes_otp.py")
+    cur = routes.split('@router.get("/current")')[1].split('@router.get')[0]
+    assert '"otp"' not in cur  # /api/otp/current не отдаёт plaintext
