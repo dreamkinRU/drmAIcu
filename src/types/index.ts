@@ -738,6 +738,12 @@ export interface OpenPr {
   draft?: boolean;
 }
 
+export interface MergedPr {
+  number?: number;
+  sha?: string;
+  subject?: string;
+}
+
 export interface UpdateVersions {
   running?: string;
   installed?: string | null;
@@ -747,6 +753,7 @@ export interface UpdateVersions {
   /** Коммиты на origin/main, которых нет в локальном HEAD (HEAD..origin/main); null при ошибке. */
   behind?: UnpushedCommits | null;
   open_prs?: OpenPr[] | null;
+  merged_prs?: MergedPr[] | null;
   dates?: UpdateVersionDates;
 }
 
