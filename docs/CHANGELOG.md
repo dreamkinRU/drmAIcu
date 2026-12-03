@@ -1,4 +1,13 @@
 # drmAIcu — История изменений
+## v4.1.16 — 03.12.2026 — финал OTP-колокольчика + фиксы апдейтера (PR #279–#282)
+
+- **OTP-BELL-POPOVER-FINAL** (PR #282): в main отсутствовал финал #273 (merge прошёл на промежуточном коммите) — cherry-pick: hover-поповер на 🔔 вместо модалки, `/api/otp/current` без plaintext, бейдж только `🔑 OTP <action>`, diag-строка в пустом поповере, guard-тест против регрессии
+- **UPDATER-HEADER-BEHIND** (PR #279): `updateAvailable` в шапке учитывает `behind.count > 0` — PR без релиз-бампа снова видны как обновление; toast key'ится по sha головы
+- **FRONTEND-DIST-RESYNC** (PR #281): `ResyncStaticFiles` hot-swap снапшота dist/ после `npm run build` (со стабильностью в 2 проверки) — новый UI доезжает без рестарта процесса 5173
+- **MERGED-PRS-ROBUST** (PR #282): `_merged_prs()` больше не роняет read-only `overview()`/`versions()` (except Exception → [])
+- **MERGED-PRS-UI** (PR #280): секция «Залитые PR» в мастере обновлений из merge-коммитов origin/main
+- **RELEASE**: version.py/package.json/package-lock.json (root + packages[""]) → 4.1.16; бейджи 5 доков → 4.1.16 (R-175); ROADMAP_CONSOLIDATED §13 RELEASE-4.1.16; CHANGELOG §v4.1.16 (CRLF)
+
 ## v4.1.15 — 03.12.2026 — OTP-флоу агентов + UI мастера обновлений (PR #272–#276)
 
 - **OTP-REQUEST-GATE** (PR #266/#267/#268, redeploy `drmaicu-merge-gate` @ be6c60c): агент запрашивает гейт через `request_gate` → pending в state-репо `.merge-gate/pending/<action>.json`; владелец выдаёт OTP из поповера колокольчика или терминала; `merge_gate` сверяет sha256+action+PR+green CI и сжигает OTP после merge
