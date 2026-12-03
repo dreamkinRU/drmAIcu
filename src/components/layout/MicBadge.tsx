@@ -170,12 +170,10 @@ export default function MicBadge() {
   const onToggle = async () => {
     const willMute = !!liveRef.current;
     const r = await setMicPowerMuted(willMute);
-    if (!r || !r.success) {
-      if (r && r.code === 'ps_failed' && r.admin === false) setSysErr(t('shell.micNeedsAdmin'));
-      else setSysErr((r && r.code) || 'sys');
-      return;
-    }
-    setSysErr(r.reboot_required ? t('shell.micReboot') : '');
+    if (r && r.reboot_required) setSysErr(t('shell.micReboot'));
+    else if (r && !r.success) setSysErr(r.code || 'sys');
+    else if (r && r.code === 'privacy_only' && r.admin === false && willMute === false) setSysErr(t('shell.micNeedsAdmin'));
+    else setSysErr('');
     setMicMuted(willMute);
     if (willMute) {
       stopAll();
