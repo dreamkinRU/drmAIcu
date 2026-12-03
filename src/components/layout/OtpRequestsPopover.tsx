@@ -97,9 +97,9 @@ export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsC
           {visible.length === 0 && (
             <div className="py-3 text-center space-y-1">
               <div className="text-xs text-gray-500 font-mono">{t('otp.empty')}</div>
-              {diag && (!diag.gh_available || (diag.error && !diag.listed)) && (
-                <div className="text-[10px] text-amber-400/80 font-mono break-all">
-                  {t('otp.diagHint')}{diag.error ? `: ${diag.error}` : ''}
+              {diag && (
+                <div className={`text-[10px] font-mono break-all ${(!diag.gh_available || (diag.error && !diag.listed)) ? 'text-amber-400/80' : 'text-gray-600'}`}>
+                  diag: gh={diag.gh_available ? 'ok' : 'missing'} listed={diag.listed ? 'ok' : 'no'}{diag.error ? ` · ${diag.error}` : ''}
                 </div>
               )}
             </div>
