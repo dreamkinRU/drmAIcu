@@ -1090,6 +1090,7 @@ export interface OtpPendingEntry {
   requested_at?: string;
   exp?: string;
   expired?: boolean;
+  merged?: boolean;
 }
 
 export interface OtpPendingResponse {
@@ -1099,7 +1100,7 @@ export interface OtpPendingResponse {
 
 export async function fetchOtpPending(): Promise<OtpPendingEntry[]> {
   try {
-    const res = await fetch('/api/otp/pending', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+    const res = await fetch('/api/otp/pending', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
     const data = (await res.json()) as OtpPendingResponse;
     return data.success ? (data.pending || []) : [];
   } catch {

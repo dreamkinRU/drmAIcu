@@ -160,3 +160,26 @@ def test_issue_ttl_clamped(tmp_path, monkeypatch):
     monkeypatch.setattr(routes_otp, "CACHE", str(cache))
     r = _client().post("/api/otp/issue", json={"action": "push:x", "ttl": 9999}, headers=GOOD_ORIGIN)
     assert r.status_code == 200 and seen["ttl"] == "15"
+
+
+def test_pending_marks_merged_pr(monkeypatch):
+    future = _exp(10)
+    files = {
+        f"repos/{routes_otp.STATE_REPO}/contents/{routes_otp.PENDING_DIR}": [
+            {"type": "file", "name": "merge_272.json"},
+            {"type": "file", "name": "merge_271.json"},
+        ],
+        f"repos/{routes_otp.STATE_REPO}/contents/{routes_otp.PENDING_DIR}/merge_272.json": {
+            "content": _b64({"action": "merge:272", "pr": 272, "requested_at": "2026-12-03T11:00:00+00:00", "exp": future}),
+        },
+        f"repos/{routes_otp.STATE_REPO}/contents/{routes_otp.PENDING_DIR}/merge_271.json": {
+            "content": _b64({"action": "merge:271", "pr": 271, "requested_at": "2026-12-03T10:00:00+00:00", "exp": future}),
+        },
+        "repos/dreamkinRU/drmAIcu/pulls/272": "MERGED",
+        "repos/dreamkinRU/drmAIcu/pulls/271": "OPEN",
+    }
+    monkeypatch.setattr(routes_otp, "_gh_api_json", lambda args, timeout=15: files.get(args[0]))
+    d = _client().get("/api/otp/pending").json()
+    by_action = {p["action"]: p for p in d["pending"]}
+    assert by_action["merge:272"]["merged"] is True
+    assert by_action["merge:271"]["merged"] is False

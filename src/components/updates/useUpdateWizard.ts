@@ -77,13 +77,14 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
   const [diagnostics, setDiagnostics] = useState<UpdateDiagnostics | null>(null);
   const [patchesOverview, setPatchesOverview] = useState<UpdatePatchesOverview | null>(null);
   const [versionError, setVersionError] = useState(false);
+  const versionFailRef = useRef(0);
   useEffect(() => {
     if (!visible) return;
     let stopped = false;
     let timer: number;
     async function poll() {
       try {
-        const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+        const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         const data = (await response.json()) as UpdateOverviewResponse;
         const overview: UpdateOverview | undefined = data?.overview;
         if (!response.ok || !data.success || !overview?.versions) throw new Error('overview unavailable');
@@ -96,10 +97,12 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
               ? overview.update_available
               : updateAvailableLabel(overview.versions) === 'да',
           );
+          versionFailRef.current = 0;
           setVersionError(false);
         }
       } catch {
-        if (!stopped) setVersionError(true);
+        versionFailRef.current += 1;
+        if (!stopped && versionFailRef.current >= 2) setVersionError(true);
       }
       if (!stopped) timer = window.setTimeout(poll, 5000);
     }

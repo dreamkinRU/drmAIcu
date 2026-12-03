@@ -13,12 +13,10 @@ import {
   formatMsk,
   frontendFactsLabel,
   stepTimings,
-  checkCountdown,
   formatDurationSec,
   updateStateLabel,
 } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
-import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
 import { pushMain, mergePr } from '../../services/api';
 import { canMergePr } from '../tabs/updatePresentation';
@@ -114,7 +112,6 @@ export default function UpdateHeader({
   const remoteLabel = versions?.cached_remote || '—';
   const installedLabel = versions?.installed || '—';
 
-  const { secsLeft } = checkCountdown(lastVersionCheckAt, now, POLL_INTERVALS.UPDATE_CHECK);
 
   const incoming = (journal?.incoming_commits || []).slice(0, 3);
   const unpushed = versions?.unpushed ?? null;
@@ -145,13 +142,9 @@ export default function UpdateHeader({
 
   return (
     <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-lg font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
-        <span className="text-[10px] font-mono text-gray-500 whitespace-nowrap">
-          автопроверка GitHub · каждые 10 с · следующая через {secsLeft === null ? '—' : secsLeft} с
-        </span>
-      </div>
-      <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
         {updateAvailable !== null && (
           <StatusChip tone={updateAvailable ? 'warn' : 'ok'} label={updateAvailable ? `Доступна v${remoteLabel}` : 'актуальна'}>
             {updateAvailable ? `⬇ Доступна v${remoteLabel}` : `✓ v${versions?.running || appVersion || '…'} актуальна`}
@@ -163,6 +156,7 @@ export default function UpdateHeader({
         >
           {localOnly ? 'Локальные изменения' : `${updateStateLabel(state)} · ${formatMsk(journal?.updated_at)} МСК`}
         </StatusChip>
+        </div>
       </div>
 
       <div className="space-y-2">
@@ -176,7 +170,7 @@ export default function UpdateHeader({
           <Kv k="Запущена" v={`v${versions?.running || appVersion || '—'} · ${formatMsk(dates?.running)} МСК`} />
           <Kv k="Установлена (Git)" v={`v${installedLabel} · ${formatMsk(dates?.installed)} МСК`} />
           <Kv k="Удалённая (GitHub origin/main)" warn={updateAvailable === true} v={`v${remoteLabel} · ${formatMsk(dates?.cached_remote)} МСК`} />
-          <Kv k="Коммиты" v={`behind ${journal?.behind ?? '—'} · ahead ${journal?.ahead ?? '—'}`} />
+          {(journal?.behind || journal?.ahead) ? <Kv k="Коммиты" v={`behind ${journal.behind} · ahead ${journal.ahead}`} /> : null}
           {incoming.length > 0 && (
             <div className="text-[11px] text-gray-500 font-mono truncate" title={incoming.map(c => `${c.sha?.slice(0, 7)} ${c.subject}`).join('\n')}>
               входящие: {incoming.map(c => `${String(c.sha || '').slice(0, 7)} ${c.subject}`).join(' · ')}
@@ -262,15 +256,13 @@ export default function UpdateHeader({
                     <span key={a} className="text-[9px] font-mono px-1.5 py-px rounded-full border border-cyan-500/40 text-cyan-300 bg-cyan-500/10">{t(`shell.area.${a}`)}</span>
                   ))}
                   <span className="text-[9px] font-mono text-gray-500">{t('shell.prUpdated')} {formatMsk(pr.updated_at)}</span>
-                </div>
-                {canMergePr(pr.checks) && (
-                  <div className="flex items-center gap-2 pt-0.5">
+                  {canMergePr(pr.checks) && (
                     <button
                       type="button"
                       onClick={() => void onMergePr(pr.number)}
                       disabled={mergeBusy !== null}
                       title={pr.checks === 'green' ? undefined : t('shell.mergeNoCiHint')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap disabled:opacity-40 ${
+                      className={`ml-auto px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap disabled:opacity-40 ${
                         pr.checks === 'green'
                           ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
                           : 'border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
@@ -278,9 +270,9 @@ export default function UpdateHeader({
                     >
                       {mergeBusy === pr.number ? '\u2026' : `\ud83d\udd00 ${t('shell.mergePrUpdate')}`}
                     </button>
-                    {mergeMsg[pr.number] ? <span className={`text-[11px] font-mono ${mergeMsg[pr.number].startsWith('\u2713') ? 'text-emerald-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</span> : null}
-                  </div>
-                )}
+                  )}
+                  {mergeMsg[pr.number] ? <span className={`text-[10px] font-mono ${mergeMsg[pr.number].startsWith('\u2713') ? 'text-emerald-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</span> : null}
+                </div>
               </div>
             ))}
           </div>
@@ -330,7 +322,7 @@ export default function UpdateHeader({
         </button>
       </div>
 
-      {versionError && <p role="status" className="text-xs text-amber-300">Снимок Git-версии недоступен; повторяю попытку автоматически.</p>}
+      <div className="flex items-baseline justify-between gap-3">
       {diagnostics && <details className="text-xs text-gray-400"><summary className="cursor-pointer text-cyan-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded">Диагностика Update Manager (структурированная, без вывода команд)</summary>
         <div className="mt-2 space-y-1 font-mono">
           <div>journal: {diagnostics.journal?.state || '—'} · error: {diagnostics.journal?.error_code || '—'} · history: {diagnostics.history_records ?? 0} · backups: {diagnostics.backups?.bundles ?? 0}</div>
@@ -338,6 +330,8 @@ export default function UpdateHeader({
           <div>frontend dist: {frontendFactsLabel(diagnostics.frontend)}</div>
         </div>
       </details>}
+      {versionError && <p role="status" className="ml-auto text-right text-xs text-amber-300">Снимок Git-версии недоступен; повторяю попытку автоматически.</p>}
+      </div>
       {showProgress && <div role="status" className="text-sm text-cyan-200">
         {activeStepLabel(progress?.active_step, activity)}
       </div>}

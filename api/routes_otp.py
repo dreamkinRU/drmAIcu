@@ -98,10 +98,17 @@ def _pending_entries():
                 expired = datetime.now(timezone.utc) >= exp_dt
             except Exception:
                 expired = True
-            out.append({
+            entry = {
                 "action": p.get("action"), "pr": p.get("pr"), "note": p.get("note"),
                 "requested_at": p.get("requested_at"), "exp": exp, "expired": expired,
-            })
+                "merged": False,
+            }
+            pr = p.get("pr")
+            if isinstance(pr, int) and not expired:
+                state = _gh_api_json([f"repos/dreamkinRU/drmAIcu/pulls/{pr}", "--jq", ".state"])
+                if isinstance(state, str) and state.upper() != "OPEN":
+                    entry["merged"] = True
+            out.append(entry)
     out.sort(key=lambda x: str(x.get("requested_at") or ""), reverse=True)
     return out
 

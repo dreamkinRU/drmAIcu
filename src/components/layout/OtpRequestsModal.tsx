@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Modal from '../ui/Modal';
 import { t } from '../../i18n';
-import { fetchOtpPending, issueOtp, type OtpPendingEntry } from '../../services/api';
+import { issueOtp, type OtpPendingEntry } from '../../services/api';
 import { formatMsk } from '../tabs/updatePresentation';
 
 interface OtpRequestsModalProps {
   open: boolean;
   onClose: () => void;
+  pending: OtpPendingEntry[];
+  onRefresh: () => void;
 }
 
 interface IssuedState {
@@ -14,24 +16,17 @@ interface IssuedState {
   exp?: string;
 }
 
-export default function OtpRequestsModal({ open, onClose }: OtpRequestsModalProps) {
-  const [pending, setPending] = useState<OtpPendingEntry[]>([]);
+export default function OtpRequestsModal({ open, onClose, pending, onRefresh }: OtpRequestsModalProps) {
   const [issued, setIssued] = useState<Record<string, IssuedState>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    const list = await fetchOtpPending();
-    setPending(list.filter(p => !p.expired));
-  }, []);
+  const visible = pending.filter(p => !p.expired && !p.merged);
 
   useEffect(() => {
-    if (!open) return;
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 5000);
-    return () => window.clearInterval(timer);
-  }, [open, refresh]);
+    if (open) onRefresh();
+  }, [open, onRefresh]);
 
   const onIssue = async (action: string) => {
     if (busy) return;
@@ -41,6 +36,7 @@ export default function OtpRequestsModal({ open, onClose }: OtpRequestsModalProp
     setBusy(null);
     if (res?.success && res.otp) {
       setIssued(m => ({ ...m, [action]: { otp: res.otp!, exp: res.exp } }));
+      onRefresh();
     } else {
       setError(res?.error || t('otp.issueFailed'));
     }
@@ -63,10 +59,10 @@ export default function OtpRequestsModal({ open, onClose }: OtpRequestsModalProp
       <div className="space-y-3 text-sm">
         <p className="text-xs text-gray-500">{t('otp.hint')}</p>
         {error && <div className="text-xs text-red-300 font-mono">{error}</div>}
-        {pending.length === 0 && (
+        {visible.length === 0 && (
           <div className="text-xs text-gray-500 font-mono py-6 text-center">{t('otp.empty')}</div>
         )}
-        {pending.map(p => {
+        {visible.map(p => {
           const got = issued[p.action];
           return (
             <div key={p.action} className="rounded-lg border border-amber-500/30 bg-gray-800/50 p-3 space-y-1.5">

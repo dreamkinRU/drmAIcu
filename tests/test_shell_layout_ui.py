@@ -42,7 +42,7 @@ def test_updates_no_horizontal_timer_bar():
     uh = _read("src/components/updates/UpdateHeader.tsx")
     assert 'role="progressbar"' not in uh
     assert "h-[2px]" not in uh and "h-[3px]" not in uh
-    assert "secsLeft" in uh
+    assert "secsLeft" not in uh and "автопроверка GitHub" not in uh
 
 
 def test_updates_wizard_keeps_versions_on_poll_error():
@@ -55,6 +55,14 @@ def test_updates_wizard_has_no_horizontal_progress_strip():
     header = _read("src/components/updates/UpdateHeader.tsx")
     assert "ProgressBar" not in header
     assert "h-[2px]" not in header and 'role="progressbar"' not in header
+
+
+def test_updates_header_layout_compact():
+    uh = _read("src/components/updates/UpdateHeader.tsx")
+    assert "justify-end" in uh  # бейджи статуса прижаты вправо к заголовку
+    assert "ml-auto" in uh  # кнопка merge PR прижата вправо в строке чипов
+    assert "text-right" in uh  # versionError вправо в одной строке с диагностикой
+    assert "{(journal?.behind || journal?.ahead) ?" in uh  # «Коммиты» только при >0
 
 
 def test_updates_backend_frontend_side_by_side_no_design_row():
