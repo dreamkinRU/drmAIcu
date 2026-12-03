@@ -62,18 +62,22 @@ def test_updates_header_layout_compact():
     assert "justify-end" in uh  # бейджи статуса прижаты вправо к заголовку
     assert "ml-auto" in uh  # кнопка merge PR прижата вправо в строке чипов
     assert "text-right" in uh  # versionError вправо в одной строке с диагностикой
-    assert "{(journal?.behind || journal?.ahead) ?" in uh  # «Коммиты» только при >0
+    assert "shell.attnTitle" in uh  # attention-bar «Требует внимания»
+    assert "shell.attnNotApplied" in uh and "shell.attnUnpushed" in uh and "shell.attnDirty" in uh
+    assert "grid grid-cols-1 md:grid-cols-3 gap-2" in uh  # три колонки A1
+    assert "shell.appliedYes" in uh and "shell.appliedNo" in uh  # бейджи применён/нет у merged PR
 
 
 def test_updates_backend_frontend_side_by_side_no_design_row():
     header = _read("src/components/updates/UpdateHeader.tsx")
     assert "UI shell" not in header and "Дизайн" not in header
-    grid = 'grid grid-cols-1 md:grid-cols-2 gap-2'
+    grid = 'grid grid-cols-1 md:grid-cols-3 gap-2'
     assert grid in header
     i = header.index(grid)
-    assert "Бэкенд · version.py" in header[i:]
-    assert "Фронтенд · dist/" in header[i:]
-    assert header.index("Бэкенд · version.py") < header.index("Фронтенд · dist/") < header.index("</div>", header.index("Фронтенд · dist/"))
+    assert "shell.colGithub" in header[i:]
+    assert "shell.colInstalled" in header[i:]
+    assert "shell.colRunning" in header[i:]
+    assert header.index("shell.colGithub", i) < header.index("shell.colInstalled", i) < header.index("shell.colRunning", i)
 
 
 def test_footer_restart_button_2px_higher():
@@ -98,7 +102,7 @@ def test_unpushed_push_feature_wired():
     watch = _read("src/hooks/useVersionWatch.ts")
     assert "unpushedToast" in watch and "doPushMain" in watch
     header = _read("src/components/updates/UpdateHeader.tsx")
-    assert "shell.unpushed" in header and "pushMain" in header
+    assert "shell.pushMain" in header and "unpushed" in header and "shell.dirty" in header
     app = _read("src/App.tsx")
     assert "unpushedToast" in app and "toast.pushMain" in app and "toast.details" in app
 
@@ -189,8 +193,8 @@ def test_restart_elevated_hardened_gate():
 
 def test_pr_areas_and_emoji_icon_wired():
     header = _read("src/components/updates/UpdateHeader.tsx")
-    assert 'icon="\U0001F500"' in header
-    assert "\\ud83d" not in header.split("icon=")[1][:12]
+    assert '\U0001F500' in header  # emoji-иконка merge в кнопке
+    assert 'icon="' in header
     assert "pr.areas" in header and "pr.updated_at" in header and "shell.prUpdated" in header
     types = _read("src/types/index.ts")
     assert "areas?: string[]" in types and "updated_at" in types

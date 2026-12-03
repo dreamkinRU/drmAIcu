@@ -26,11 +26,14 @@ def test_versions_independent_of_journal(monkeypatch):
     def forbidden():
         raise AssertionError("must not read journal")
     monkeypatch.setattr(updater, "_load_journal", forbidden)
+    import os
     assert updater.manager.versions()["versions"] == {
         "running": updater.RUNNING_VERSION, "installed": "3.19.8", "cached_remote": "3.19.9", "frontend": FRONTEND,
         "unpushed": None,
         "behind": None,
         "open_prs": [], "merged_prs": [],
+        "dirty_count": None,
+        "process": {"pid": os.getpid()},
         "dates": {"running": None, "installed": None, "cached_remote": None}}
 
 
@@ -167,6 +170,33 @@ def test_unpushed_commits_parsed_into_versions(monkeypatch):
     assert v["unpushed"]["count"] == 2
     assert v["unpushed"]["commits"][0] == {"sha": "a" * 40, "subject": "fix one"}
     assert v["unpushed"]["commits"][1]["subject"] == "fix two"
+
+
+def test_merged_prs_applied_flag(monkeypatch):
+    sha_applied = "a" * 40
+    sha_pending = "b" * 40
+    log = "%s\x1fMerge PR #286: applied\n%s\x1fMerge PR #287: pending\n" % (sha_applied, sha_pending)
+
+    def git(args, **kw):
+        if args[0] == "log":
+            return log
+        if args[0] == "merge-base":
+            if args[2] == sha_applied:
+                return ""
+            raise updater.UpdateError("not ancestor")
+        raise AssertionError(args)
+
+    monkeypatch.setattr(updater, "_git_ok", git)
+    prs = updater._merged_prs()
+    assert [p["number"] for p in prs] == [286, 287]
+    assert prs[0]["applied"] is True and prs[1]["applied"] is False
+
+
+def test_dirty_count(monkeypatch):
+    monkeypatch.setattr(updater, "_git_ok", lambda args, **kw: " M file1\n?? file2\n" if args[0] == "status" else "")
+    assert updater._dirty_count() == 2
+    monkeypatch.setattr(updater, "_git_ok", lambda args, **kw: (_ for _ in ()).throw(updater.UpdateError("no git")))
+    assert updater._dirty_count() is None
 
 
 def test_unpushed_none_on_error(monkeypatch):
