@@ -567,6 +567,27 @@ def _open_prs(force=False):
             _PR_CACHE["busy"] = False
 
 
+def _merged_prs(limit=12):
+    """Read-only: recent merge-commits on origin/main parsed as merged PRs (#N + subject)."""
+    try:
+        out = _git_ok(["log", "--merges", "--format=%H%x1f%s", "-n", "40", "refs/remotes/origin/main"], timeout=10)
+    except UpdateError:
+        return []
+    prs = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        sha, _, subject = line.partition("\x1f")
+        m = re.search(r"[Mm]erge (?:PR|pull request) #(\d+)", subject)
+        if not m:
+            continue
+        prs.append({"number": int(m.group(1)), "sha": sha[:12], "subject": subject[:200]})
+        if len(prs) >= limit:
+            break
+    return prs
+
+
 def _version_or_none(head):
     try:
         return _target_version(head)
@@ -1226,6 +1247,7 @@ class UpdateManager:
             "unpushed": _unpushed_commits(),
             "behind": _behind_commits(),
             "open_prs": _open_prs(force=refreshed),
+            "merged_prs": _merged_prs(),
             "dates": {
                 "running": head_date,
                 "installed": head_date,

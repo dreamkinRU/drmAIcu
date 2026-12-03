@@ -128,6 +128,7 @@ export default function UpdateHeader({
 
   const prs = versions?.open_prs ?? [];
   const greenPrsCount = prs.filter(p => p.checks === 'green').length;
+  const mergedPrs = versions?.merged_prs ?? [];
   const [mergeBusy, setMergeBusy] = useState<number | null>(null);
   const [mergeMsg, setMergeMsg] = useState<Record<number, string>>({});
   const onMergePr = async (number: number) => {
@@ -213,6 +214,29 @@ export default function UpdateHeader({
               {pushBusy ? '…' : `↑ ${t('shell.pushMain')}`}
             </button>
             {pushMsg && <span className={`text-[11px] font-mono ${pushMsg.startsWith('✓') ? 'text-emerald-300' : 'text-red-300'}`}>{pushMsg}</span>}
+          </div>
+        </GroupRow>
+        )}
+
+        {mergedPrs.length > 0 && (
+        <GroupRow
+          icon="\u2713"
+          title={`${t('shell.mergedPrs')} \u00b7 ${mergedPrs.length}`}
+          accent="text-emerald-400"
+          chip={{ text: 'main', tone: 'ok' }}
+        >
+          <div className="space-y-1 max-h-32 overflow-y-auto">
+            {mergedPrs.map(m => (
+              <div key={m.sha || m.number} className="text-[11px] font-mono text-gray-400 truncate" title={m.subject}>
+                <a
+                  href={`https://github.com/dreamkinRU/drmAIcu/pull/${m.number}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-emerald-300 hover:underline font-bold"
+                >#{m.number}</a>{' '}
+                <span className="text-gray-500">{m.sha}</span> {m.subject}
+              </div>
+            ))}
           </div>
         </GroupRow>
         )}
