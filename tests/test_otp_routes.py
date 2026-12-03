@@ -53,6 +53,7 @@ def test_pending_empty_when_gh_unavailable(monkeypatch):
     monkeypatch.setattr(routes_otp, "_gh_api_json", lambda args, timeout=15: None)
     d = _client().get("/api/otp/pending").json()
     assert d["success"] is True and d["pending"] == []
+    assert "diag" in d and "gh_available" in d["diag"]
 
 
 def test_pending_lists_metadata_only_and_marks_expired(monkeypatch):
