@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""OTP-бейдж в шапке: read-only GET /api/otp/current (active/expired/absent)."""
+"""OTP-бейдж в шапке: GET /api/otp/current отдаёт только статус (active/action/exp) — НИКОГДА plaintext OTP."""
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -19,7 +19,7 @@ def _client():
 def test_otp_current_absent(tmp_path, monkeypatch):
     monkeypatch.setattr(routes_otp, "CACHE", str(tmp_path / "none.json"))
     d = _client().get("/api/otp/current").json()
-    assert d["success"] is True and d["active"] is False and d["otp"] is None
+    assert d["success"] is True and d["active"] is False and "otp" not in d
 
 
 def test_otp_current_active(tmp_path, monkeypatch):
@@ -28,7 +28,7 @@ def test_otp_current_active(tmp_path, monkeypatch):
     p.write_text(json.dumps({"otp": "a" * 64, "action": "merge:234", "exp": exp}), encoding="utf-8")
     monkeypatch.setattr(routes_otp, "CACHE", str(p))
     d = _client().get("/api/otp/current").json()
-    assert d["active"] is True and d["otp"] == "a" * 64 and d["action"] == "merge:234"
+    assert d["active"] is True and d["action"] == "merge:234" and "otp" not in d
 
 
 def test_otp_current_expired(tmp_path, monkeypatch):
@@ -37,4 +37,4 @@ def test_otp_current_expired(tmp_path, monkeypatch):
     p.write_text(json.dumps({"otp": "b" * 64, "action": "push", "exp": exp}), encoding="utf-8")
     monkeypatch.setattr(routes_otp, "CACHE", str(p))
     d = _client().get("/api/otp/current").json()
-    assert d["active"] is False and d["otp"] is None
+    assert d["active"] is False and "otp" not in d

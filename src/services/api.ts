@@ -1093,18 +1093,30 @@ export interface OtpPendingEntry {
   merged?: boolean;
 }
 
+export interface OtpPendingDiag {
+  gh_available?: boolean;
+  listed?: boolean;
+  error?: string | null;
+}
+
 export interface OtpPendingResponse {
   success: boolean;
   pending?: OtpPendingEntry[];
+  diag?: OtpPendingDiag;
 }
 
-export async function fetchOtpPending(): Promise<OtpPendingEntry[]> {
+export interface OtpPendingResult {
+  entries: OtpPendingEntry[];
+  diag: OtpPendingDiag | null;
+}
+
+export async function fetchOtpPending(): Promise<OtpPendingResult> {
   try {
     const res = await fetch('/api/otp/pending', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
     const data = (await res.json()) as OtpPendingResponse;
-    return data.success ? (data.pending || []) : [];
+    return { entries: data.success ? (data.pending || []) : [], diag: data.diag || null };
   } catch {
-    return [];
+    return { entries: [], diag: null };
   }
 }
 

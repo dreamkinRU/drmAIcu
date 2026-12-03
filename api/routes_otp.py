@@ -41,13 +41,14 @@ def _read_active():
 
 @router.get("/current")
 async def otp_current():
+    # Plaintext OTP is NEVER returned here — the header badge shows status only;
+    # the code itself is visible only in the bell popover / owner terminal.
     data = _read_active()
     if not data:
-        return {"success": True, "active": False, "otp": None, "action": None, "exp": None}
+        return {"success": True, "active": False, "action": None, "exp": None}
     return {
         "success": True,
         "active": True,
-        "otp": data.get("otp"),
         "action": data.get("action"),
         "exp": data.get("exp"),
     }
@@ -64,22 +65,40 @@ from .routes_updates import _check_local_browser_request  # noqa: E402
 BASE = Path(__file__).resolve().parent.parent
 
 
+_LAST_GH_ERROR = {"code": None, "stderr": ""}
+
+
 def _gh_api_json(args, timeout=15):
     gh = shutil.which("gh")
     if not gh:
+        _LAST_GH_ERROR["code"] = "gh_not_found"
+        _LAST_GH_ERROR["stderr"] = "gh not in PATH of the panel process"
         return None
-    proc = subprocess.run([gh, "api"] + args, cwd=str(BASE), capture_output=True, text=True, timeout=timeout, shell=False)
+    try:
+        proc = subprocess.run([gh, "api"] + args, cwd=str(BASE), capture_output=True, text=True, timeout=timeout, shell=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _LAST_GH_ERROR["code"] = "gh_spawn_failed"
+        _LAST_GH_ERROR["stderr"] = str(exc)[:200]
+        return None
     if proc.returncode != 0:
+        _LAST_GH_ERROR["code"] = f"gh_exit_{proc.returncode}"
+        _LAST_GH_ERROR["stderr"] = (proc.stderr or "")[:200]
         return None
     try:
         return json.loads(proc.stdout)
     except ValueError:
+        _LAST_GH_ERROR["code"] = "gh_bad_json"
+        _LAST_GH_ERROR["stderr"] = (proc.stdout or "")[:200]
         return None
 
 
 def _pending_entries():
-    """List pending gated requests from the state repo (metadata only, no secrets)."""
+    """List pending gated requests from the state repo (metadata only, no secrets).
+    Returns (entries, diag) — diag explains an empty list (gh missing / state repo unreachable)."""
+    diag = {"gh_available": shutil.which("gh") is not None, "listed": False, "error": None}
     items = _gh_api_json([f"repos/{STATE_REPO}/contents/{PENDING_DIR}", "--jq", "."])
+    if items is None and not diag["gh_available"]:
+        diag["error"] = _LAST_GH_ERROR["stderr"]
     out = []
     if isinstance(items, list):
         for it in items:
@@ -109,14 +128,18 @@ def _pending_entries():
                 if isinstance(state, str) and state.upper() != "OPEN":
                     entry["merged"] = True
             out.append(entry)
+    diag["listed"] = items is not None
+    if items is None and diag["error"] is None:
+        diag["error"] = (_LAST_GH_ERROR["stderr"] or f"gh exit {_LAST_GH_ERROR['code']}")[:200]
     out.sort(key=lambda x: str(x.get("requested_at") or ""), reverse=True)
-    return out
+    return out, diag
 
 
 @router.get("/pending")
 async def otp_pending():
     """Read-only: pending gated requests registered by agents via request_gate (no secrets)."""
-    return {"success": True, "pending": _pending_entries()}
+    entries, diag = _pending_entries()
+    return {"success": True, "pending": entries, "diag": diag}
 
 
 @router.post("/issue")
