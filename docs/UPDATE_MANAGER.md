@@ -68,6 +68,13 @@ Orphan `.tmp` (прерванная запись tmp + `os.replace`) при те
 
 Повторная операция блокируется, пока предыдущая не завершена или не переведена в безопасное состояние. Backup ref и bundle остаются доступны даже после успешного восстановления — их удаление не входит в автоматический процесс.
 
+## Merge PR из мастера — сразу обновляет UI (PR #285, v4.1.17)
+
+- `POST /api/updates/merge-pr` (`UpdateManager.merge_pr`) делает только git-merge + push; после успеха считывает diff `old..new HEAD` (через `_read_update_diff`) и при frontend-изменениях (`src/`, `package*.json`, `vite.config.js`, `index.html`) запускает `npm run build` (тот же `frontend_build`-шаг, что и в полном обновлении) — запущенная панель подхватит новый `dist/` через hot-swap, без рестарта процесса (PR #281).
+- В ответе: `frontend_rebuilt` (true/false/null), `frontend_fingerprint`, `change_summary`, `restart_required` (true при изменениих `.py`/`requirements.txt` — тогда нужен рестарт), `frontend_build_error`.
+- Падение сборки **не ронет merge** — ошибка уходит в `frontend_build_error`.
+- В шапке мастера (UpdateHeader) сообщение о merge дополняется: «UI пересобран» / «UI не пересобран» / «бэкенд изменён — нужен рестарт».
+
 ## API
 
 - `GET /api/updates/state`

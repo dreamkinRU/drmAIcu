@@ -2,7 +2,7 @@
 """CI-03 (R-029) + CI-02 (R-028) + OPS-01 (R-030), lane2 CI/OPS, issue #94: guard-тесты политики CI в .github/workflows/ci.yml.
 
 Проверяем текстом (без yaml-зависимости, stdlib-only):
-- job `Integration (pytest)` (CI-02) на ubuntu-latest + windows-latest, e2e-тесты, slim-deps без nicegui;
+- job `Integration (pytest)` (CI-02) на windows-latest (ubuntu отключён), e2e-тесты, slim-deps без nicegui;
 - адаптивный gate (CI-03): job `change-scope` с path-filter (docs/md-only PR -> docs-gate),
   полный suite — в nightly (schedule cron) и по label `full-ci`; engine job с двумя условными шагами;
 - job `ops-smoke-parse` (OPS-01): скрипт `scripts/smoke_windows.ps1` только парсится (Parser::ParseFile + ASCII/no-BOM), без запуска.
@@ -26,11 +26,11 @@ def _job_block(text, name):
     return m.group(1)
 
 
-def test_integration_job_runs_e2e_on_ubuntu_and_windows_with_slim_deps():
+def test_integration_job_runs_e2e_on_windows_with_slim_deps():
     text = _ci_text()
     assert 'Integration (pytest)' in text
     block = _job_block(text, 'integration')
-    assert 'ubuntu-latest' in block and 'windows-latest' in block
+    assert 'windows-latest' in block and 'ubuntu-latest' not in block, 'integration job только windows (ubuntu отключён)'
     assert 'tests/test_e2e_api.py' in block
     assert 'pip install fastapi httpx pytest' in block
     assert 'requirements.txt' not in block, 'integration job должен ставить минимум без nicegui, не requirements.txt'
