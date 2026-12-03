@@ -137,3 +137,11 @@ assert.deepEqual(checkCountdown(1000, 1000, 10000), { pct: 0, secsLeft: 10 });
 assert.deepEqual(checkCountdown(1000, 6000, 10000), { pct: 50, secsLeft: 5 });
 assert.deepEqual(checkCountdown(1000, 11000, 10000), { pct: 100, secsLeft: 0 });
 console.log('checkCountdown assertions passed');
+
+// isUpdateAvailable: версия ИЛИ behind > 0 (PR без релиз-бампа тоже виден как обновление)
+import { isUpdateAvailable } from '../src/components/tabs/updatePresentation.ts';
+assert.equal(isUpdateAvailable(null), false);
+assert.equal(isUpdateAvailable({ installed: '4.1.15', cached_remote: '4.1.15', behind: { count: 0 } }), false);
+assert.equal(isUpdateAvailable({ installed: '4.1.15', cached_remote: '4.1.15', behind: { count: 2, commits: [{ sha: 'abc' }] } }), true);
+assert.equal(isUpdateAvailable({ installed: '4.1.14', cached_remote: '4.1.15', behind: { count: 0 } }), true);
+console.log('isUpdateAvailable assertions passed');

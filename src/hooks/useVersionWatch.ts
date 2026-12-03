@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchUpdateVersions, pushMain, mergePr, type PushMainResult, type MergePrResult } from '../services/api';
-import { canMergePr } from '../components/tabs/updatePresentation';
+import { canMergePr, isUpdateAvailable } from '../components/tabs/updatePresentation';
 import { POLL_INTERVALS } from '../utils/constants';
 import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed } from '../utils/prefs';
 import type { TabId } from '../types';
@@ -58,11 +58,12 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
       const remote = versions.cached_remote || null;
       const installed = versions.installed || versions.running || null;
       setRemoteVersion(remote);
-      const available = Boolean(remote && installed && remote !== installed);
+      const available = isUpdateAvailable(versions);
       setUpdateAvailable(available);
-      if (remote && available && !toastShownRef.current.has(remote)) {
-        toastShownRef.current.add(remote);
-        markRemoteVersionSeen(remote);
+      const remoteKey = (versions.behind?.commits?.[0]?.sha) || remote;
+      if (remote && available && remoteKey && !toastShownRef.current.has(remoteKey)) {
+        toastShownRef.current.add(remoteKey);
+        markRemoteVersionSeen(remoteKey);
         setToastVersion(remote);
       }
       const unp = versions.unpushed;
