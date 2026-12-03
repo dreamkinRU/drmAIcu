@@ -431,7 +431,7 @@ def _mic_power_script(action):
                 "$targets = @($ds | Where-Object { $_.ConfigManagerErrorCode -%s 0 }); " % op +
                 "try { "
                 "foreach ($d in $targets) { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop }; "
-                "Start-Sleep -Milliseconds 700; "
+                "Start-Sleep -Milliseconds 300; "
                 "foreach ($d in $targets) { try { %s -InstanceId $d.InstanceId -Confirm:$false -ErrorAction SilentlyContinue } catch {} }; "
                 "$still = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.Present -and ($ids -contains $_.InstanceId) -and $_.ConfigManagerErrorCode -%s 0 }).Count; " % (verb, verb, op) +
                 "if ($still -gt 0) { $pnp_result = 'PARTIAL' } "
@@ -486,7 +486,7 @@ def mic_power_set(muted):
         script = _MIC_PRIVACY_DENY_HKCU + ' ' + _MIC_DA_DENY + (' ' + _MIC_PRIVACY_DENY_HKLM if admin else '') + ' ' + _mic_power_script(action) + ' ' + _mic_power_script('query')
     else:
         script = _MIC_PRIVACY_RESTORE_HKCU + ' ' + _MIC_DA_RESTORE + (' ' + _MIC_PRIVACY_RESTORE_HKLM if admin else '') + ' ' + _mic_power_script(action) + ' ' + _mic_power_script('query')
-    out = _run_powershell(script, timeout=25)
+    out = _run_powershell(script, timeout=15)
     if not out:
         return {'success': False, 'code': 'powershell_unavailable', 'error': 'PowerShell недоступен.', 'supported': True, 'admin': admin}
     text, _code = out
@@ -502,8 +502,9 @@ def mic_power_set(muted):
         last = ''
     def _state():
         devices = state.get('devices') if isinstance(state.get('devices'), list) else []
+        devs = [{'name': str(d.get('name')), 'ok': bool(d.get('ok'))} for d in devices if isinstance(d, dict)][:20]
         return {'supported': bool(state.get('supported', True)), 'muted': state.get('muted'), 'device': state.get('device'),
-                'devices': [{'name': str(d.get('name')), 'ok': bool(d.get('ok'))} for d in devices if isinstance(d, dict)][:20],
+                'devices': devs, 'device_disabled': bool(devs) and all(not d['ok'] for d in devs),
                 'admin': admin, 'privacy': state.get('privacy'), 'privacy_hkcu': state.get('privacy_hkcu')}
     if last == 'OK':
         return {'success': True, 'muted': bool(muted), 'supported': True, 'admin': admin, **_state()}
