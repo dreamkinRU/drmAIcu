@@ -10,7 +10,6 @@ import {
   formatFingerprint,
   formatMsk,
   frontendFactsLabel,
-  updateStateLabel,
 } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
@@ -74,8 +73,6 @@ export default function UpdateHeader({
   steps,
   onOpenRepositories,
   onApplyIncoming,
-  onCheck,
-  canCheck,
 }: {
   versions: UpdateVersions | null;
   updateAvailable: boolean | null;
@@ -95,8 +92,6 @@ export default function UpdateHeader({
   steps: UpdateStepView[];
   onOpenRepositories: () => void;
   onApplyIncoming: () => void;
-  onCheck: () => void;
-  canCheck: boolean;
 }) {
   const showProgress = busy || ['APPLYING', 'RESTORING', 'PREPARING'].includes(state);
   const dates = versions?.dates;
@@ -161,15 +156,6 @@ export default function UpdateHeader({
     <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-lg font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
-        <button
-          type="button"
-          onClick={onCheck}
-          disabled={!canCheck || busy || restarting}
-          title={`v${runningLabel} · ${updateStateLabel(state)} — клик: проверить обновления сейчас · автопроверка GitHub каждые 10с (индикатор — кнопка «Открыть Updates»)`}
-          className="px-3 py-1.5 rounded-lg text-xs font-mono border border-gray-700 bg-gray-800 text-gray-300 hover:border-gray-500 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-        >
-          v{runningLabel} · {updateStateLabel(state)}{busy ? ' · проверка…' : ''}
-        </button>
       </div>
 
       {attention.length > 0 ? (

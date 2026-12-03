@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { UpdateHistoryRecord, UpdateJournal } from '../../types';
+import type { UpdateEnvStep, UpdateHistoryRecord, UpdateJournal, UpdateJournalEvent } from '../../types';
 import { cleanCommandOutput, formatDate, hasNpmWarnings, updateStateLabel } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
 
@@ -33,31 +33,46 @@ export default function UpdateJournalPanel({
 
   const lines: FeedLine[] = useMemo(() => {
     const out: FeedLine[] = [];
-    (live?.events || []).forEach((event, i) => {
+    const pushEvent = (event: UpdateJournalEvent, key: string) => {
       const at = event.at ? Date.parse(event.at) : NaN;
       const isErr = /fail|error/i.test(event.state || '') || (event.code !== undefined && event.code !== null && String(event.code) !== '0');
       out.push({
-        key: `e-${i}`,
+        key,
         time: Number.isNaN(at) ? 0 : at,
         tone: isErr ? 'error' : 'event',
         text: `${formatDate(event.at)} · ${updateStateLabel(event.state)}${event.step ? ' · ' + event.step : ''}${event.code ? ' · ' + event.code : ''}`,
       });
-    });
-    (live?.environment_steps || []).forEach(step => {
+    };
+    const pushStep = (step: UpdateEnvStep, key: string) => {
       const at = step.at ? Date.parse(step.at) : NaN;
       out.push({
-        key: `s-${step.step}`,
+        key,
         time: Number.isNaN(at) ? 0 : at,
         tone: step.ok ? 'env-ok' : 'env-fail',
         text: `${step.step} · ${step.ok ? 'PASS' : 'FAIL'} · exit ${step.code ?? '—'}${step.diagnostic ? ' · ' + step.diagnostic : ''}`,
       });
+    };
+    (live?.events || []).forEach((event, i) => pushEvent(event, `e-${i}`));
+    (live?.environment_steps || []).forEach(step => pushStep(step, `s-${step.step}`));
+    (history || []).forEach(rec => {
+      if (live?.id && rec.id && rec.id === live.id) return;
+      const started = rec.created_at || rec.started_at || '';
+      const t0 = started ? Date.parse(started) : 0;
+      out.push({
+        key: `h-${rec.id || started || out.length}`,
+        time: Number.isNaN(t0) ? 0 : t0,
+        tone: 'event',
+        text: `▸ Операция ${rec.id || '—'} · ${updateStateLabel(rec.state)}${started ? ' · ' + formatDate(started) : ''}`,
+      });
+      (rec.events || []).forEach((event, i) => pushEvent(event, `h-${rec.id}-e-${i}`));
+      (rec.environment_steps || []).forEach(step => pushStep(step, `h-${rec.id}-s-${step.step}`));
     });
     (patchLog || []).slice(-50).forEach((entry, i) => {
       out.push({ key: `p-${i}`, time: 0, tone: 'patch', text: `[patch] ${cleanCommandOutput(entry)}` });
     });
     out.sort((a, b) => a.time - b.time);
     return out;
-  }, [live, patchLog]);
+  }, [live, patchLog, history]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
