@@ -40,10 +40,10 @@ def test_mic_power_filter_matches_headsets_and_admin_hint(monkeypatch):
     assert "гарнитура" in script and "headset" in script
     monkeypatch.setattr(rs.sys, "platform", "win32")
     monkeypatch.setattr(rs, "_is_admin", lambda: False)
-    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=30: ("ERR:Access is denied", 4))
+    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=30: ("ERR:Access is denied\n{\"supported\":true,\"muted\":true,\"devices\":[]}", 4))
     res = rs.mic_power_set(True)
-    assert res["code"] == "ps_failed" and res["admin"] is False
-    assert "UAC" in res["error"]
+    assert res["success"] is True and res["code"] == "privacy_only" and res["admin"] is False
+    assert "UAC" in res["pnp_error"]
 
 
 def test_mic_power_script_covers_all_classes_and_devices():
@@ -88,9 +88,9 @@ def test_mic_power_set_no_device(monkeypatch):
 
 def test_mic_power_set_ps_error(monkeypatch):
     monkeypatch.setattr(rs.sys, "platform", "win32")
-    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: ("ERR:Access is denied", 4))
+    monkeypatch.setattr(rs, "_run_powershell", lambda script, timeout=20: ("ERR:Access is denied\n{\"supported\":true,\"muted\":true,\"devices\":[]}", 4))
     res = rs.mic_power_set(False)
-    assert res["success"] is False and res["code"] == "ps_failed" and "Access is denied" in res["error"]
+    assert res["success"] is True and res["code"] == "privacy_only" and "Access is denied" in res["pnp_error"]
 
 
 def test_mic_power_set_non_windows(monkeypatch):

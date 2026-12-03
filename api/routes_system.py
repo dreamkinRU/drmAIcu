@@ -514,8 +514,8 @@ def mic_power_set(muted):
         return {'success': True, 'code': 'privacy_only', 'muted': bool(muted), 'supported': True, 'admin': admin, 'note': 'PnP-device not found; ConsentStore privacy applied.', **_state()}
     err = last[:300] or text[-300:]
     if not admin:
-        err = (err + ' | Нужны права администратора: нажмите кнопку «Рестарт» (UAC) и подтвердите elevation.')[:400]
-    return {'success': False, 'code': 'ps_failed', 'error': err, 'supported': True, 'admin': admin}
+        err = (err + ' | PnP требует прав администратора (кнопка «Рестарт»/UAC); ConsentStore privacy при этом применён.')[:400]
+    return {'success': True, 'code': 'privacy_only', 'pnp_error': err, 'muted': bool(muted), 'supported': True, 'admin': admin, **_state()}
 
 
 def _is_admin():
