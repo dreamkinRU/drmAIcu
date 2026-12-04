@@ -164,7 +164,7 @@ export default function Header(props: HeaderProps) {
               type="button"
               onClick={onIncomingUpdate}
               disabled={incomingBusy || applyingPatch}
-              aria-label="Входящая синхронизация из GitHub"
+              aria-label={t('header.incomingUpdate')} data-testid="open-updates-btn"
               className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center focus:outline-none"
             >
               <span aria-hidden="true" className="absolute -inset-[2px] rounded-md"

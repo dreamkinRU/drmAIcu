@@ -62,7 +62,7 @@ export default function UpdateJournalPanel({
         key: `h-${rec.id || started || out.length}`,
         time: Number.isNaN(t0) ? 0 : t0,
         tone: 'event',
-        text: `▸ Операция ${rec.id || '—'} · ${updateStateLabel(rec.state)}${started ? ' · ' + formatDate(started) : ''}`,
+        text: t('shell.journalOp').replace('{id}', rec.id || '—').replace('{state}', updateStateLabel(rec.state)).replace('{at}', started ? formatDate(started) : ''),
       });
       (rec.events || []).forEach((event, i) => pushEvent(event, `h-${rec.id}-e-${i}`));
       (rec.environment_steps || []).forEach(step => pushStep(step, `h-${rec.id}-s-${step.step}`));
@@ -109,10 +109,10 @@ export default function UpdateJournalPanel({
   ];
 
   return (
-    <section className="rounded-xl border border-cyan-500/40 bg-gray-950 p-4 space-y-2" aria-label="Журнал">
+    <section data-testid="journal-panel" className="rounded-xl border border-cyan-500/40 bg-gray-950 p-4 space-y-2" aria-label={t('shell.journalTitle')}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h3 className="font-bold text-cyan-200">Журнал (обновление + окружение + патчи)</h3>
-        <span className="text-xs text-gray-400">{busy || restarting ? 'Обновляется автоматически' : 'Последняя операция'}</span>
+        <h3 className="font-bold text-cyan-200">{t('shell.journalTitle')}</h3>
+        <span className="text-xs text-gray-400">{busy || restarting ? t('shell.journalLive') : t('shell.journalIdle')}</span>
       </div>
       <div className="flex items-center gap-1.5 flex-wrap">
         {filters.map(f => (
@@ -148,15 +148,15 @@ export default function UpdateJournalPanel({
         ))}
         {!filtered.length && (
           <p className="text-gray-400">
-            {busy ? 'Ожидание первого события сервера…' : lines.length ? 'Ничего не найдено по фильтру.' : (
+            {busy ? t('shell.journalEmptyBusy') : lines.length ? t('shell.journalNoMatch') : (
               history && history.length > 0
-                ? `Нет активной операции. Последняя: ${updateStateLabel(history[0].state)} · ${formatDate(history[0].created_at)} · записей в истории: ${history.length}`
-                : 'Нет записей в журнале.'
+                ? t('shell.journalLastOp').replace('{state}', updateStateLabel(history[0].state)).replace('{at}', formatDate(history[0].created_at)).replace('{count}', String(history.length))
+                : t('shell.journalEmpty')
             )}
           </p>
         )}
       </div>
-      <p className="text-xs text-gray-500">События сервера, не имя COMMAND. Полный вывод доступен после завершения к командам.</p>
+      <p className="text-xs text-gray-500">{t('shell.journalFooter')}</p>
     </section>
   );
 }

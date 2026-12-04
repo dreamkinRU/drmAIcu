@@ -601,7 +601,7 @@ export default function App() {
             <button type="button" onClick={versionWatch.dismissToast} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
               {t('toast.close')}
             </button>
-            <button type="button" onClick={versionWatch.openUpdates} className="relative px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
+            <button type="button" onClick={versionWatch.openUpdates} data-testid="toast-open-updates" className="relative px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
               <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" className="absolute -inset-[2px] w-[calc(100%+4px)] h-[calc(100%+4px)] pointer-events-none">
                 <rect x="1" y="1" width="98" height="98" rx="9" stroke="#fbbf24" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.round(checkFrac * 100)} 100`} />
               </svg>

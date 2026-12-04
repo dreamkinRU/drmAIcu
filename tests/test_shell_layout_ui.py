@@ -44,9 +44,9 @@ def test_updates_status_button_plain_outline_moved_to_open_updates():
     assert 'role="progressbar"' not in uh and "h-[2px]" not in uh  # горизонтальной полоски нет
     assert "Проверить обновления" not in uh  # отдельной кнопки проверки нет
     app = _read("src/App.tsx")
-    assert "checkFrac" in app and "strokeDasharray" in app and "toast.openUpdates" in app  # обводка 10с на «Открыть Updates» в тосте новой версии
+    assert 'data-testid="toast-open-updates"' in app and "strokeDasharray" in app  # обводка 10с на «Открыть Updates» в тосте новой версии
     header = _read("src/components/layout/Header.tsx")
-    assert "toast.openUpdates" in header and "conic-gradient" in header and "checkFrac" in header  # заполняющаяся 10с conic-обводка на ⬇ «Открыть Updates» в шапке показывается всегда
+    assert 'data-testid="open-updates-btn"' in header and "conic-gradient" in header and "checkFrac" in header  # заполняющаяся 10с conic-обводка на ⬇ «Открыть Updates» в шапке показывается всегда
 
 
 def test_updates_wizard_keeps_versions_on_poll_error():
@@ -60,6 +60,7 @@ def test_updates_no_status_button_and_no_manual_sections():
     uh = _read("src/components/updates/UpdateHeader.tsx")
     assert "onCheck" not in uh and "canCheck" not in uh and "updateStateLabel" not in uh  # статус-кнопка «vX · План готов» убрана полностью
     assert "Шаги мастера" not in uh  # панель шагов удалена
+    assert 'data-testid="updates-master"' in uh  # мастер обновлений на месте
     assert not os.path.exists(os.path.join(ROOT, "src/components/updates/UpdateActionSections.tsx"))  # секции 01/02/03 ручного обновления удалены
     wiz = _read("src/components/tabs/UpdateWizardTab.tsx")
     assert "UpdateActionSections" not in wiz and "ConfirmDialog" not in wiz  # мастер их больше не рендерит
@@ -67,7 +68,7 @@ def test_updates_no_status_button_and_no_manual_sections():
 
 def test_updates_header_layout_compact():
     uh = _read("src/components/updates/UpdateHeader.tsx")
-    assert "Мастер обновления drmAIcu" in uh  # шапка мастера без статус-кнопки
+    assert 'data-testid="updates-master"' in uh and "shell.masterTitle" in uh  # заголовок мастера через i18n-ключ
     assert "ml-auto" in uh  # кнопка merge PR прижата вправо в строке чипов
     assert "text-right" in uh  # versionError вправо в одной строке с диагностикой
     assert "shell.attnTitle" in uh  # attention-bar «Требует внимания»

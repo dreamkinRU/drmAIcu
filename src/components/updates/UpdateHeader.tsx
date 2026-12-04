@@ -21,12 +21,13 @@ interface GroupRowProps {
   title: string;
   accent: string;
   chip?: { text: string; tone: 'ok' | 'warn' | 'idle' };
+  testId?: string;
   children: React.ReactNode;
 }
 
-function GroupRow({ icon, title, accent, chip, children }: GroupRowProps) {
+function GroupRow({ icon, title, accent, chip, testId, children }: GroupRowProps) {
   return (
-    <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3">
+    <div data-testid={testId} className="rounded-xl border border-gray-800 bg-gray-950/60 p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span aria-hidden="true" className="text-sm">{icon}</span>
@@ -153,9 +154,9 @@ export default function UpdateHeader({
   }
 
   return (
-    <div className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
+    <div data-testid="updates-master" className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h2 className="text-lg font-bold text-white">🔄 Мастер обновления drmAIcu</h2>
+        <h2 className="text-lg font-bold text-white">{t('shell.masterTitle')}</h2>
       </div>
 
       {attention.length > 0 ? (
@@ -169,7 +170,7 @@ export default function UpdateHeader({
                 disabled={busy || restarting}
                 className="px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 whitespace-nowrap"
               >
-                Применить входящие
+                {t('shell.applyIncoming')}
               </button>
             )}
           </div>
@@ -181,12 +182,13 @@ export default function UpdateHeader({
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-start">
         <GroupRow
+          testId="updates-col-github"
           icon="⇪"
           title={t('shell.colGithub')}
           accent="text-cyan-400"
           chip={updateAvailable ? { text: `⇪ v${remoteLabel} · behind ${behind?.count ?? 0}`, tone: 'warn' } : { text: `v${remoteLabel}`, tone: 'ok' }}
         >
-          <Kv k="Версия" v={`v${remoteLabel} · ${formatMsk(dates?.cached_remote)} МСК`} warn={updateAvailable === true} />
+          <Kv k={t('shell.version')} v={`v${remoteLabel} · ${formatMsk(dates?.cached_remote)} МСК`} warn={updateAvailable === true} />
           {(behind?.count ?? 0) > 0 && (
             <div className="pt-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{t('shell.incoming')} · {behind?.count}</div>
@@ -277,12 +279,13 @@ export default function UpdateHeader({
         </GroupRow>
 
         <GroupRow
+          testId="updates-col-installed"
           icon="💾"
           title={t('shell.colInstalled')}
           accent="text-emerald-400"
           chip={{ text: `v${installedLabel}`, tone: 'ok' }}
         >
-          <Kv k="Версия" v={`v${installedLabel} · ${formatMsk(dates?.installed)} МСК`} />
+          <Kv k={t('shell.version')} v={`v${installedLabel} · ${formatMsk(dates?.installed)} МСК`} />
           <Kv k={t('shell.head')} v={diagnostics?.git?.head ? String(diagnostics.git.head).slice(0, 12) : '—'} />
           <Kv k={t('shell.branch')} v={diagnostics?.git?.branch || '—'} />
           <Kv k={t('shell.remote')} v={diagnostics?.git?.upstream || '—'} />
@@ -311,12 +314,13 @@ export default function UpdateHeader({
         </GroupRow>
 
         <GroupRow
+          testId="updates-col-running"
           icon="▶"
           title={t('shell.colRunning')}
           accent="text-cyan-400"
           chip={{ text: `v${runningLabel}`, tone: 'ok' }}
         >
-          <Kv k="Версия" v={`v${runningLabel} · ${formatMsk(dates?.running)} МСК`} />
+          <Kv k={t('shell.version')} v={`v${runningLabel} · ${formatMsk(dates?.running)} МСК`} />
           <Kv k={t('shell.pid')} v={versions?.process?.pid ? String(versions.process.pid) : '—'} />
           <Kv k="dist/" v={frontendFactsLabel(versions?.frontend)} />
           <Kv k="Отпечаток" v={formatFingerprint(versions?.frontend?.fingerprint)} />
@@ -325,13 +329,13 @@ export default function UpdateHeader({
 
 
       <div className="flex items-baseline justify-between gap-3">
-      {versionError && <p role="status" className="ml-auto text-right text-xs text-amber-300">Снимок Git-версии недоступен; повторяю попытку автоматически.</p>}
+      {versionError && <p role="status" className="ml-auto text-right text-xs text-amber-300">{t('shell.versionError')}</p>}
       </div>
       {showProgress && <div role="status" className="text-sm text-cyan-200">
         {activeStepLabel(progress?.active_step, activity)}
       </div>}
-      {upToDate && !localOnly && <div className="rounded-lg border border-emerald-500/30 p-2.5 text-xs text-emerald-200">По последней проверке входящих коммитов нет.</div>}
-      {localOnly && <div className="rounded-lg border border-amber-500/40 p-2.5 text-xs text-amber-200">Нет входящих коммитов. Для публикации локальных изменений используйте <button onClick={onOpenRepositories} className="underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded">Репозитории</button>.</div>}
+      {upToDate && !localOnly && <div className="rounded-lg border border-emerald-500/30 p-2.5 text-xs text-emerald-200">{t('shell.upToDate')}</div>}
+      {localOnly && <div className="rounded-lg border border-amber-500/40 p-2.5 text-xs text-amber-200">{t('shell.localOnly')} <button onClick={onOpenRepositories} className="underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded">{t('shell.repositories')}</button>.</div>}
     </div>
   );
 }
