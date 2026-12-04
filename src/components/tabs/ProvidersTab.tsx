@@ -770,7 +770,7 @@ function ProtocolsPanel({
       <div className="flex items-center justify-between px-4 py-3">
         <button type="button" onClick={onToggle} className="flex items-center gap-2 text-sm font-bold text-white">
           <span>{open ? '▾' : '▸'}</span>
-          🧭 Протоколы провайдеров (AI-02) + fallback-цепочка + TTFT
+          🧭 Протоколы провайдеров · fallback-цепочка · TTFT
         </button>
         {open && (
           <button
@@ -919,7 +919,7 @@ function LocalCorePanel() {
     try {
       const { r, j } = await postJson('/api/providers/config', { config: { allow_cloud: !policy.allow_cloud } });
       if (j?.success) {
-        setMsg(!policy.allow_cloud ? 'CLOUD OPT-IN включён (ADR-09): облако доступно явно' : 'CLOUD OFF: local-first, облако только по quota 429 (ADR-12)');
+        setMsg(!policy.allow_cloud ? '☁️ Cloud opt-in включён: облако доступно явно' : '🔒 Cloud выключен: local-first, облако — только по лимитам');
         await load();
       } else {
         setMsg('⚠ ' + (j?.error || ('HTTP ' + r.status)));
@@ -962,13 +962,13 @@ function LocalCorePanel() {
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-bold text-white">
           <span>🧭</span>
-          <span>LOCAL-CORE (R-069..R-071): профиль локальных провайдеров + политика {policy?.adr || 'ADR-09'}</span>
+          <span>Локальные провайдеры и политика доступа</span>
           <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${policy?.allow_cloud ? 'border-amber-500/50 text-amber-300 bg-amber-500/10' : 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'}`}>
             {policy?.marker || 'LOCAL-FIRST'}
           </span>
           <span className="px-2 py-0.5 rounded border text-[11px] font-mono border-cyan-500/50 text-cyan-300 bg-cyan-500/10"
             title="R-090 QUOTA-AUDIT: аудит лимитов/ошибок провайдеров (429/401/402/quota/rate-limit; fail-closed: unknown != quota)">
-            R-090 QUOTA-AUDIT
+            Аудит лимитов
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -1019,7 +1019,7 @@ function LocalCorePanel() {
         })}
         {cloudRows.length > 0 && (
           <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3">
-            <div className="font-bold text-white text-sm mb-1">☁️ Cloud (только opt-in, ADR-09)</div>
+            <div className="font-bold text-white text-sm mb-1">☁️ Cloud (только opt-in)</div>
             <div className="flex flex-wrap gap-1.5">
               {cloudRows.map(p => {
                 const qa = quotaAuditBadge(auditOf(p.id));
@@ -1038,7 +1038,7 @@ function LocalCorePanel() {
         )}
         {snap?.resources && (
           <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3">
-            <div className="font-bold text-white text-sm mb-1">🧠 VRAM (R-071)</div>
+            <div className="font-bold text-white text-sm mb-1">🧠 VRAM</div>
             {snap.resources.vram.supported ? (
               <div className="text-[11px] font-mono text-gray-300">
                 {snap.resources.vram.used_gb} / {snap.resources.vram.total_gb} GB занято · free {snap.resources.vram.free_gb} GB
@@ -1118,7 +1118,7 @@ function QuotaLedgerPanel() {
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-bold text-white">
           <span>🧾</span>
-          <span>R-171 QUOTA-LEDGER (SQLite data/quota/ledger.db)</span>
+          <span>Журнал лимитов (SQLite data/quota/ledger.db)</span>
           <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${sum?.status === 'OK' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10' : 'border-red-500/60 text-red-300 bg-red-500/15'}`}
             title="GET /api/quota/summary — read-only; при corrupt БД status=UNAVAILABLE (fail-closed)">
             {sum?.status ?? '…'}
