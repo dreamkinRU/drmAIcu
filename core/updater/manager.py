@@ -1233,6 +1233,20 @@ class UpdateManager:
                 except UpdateError:
                     pass
                 raise UpdateError("Не удалось слить PR #%d: %s" % (number, str(exc)[:400]), "merge_failed", 409)
+            # Автоинкремент версии (скилл ui-contracts): patch = BASE_PATCH + коммиты с BASE_SHA,
+            # релизные файлы из счёта исключены. Bump — отдельным коммитом между merge и push;
+            # любая ошибка bump'а не роняет merge (fail-safe).
+            auto_version = None
+            try:
+                from core.updater import versioning as _versioning
+                cand = _versioning.compute_auto_version(BASE, git_runner=lambda args, timeout=30: _git_ok(args, timeout=timeout))
+                if cand and cand != RUNNING_VERSION:
+                    _versioning.apply_version(BASE, cand)
+                    _git_ok(["add", "version.py", "package.json", "package-lock.json", "README.md", "docs"], timeout=30)
+                    _git_ok(["commit", "-m", "chore(release): auto version %s" % cand], timeout=30)
+                    auto_version = cand
+            except Exception:
+                auto_version = None
             try:
                 _git_ok(["push", remote, "main:main"], timeout=60)
             except UpdateError as exc:
@@ -1258,7 +1272,7 @@ class UpdateManager:
             except Exception as exc:
                 post["frontend_rebuilt"] = None
                 post["postmerge_error"] = str(exc)[:300]
-            return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title, **post}
+            return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title, "auto_version": auto_version, **post}
 
     def versions(self, refresh_remote=False):
         """Read local version facts without waiting for the update operation lock.

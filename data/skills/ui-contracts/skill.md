@@ -28,6 +28,7 @@ capabilities: [agent.context.read]
 ## 4. Версии — только скриптом
 
 - Bump версии выполняется ТОЛЬКО через `scripts/sync_version.py <x.y.z>`: он обновляет `version.py`, `package.json`, `package-lock.json`, бейджи в шапках 5 доков (README, ARCHITECTURE, USER_GUIDE, NEW_FEATURES, HANDOFF) и добавляет append-only строку `RELEASE-<ver>` в `docs/ROADMAP_CONSOLIDATED.md` §13.
+- Автоинкремент: `patch = BASE_PATCH + git rev-list --count BASE_SHA..HEAD` (релизные файлы исключены из счёта), логика в `core/updater/versioning.py`. Хук — в merge-pr пайплайне панели (bump-коммит между merge и push, fail-safe) + `python scripts/sync_version.py --auto` для ручного/CI запуска.
 - Руками бейджи в доках не трогаем. Гейт R-175 (`test_docs_version_sync.py`) и R-180 (`test_dod_audit.py`) только валидируют результат.
 
 ## 5. Патчи ≠ тесты
