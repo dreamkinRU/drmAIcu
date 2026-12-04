@@ -1,16 +1,12 @@
-import { useState } from 'react';
-import ConfirmDialog from '../ui/ConfirmDialog';
 import { useUpdateWizard } from '../updates/useUpdateWizard';
 import UpdateHeader from '../updates/UpdateHeader';
 import UpdateJournalPanel from '../updates/UpdateJournalPanel';
-import UpdateActionSections from '../updates/UpdateActionSections';
 import UpdateHistorySection from '../updates/UpdateHistorySection';
 import UpdateReport from '../updates/UpdateReport';
 import { cleanCommandOutput } from './updatePresentation';
 
 export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[] }) {
   const wiz = useUpdateWizard({ visible, incomingRequest, onBusyChange });
-  const [recoverConfirmOpen, setRecoverConfirmOpen] = useState(false);
 
   return (
     <div className="space-y-5">
@@ -34,8 +30,6 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         steps={wiz.steps}
         onOpenRepositories={onOpenRepositories}
         onApplyIncoming={() => void wiz.run('/api/updates/incoming')}
-        onCheck={() => void wiz.run('/api/updates/check')}
-        canCheck={wiz.canCheck}
       />
 
       <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} patchLog={patchLog} history={wiz.history} />
@@ -57,37 +51,7 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         </div>
       )}
 
-      <UpdateActionSections
-        journal={wiz.journal}
-        state={wiz.state}
-        busy={wiz.busy}
-        restarting={wiz.restarting}
-        canApply={wiz.canApply}
-        confirmed={wiz.confirmed}
-        setConfirmed={wiz.setConfirmed}
-        upToDate={wiz.upToDate}
-        environmentRepair={wiz.environmentRepair}
-        canPrepare={wiz.canPrepare}
-        canRecover={wiz.canRecover}
-        onRun={(path, operationId, manualConfirmation) => void wiz.run(path, operationId, manualConfirmation)}
-        onRestart={() => void wiz.restart()}
-        onRecoverManual={() => setRecoverConfirmOpen(true)}
-      />
-
       <UpdateHistorySection history={wiz.history} copyStatus={wiz.copyStatus} onCopy={item => void wiz.copyReport(item)} />
-
-      <ConfirmDialog
-        open={recoverConfirmOpen}
-        danger
-        title="Подтверждение ручного восстановления"
-        message={'Подтверждаете, что вручную разорвали конфликты и проверили восстановленные локальные файлы? Резервная копия останется сохранённой.'}
-        confirmLabel="Да, вручную восстановил"
-        onConfirm={() => {
-          setRecoverConfirmOpen(false);
-          void wiz.run('/api/updates/recover', wiz.journal?.id, true);
-        }}
-        onCancel={() => setRecoverConfirmOpen(false)}
-      />
 
       <p className="text-xs text-gray-600">Безопасность: обновление разрешено только из официального HTTPS-репозитория drmAIcu. Журнал хранится локально в data/updater. Резервные refs называются вручную и не удаляются автоматически.</p>
     </div>

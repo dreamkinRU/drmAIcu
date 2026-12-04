@@ -24,18 +24,6 @@ interface HeaderProps {
   onIncomingUpdate: () => void;
 }
 
-function BorderArc({ frac }: { frac: number }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="absolute inset-0 w-full h-full pointer-events-none">
-      <rect x="1" y="1" width="22" height="22" rx="6" stroke="#0d9488" strokeWidth="2" />
-      <rect
-        x="1" y="1" width="22" height="22" rx="6" stroke="#34d399" strokeWidth="2" strokeLinecap="round"
-        pathLength={100} strokeDasharray={`${Math.round(frac * 100)} 100`}
-      />
-    </svg>
-  );
-}
-
 function PillContour({ frac }: { frac: number }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" className="absolute -inset-[3px] w-[calc(100%+6px)] h-[calc(100%+6px)] pointer-events-none">
@@ -176,10 +164,12 @@ export default function Header(props: HeaderProps) {
               type="button"
               onClick={onIncomingUpdate}
               disabled={incomingBusy || applyingPatch}
-              aria-label="Входящая синхронизация из GitHub"
-              className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center"
+              aria-label={t('header.incomingUpdate')} data-testid="open-updates-btn"
+              className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center focus:outline-none"
             >
-              <BorderArc frac={checkFrac} />
+              <span aria-hidden="true" className="absolute -inset-[2px] rounded-md"
+                style={{ background: `conic-gradient(#34d399 ${Math.round(checkFrac * 100)}%, #134e4a ${Math.round(checkFrac * 100)}%)` }} />
+              <span aria-hidden="true" className="absolute inset-[2px] rounded-md bg-emerald-800/80" />
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
             </button>
           </Tooltip>

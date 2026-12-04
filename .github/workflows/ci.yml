@@ -92,8 +92,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest pyflakes pytest-split
+          pip install -r requirements.txt -c ci-constraints.txt
+          pip install -c ci-constraints.txt pytest pyflakes pytest-split
       - name: Docs-only gate (docs/md-only PR, CI-03 path-filter)
         if: needs.change-scope.outputs.mode == 'docs-only'
         run: python -m pytest tests/test_docs_hygiene.py tests/test_docs_api.py -v
@@ -123,7 +123,7 @@ jobs:
       - name: Install minimal API deps (no nicegui)
         run: |
           python -m pip install --upgrade pip
-          pip install fastapi httpx pytest pyflakes ollama openai requests aiohttp
+          pip install -c ci-constraints.txt fastapi httpx pytest pyflakes ollama openai requests aiohttp
       - name: Run integration/e2e tests
         run: python -m pytest tests/test_e2e_api.py tests/test_ci_gate.py -v
 
@@ -143,7 +143,7 @@ jobs:
       - name: Install minimal API deps (no nicegui)
         run: |
           python -m pip install --upgrade pip
-          pip install fastapi httpx pytest pyflakes ollama openai requests aiohttp
+          pip install -c ci-constraints.txt fastapi httpx pytest pyflakes ollama openai requests aiohttp
       - name: Run e2e regression pack
         run: python -m pytest tests/test_e2e_regression.py -v
 
