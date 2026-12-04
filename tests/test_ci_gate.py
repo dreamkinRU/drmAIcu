@@ -32,7 +32,7 @@ def test_integration_job_runs_e2e_on_windows_with_slim_deps():
     block = _job_block(text, 'integration')
     assert 'windows-latest' in block and 'ubuntu-latest' not in block, 'integration job только windows (ubuntu отключён)'
     assert 'tests/test_e2e_api.py' in block
-    assert 'pip install fastapi httpx pytest' in block
+    assert 'pip install -c ci-constraints.txt fastapi httpx pytest' in block, 'integration job должен ставить зависимости с pin-constraints'
     assert 'requirements.txt' not in block, 'integration job должен ставить минимум без nicegui, не requirements.txt'
 
 
@@ -79,3 +79,14 @@ def test_ops_smoke_job_parses_script_without_running_it():
     assert 'smoke_windows.ps1' in block
     assert 'Parser::ParseFile' in block, 'CI должен только парсить скрипт (dry parse)'
     assert not re.search(r'-File\s+[^\n]*smoke_windows\.ps1', block), 'CI не должен запускать smoke_windows.ps1'
+
+
+def test_ci_constraints_pin_known_good_api_stack():
+    """Регрессия 2026-12-04: unpinned nicegui подтянул httpx2-2.18.0 и уронил все TestClient-тесты
+    (fastapi telemetry get_logger TypeError). ci-constraints.txt обязан пинить стек."""
+    import os as _os
+    path = _os.path.join(ROOT, 'ci-constraints.txt')
+    assert _os.path.isfile(path), 'ci-constraints.txt обязателен для воспроизводимого CI'
+    text = io.open(path, encoding='utf-8').read()
+    for pin in ('httpx2==2.17.1', 'fastapi==0.165.1', 'starlette==1.10.0', 'httpx==0.29.0', 'pytest==9.2.0'):
+        assert pin in text, 'ci-constraints.txt: нет пина %s' % pin
