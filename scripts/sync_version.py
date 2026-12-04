@@ -27,17 +27,17 @@ roadmap_append_release = versioning.roadmap_append_release
 
 def apply(new_version):
     changed = versioning.apply_version(ROOT, new_version)
-    print('ok: версия %s, изменены: %s' % (new_version, ', '.join(changed)))
+    print('ok: version %s, changed: %s' % (new_version, ', '.join(changed)))
 
 
 def auto():
     new_version = versioning.compute_auto_version(ROOT)
     if not new_version:
-        print('auto: якорь BASE_SHA недоступен или git ошибка — bump пропущен (безопасно)')
+        print('auto: BASE_SHA unavailable or git error — bump skipped (safe)')
         return 0
     cur = versioning.read_base(ROOT)[0]
     if new_version == cur:
-        print('ok: версия уже актуальна (%s), новых коммитов с BASE_SHA нет' % cur)
+        print('ok: version already current (%s), no new commits since BASE_SHA' % cur)
         return 0
     apply(new_version)
     return 0
@@ -56,9 +56,9 @@ def check():
     if ('| RELEASE-%s |' % v) not in versioning.roadmap_sec13(versioning._read(ROOT, versioning.ROADMAP)):
         drift.append(versioning.ROADMAP + ' §13')
     if drift:
-        print('DRIFT: %s не синхронизированы с version.py=%s; запустите: python scripts/sync_version.py --auto' % (', '.join(drift), v))
+        print('DRIFT: %s not in sync with version.py=%s; run: python scripts/sync_version.py --auto' % (', '.join(drift), v))
         return 1
-    print('ok: version.py=%s синхронизирован со всеми бейджами и ROADMAP §13' % v)
+    print('ok: version.py=%s in sync with all doc badges and ROADMAP sec13' % v)
     return 0
 
 
