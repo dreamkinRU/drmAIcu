@@ -47,11 +47,10 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         restarting={wiz.restarting}
         activity={wiz.activity}
         steps={wiz.steps}
-        upToDate={wiz.upToDate}
         canApply={wiz.canApply}
         canRecover={wiz.canRecover}
+        restartPending={wiz.restarting || wiz.state === 'RESTART_REQUIRED'}
         onApply={() => void wiz.run('/api/updates/incoming')}
-        onCheck={() => void wiz.run('/api/updates/check')}
         onRecover={() => void wiz.recover()}
         onRestart={() => void wiz.restart()}
       />
