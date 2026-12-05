@@ -390,13 +390,18 @@ const en: Record<string, string> = {
   'settings.appearanceOnly': 'Appearance only: program behavior is unchanged',
 };
 
+const RU_TAB_NAMES: Record<string, string> = {
+  providers: 'Провайдеры', project: 'Файлы', patches: 'Патчи', code: 'Код', tasks: 'Задачи',
+  plugins: 'Плагины', skills: 'Навыки', repositories: 'Репозитории', mcp: 'MCP', auto: 'Авто',
+  router: 'Роутер', failover: 'Роутер', vibe: 'Vibe', sandbox: 'Sandbox', updates: 'Обновление', md: 'MD',
+};
 const EN_TAB_NAMES: Record<string, string> = {
   providers: 'Providers', project: 'Project', patches: 'Patches', code: 'Code', tasks: 'Tasks',
   plugins: 'Plugins', skills: 'Skills', repositories: 'Repositories', mcp: 'MCP', auto: 'Auto',
   router: 'Router', failover: 'Failover', vibe: 'Vibe', sandbox: 'Sandbox', updates: 'Updates', md: 'MD',
 };
 for (const [id, name] of Object.entries(EN_TAB_NAMES)) {
-  ru['tab.' + id] = name;
+  ru['tab.' + id] = RU_TAB_NAMES[id] ?? name;
   en['tab.' + id] = name;
 }
 
