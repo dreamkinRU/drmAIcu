@@ -118,7 +118,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
         versionFailRef.current += 1;
         if (!stopped && versionFailRef.current >= 2) setVersionError(true);
       }
-      if (!stopped) timer = window.setTimeout(poll, 5000);
+      if (!stopped) timer = window.setTimeout(poll, 2000);
     }
     void poll();
     return () => { stopped = true; window.clearTimeout(timer); };
@@ -175,7 +175,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
       } catch { /* restart or old server */ }
     };
     void poll();
-    const timer = window.setInterval(poll, 1200);
+    const timer = window.setInterval(poll, 800);
     return () => { active = false; window.clearInterval(timer); };
   }, [busy, restarting, journal?.state, refresh]);
 
@@ -265,9 +265,9 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
         setError('Перезапуск не подтверждён. Проверьте окно watchdog и обновите страницу.');
         return;
       }
-      timer = window.setTimeout(poll, 1500);
+      timer = window.setTimeout(poll, 1000);
     };
-    timer = window.setTimeout(poll, 1500);
+    timer = window.setTimeout(poll, 1000);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [restarting]);
   const latestReport = journal?.state === 'COMPLETED' ? journal : history.find(item => item.state === 'COMPLETED') || null;

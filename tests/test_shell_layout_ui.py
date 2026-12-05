@@ -405,3 +405,12 @@ def test_repeat_merge_of_already_merged_pr_is_friendly_noop_and_autoapply():
     assert "already_merged" in header and "onApplyIncoming();" in header.split("already_merged")[1][:400]
     api = _read("src/services/api.ts")
     assert "already_merged?: boolean;" in api and "note?: string;" in api
+
+
+def test_updates_wizard_poll_intervals_are_fast():
+    wiz = _read("src/components/updates/useUpdateWizard.ts")
+    assert "setTimeout(poll, 2000)" in wiz and "setTimeout(poll, 5000)" not in wiz  # overview
+    assert "setInterval(poll, 800)" in wiz and "setInterval(poll, 1200)" not in wiz  # progress
+    assert "setTimeout(poll, 1000)" in wiz and "setTimeout(poll, 1500)" not in wiz  # restart
+    mgr = _read("core/updater/manager.py")
+    assert "def refresh_remote(self, min_interval=5.0):" in mgr
