@@ -152,6 +152,12 @@ export default function Header(props: HeaderProps) {
   const checkFrac = lastCheckAt
     ? Math.min(1, Math.max(0, (now - lastCheckAt) / POLL_INTERVALS.UPDATE_CHECK))
     : 0;
+  const updateCase = Boolean(updateAvailable && remoteVersion);
+  const showUpdateBadge = prefs.blocks.headerUpdate && (updateCase || frontendStale);
+  const badgeTooltip = [
+    frontendStale ? '⚠ ' + t('shell.frontendStale') : '',
+    updateCase && remoteVersion ? '⬇ ' + t('shell.updateTo') + ' v' + remoteVersion : '',
+  ].filter(Boolean).join(' • ');
 
   return (
     <header className="h-8 bg-gray-900/95 backdrop-blur-md border-b border-gray-800 sticky top-0 z-50">
@@ -203,24 +209,32 @@ export default function Header(props: HeaderProps) {
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
             </button>
           </Tooltip>
-          {prefs.blocks.headerUpdate && updateAvailable && remoteVersion && (
+          {showUpdateBadge && (
             <span className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={onIncomingUpdate}
-                disabled={incomingBusy || applyingPatch}
-                className="relative h-6 px-2 rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
-              >
-                <PillContour frac={checkFrac} />
-                <span className="relative">⬇ {t('shell.updateTo')} v{remoteVersion}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="skip-remote-version"
-                title={t('shell.skipVersion').replace('{v}', remoteVersion)}
-                onClick={() => onSkipVersion(remoteVersion)}
-                className="h-6 w-6 rounded-md border border-gray-700 bg-gray-800/70 text-[10px] font-bold text-gray-400 hover:text-red-300 hover:border-red-500/50"
-              >✕</button>
+              <Tooltip text={badgeTooltip} position="bottom">
+                <button
+                  type="button"
+                  onClick={onIncomingUpdate}
+                  disabled={incomingBusy || applyingPatch}
+                  aria-label={badgeTooltip}
+                  data-testid="update-badge"
+                  className="relative h-6 px-2 rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
+                >
+                  <PillContour frac={checkFrac} />
+                  <span className="relative">
+                    {updateCase ? <>⬇ {t('shell.updateTo')} v{remoteVersion ?? ''}</> : <>⚠ dist</>}
+                  </span>
+                </button>
+              </Tooltip>
+              {updateCase && remoteVersion && (
+                <button
+                  type="button"
+                  data-testid="skip-remote-version"
+                  title={t('shell.skipVersion').replace('{v}', remoteVersion)}
+                  onClick={() => onSkipVersion(remoteVersion)}
+                  className="h-6 w-6 rounded-md border border-gray-700 bg-gray-800/70 text-[10px] font-bold text-gray-400 hover:text-red-300 hover:border-red-500/50"
+                >✕</button>
+              )}
             </span>
           )}
         </div>
