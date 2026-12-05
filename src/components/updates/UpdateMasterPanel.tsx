@@ -17,6 +17,7 @@ export default function UpdateMasterPanel({
   upToDate,
   canApply,
   canRecover,
+  restartPending,
   onApply,
   onCheck,
   onRecover,
@@ -32,6 +33,7 @@ export default function UpdateMasterPanel({
   upToDate: boolean;
   canApply: boolean;
   canRecover: boolean;
+  restartPending: boolean;
   onApply: () => void;
   onCheck: () => void;
   onRecover: () => void;
@@ -53,6 +55,33 @@ export default function UpdateMasterPanel({
 
   return (
     <section data-testid="update-master-panel" className="rounded-2xl border border-gray-800 bg-gray-900/60 p-4 space-y-4">
+      {restartPending && (
+        <div role="alert" data-testid="um-restart-pending" className="rounded-xl border border-cyan-500/50 bg-cyan-500/10 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+          <div className="min-w-0">
+            <b className="text-xs font-bold text-cyan-300">Требуется перезапуск API</b>
+            <div className="text-[11px] text-cyan-200/80">Подтвердите запрос UAC (окно watchdog/launcher) или нажмите кнопку — после перезапуска страница обновится сама.</div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="um-restart-now"
+              onClick={onRestart}
+              disabled={disabled}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold border border-cyan-500/60 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40 whitespace-nowrap"
+            >
+              {restarting ? '…' : 'Перезапустить сейчас'}
+            </button>
+            <button
+              type="button"
+              data-testid="um-reload-page"
+              onClick={() => window.location.reload()}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-600 bg-gray-800 text-gray-300 hover:border-cyan-500/60 hover:text-cyan-300 whitespace-nowrap"
+            >
+              Обновить страницу
+            </button>
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 items-start">
         <button
           type="button"
