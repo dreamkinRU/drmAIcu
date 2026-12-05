@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from contextlib import contextmanager
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from urllib.parse import urlparse
 
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -706,6 +706,22 @@ def _version_or_none(head):
         return _target_version(head)
     except UpdateError:
         return None
+
+
+def _frontend_stale():
+    """True, если dist/ собран раньше текущего HEAD (с tolerance 60 c, как во фронтенде)."""
+    facts = _frontend_facts()
+    if not facts.get("built") or not facts.get("updated_at"):
+        return False
+    head_date = _ref_commit_date("HEAD")
+    if not head_date:
+        return False
+    try:
+        fe_date = datetime.fromisoformat(facts["updated_at"])
+        head = datetime.fromisoformat(head_date)
+    except ValueError:
+        return False
+    return fe_date < head - timedelta(seconds=60)
 
 
 def _ref_commit_date(ref):
@@ -1458,8 +1474,11 @@ class UpdateManager:
         cached_remote = read_ref("refs/remotes/origin/main")
         head_date = _ref_commit_date("HEAD")
         remote_date = _ref_commit_date("refs/remotes/origin/main")
+        # running показываем из git HEAD (как installed), а не из version.py на диске процесса:
+        # незакоммиченный локальный autobump не должен порождать "фантомную" версию и вечную
+        # надпись "требуется перезапуск" (running != installed).
         return {"success": True, "versions": {
-            "running": RUNNING_VERSION,
+            "running": installed or RUNNING_VERSION,
             "installed": installed,
             "cached_remote": cached_remote,
             "frontend": _frontend_facts(),
@@ -1477,7 +1496,7 @@ class UpdateManager:
         }}
 
     def state(self):
-        # Read path не ждёт process lock: панель должна отвечать даже пока другой
+        # Read path не ждёт process lock: панель должна отвечать даже когда другой
         # агент выполняет долгий check/apply (fetch/merge при большом числе обновлений).
         # Journal заменяется атомарно (tmp + os.replace), поэтому snapshot всегда валиден.
         journal = _load_journal()
@@ -1495,7 +1514,9 @@ class UpdateManager:
                         journal.pop("error", None)
                         journal.pop("error_code", None)
                         journal["state"] = "COMPLETED"
-                        journal["running_version"] = RUNNING_VERSION
+                        # running_version из git HEAD: незакоммиченный version.py на диске не должен
+                        # порождать фантомную версию и вечную надпись "требуется перезапуск"
+                        journal["running_version"] = _version_or_none(_git_ok(["rev-parse", "HEAD"])) or RUNNING_VERSION
                         journal["restart_verified_pid"] = os.getpid()
                         journal["restart_verified_at"] = _now()
                         _save_journal(journal)
@@ -1503,6 +1524,7 @@ class UpdateManager:
             except UpdateError as exc:
                 if exc.code != "update_locked":
                     raise
+<<<<<<< HEAD
                 # Lock занят другим процессом — отдаём read-only snapshot без ожидания.
         elif journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and journal.get("process_pid") != os.getpid():
             try:
@@ -1519,6 +1541,11 @@ class UpdateManager:
                 if exc.code != "update_locked":
                     raise
         return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
+=======
+                # Lock занят другим процессом — отдаем read-only snapshot без ожидания.
+        installed_version = _version_or_none(_git_ok(["rev-parse", "HEAD"]))
+        return {"success": True, "journal": {**journal, "running_version": installed_version or RUNNING_VERSION, "installed_version": installed_version }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
+>>>>>>> 73cb069 (fix(updates): report running version from git HEAD, not from on-disk version.py)
 
     def diagnostics(self):
         """Структурированная диагностика: только безопасные поля, без сырого вывода команд и секретов.
@@ -1635,6 +1662,20 @@ class UpdateManager:
             "update_available": update_available,
         }}
 
+    def rebuild_frontend(self):
+        """Принудительная пересборка dist/ (npm run build) без git-операций; возвращает свежие frontend facts."""
+        with _LOCK, _process_lock():
+            npm = "npm.cmd" if os.name == "nt" else "npm"
+            proc = _run_environment_step("frontend_build", [npm, "run", "build"])
+            facts = _frontend_facts()
+            if proc.returncode != 0:
+                raise UpdateError(
+                    "npm run build завершился с кодом %s" % proc.returncode,
+                    "frontend_build_failed", 500,
+                    details={"stderr": (proc.stderr or "")[-2000:], "stdout": (proc.stdout or "")[-2000:]},
+                )
+            return {"success": True, "rebuilt": True, "frontend": facts, "frontend_stale": _frontend_stale()}
+
     def request_restart(self, operation_id):
         with _LOCK, _process_lock():
             journal = _load_journal()
@@ -1745,7 +1786,13 @@ class UpdateManager:
             if plan.get("blockers"):
                 raise UpdateError("Обновление заблокировано: " + " ".join(plan["blockers"]), "update_blocked")
             if plan["behind"] == 0:
-                return {"success": True, "plan": plan}
+                # Код уже применён, но dist мог остаться старым (сбой сборки при prepare) —
+                # принудительное обновление обязано пересобрать фронт, иначе stale-уведомление висит.
+                stale = _frontend_stale()
+                rebuilt = None
+                if stale:
+                    rebuilt = self.rebuild_frontend()["rebuilt"]
+                return {"success": True, "plan": plan, "frontend_stale": stale, "frontend_rebuilt": rebuilt}
             operation_id = plan["id"]
             applied = self.apply(operation_id)["journal"]
             if applied.get("state") != "CODE_UPDATED" or applied.get("id") != operation_id:

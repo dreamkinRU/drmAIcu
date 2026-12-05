@@ -143,7 +143,7 @@ export default function App() {
   const prefs = usePrefs();
   const footerH = footerHeightPx(prefs.blocks);
   const activeAgentsCount = agents.filter(a => a.enabled).length;
-  const actionsCount = (patchStats?.pending || 0) + (versionWatch.updateAvailable ? 1 : 0);
+  const actionsCount = (patchStats?.pending || 0) + (versionWatch.updateAvailable ? 1 : 0) + (versionWatch.frontendStale ? 1 : 0);
 
   // === Эффекты ===
   useEffect(() => {
@@ -240,6 +240,9 @@ export default function App() {
         remoteVersion={versionWatch.remoteVersion}
         updateAvailable={versionWatch.updateAvailable}
         frontendStale={versionWatch.frontendStale}
+        onRebuildFrontend={() => void versionWatch.doRebuildFrontend()}
+        rebuildingFrontend={versionWatch.rebuildingFrontend}
+        rebuildResult={versionWatch.rebuildResult}
         onSkipVersion={versionWatch.skipVersion}
         actionsCount={actionsCount}
         incomingBusy={incomingBusy}

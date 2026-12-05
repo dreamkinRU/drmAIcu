@@ -354,13 +354,21 @@ def test_frontend_server_spa_fallback_serves_index_html_not_xml():
     assert 'not path.startswith("api/")' in srv  # /api/* не перехватываем
 
 
-def test_frontend_stale_chip_in_header_when_dist_older_than_head():
+def test_frontend_stale_shown_in_bell_not_as_separate_header_chip():
     i18n = _read("src/i18n.ts")
     assert i18n.count("'shell.frontendStale':") == 2  # ru + en
+    for key in ("shell.rebuildFrontend", "shell.rebuiltOk", "shell.rebuildFailed"):
+        assert i18n.count(f"'{key}':") == 2  # ru + en
     header = _read("src/components/layout/Header.tsx")
-    assert 'data-testid="frontend-stale-chip"' in header and "frontendStale" in header
+    assert 'data-testid="frontend-stale-chip"' not in header  # отдельный бейдж убран
+    assert "frontendStale" in header and "onRebuildFrontend" in header  # прокинуто в колокольчик
+    popover = _read("src/components/layout/OtpRequestsPopover.tsx")
+    assert 'data-testid="bell-frontend-stale"' in popover and 'data-testid="bell-rebuild-frontend"' in popover
+    assert "frontendStale" in popover
+    app = _read("src/App.tsx")
+    assert "versionWatch.frontendStale ? 1 : 0" in app  # stale-фронт учитывается в бейдже колокольчика
     watch = _read("src/hooks/useVersionWatch.ts")
-    assert "frontendStale" in watch and "setFrontendStale" in watch
+    assert "frontendStale" in watch and "setFrontendStale" in watch and "doRebuildFrontend" in watch
 
 
 def test_updates_master_shows_change_summary_and_frontend_stale_attention():
