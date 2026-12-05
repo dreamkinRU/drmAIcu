@@ -564,7 +564,13 @@ export default function App() {
         <div className="fixed right-5 z-50 w-80 rounded-xl border border-emerald-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 + (versionWatch.toastVersion ? 190 : 0) }}>
           <div className="flex items-start justify-between gap-2">
             <div className={`text-sm font-bold ${versionWatch.prToast.checks === 'green' ? 'text-emerald-300' : versionWatch.prToast.checks === 'red' ? 'text-red-300' : 'text-amber-300'}`}>
-              🔀 {versionWatch.prToast.checks === 'green' ? t('toast.prGreen') : versionWatch.prToast.checks === 'red' ? t('shell.prRed') : t('shell.prPending')} · #{versionWatch.prToast.number}
+              🔀 {versionWatch.prToast.checks === 'green' ? t('toast.prGreen') : versionWatch.prToast.checks === 'red' ? t('shell.prRed') : t('shell.prPending')} ·{' '}
+              <a
+                href={`https://github.com/dreamkinRU/drmAIcu/pull/${versionWatch.prToast.number}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:underline"
+              >#{versionWatch.prToast.number}</a>
             </div>
             <button type="button" onClick={versionWatch.dismissPr} className="text-gray-500 hover:text-white text-sm leading-none">
               ✕
