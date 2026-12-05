@@ -19,6 +19,7 @@ export interface PrToast {
 export interface VersionWatch {
   remoteVersion: string | null;
   updateAvailable: boolean;
+  frontendStale: boolean;
   toastVersion: string | null;
   lastCheckAt: number | null;
   unpushedToast: UnpushedToast | null;
@@ -38,6 +39,7 @@ export interface VersionWatch {
 export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatch {
   const [remoteVersion, setRemoteVersion] = useState<string | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [frontendStale, setFrontendStale] = useState(false);
   const [toastVersion, setToastVersion] = useState<string | null>(null);
   const [lastCheckAt, setLastCheckAt] = useState<number | null>(null);
   const [unpushedToast, setUnpushedToast] = useState<UnpushedToast | null>(null);
@@ -61,6 +63,12 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
       setRemoteVersion(remote);
       const available = isUpdateAvailable(versions);
       setUpdateAvailable(available);
+      // dist старше коммита HEAD (после апдейта build не пересобирался) — рассинхрон UI/кода
+      const fe = (versions as { frontend?: { built?: boolean; updated_at?: string | null }; dates?: { installed?: string | null } }).frontend;
+      const installedDate = (versions as { dates?: { installed?: string | null } }).dates?.installed;
+      const feDate = fe?.updated_at ? Date.parse(fe.updated_at) : NaN;
+      const headDate = installedDate ? Date.parse(installedDate) : NaN;
+      setFrontendStale(Boolean(fe?.built && !Number.isNaN(feDate) && !Number.isNaN(headDate) && feDate < headDate - 60000));
       const remoteKey = (versions.behind?.commits?.[0]?.sha) || remote;
       if (remote && available && remoteKey && !toastShownRef.current.has(remoteKey)) {
         toastShownRef.current.add(remoteKey);
@@ -90,6 +98,7 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
   return {
     remoteVersion,
     updateAvailable,
+    frontendStale,
     toastVersion,
     lastCheckAt,
     unpushedToast,

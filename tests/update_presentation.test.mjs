@@ -145,3 +145,16 @@ assert.equal(isUpdateAvailable({ installed: '4.1.15', cached_remote: '4.1.15', b
 assert.equal(isUpdateAvailable({ installed: '4.1.15', cached_remote: '4.1.15', behind: { count: 2, commits: [{ sha: 'abc' }] } }), true);
 assert.equal(isUpdateAvailable({ installed: '4.1.14', cached_remote: '4.1.15', behind: { count: 0 } }), true);
 console.log('isUpdateAvailable assertions passed');
+
+// семвер-сравнение: локально впереди (installed > cached_remote) — НЕ апдейт, никакого «даунгрейда»
+import { compareVersions, versionTuple } from '../src/components/tabs/updatePresentation.ts';
+import { isUpdateAvailable as isUpd } from '../src/components/tabs/updatePresentation.ts';
+assert.equal(compareVersions('4.1.24', '4.1.22'), 1);
+assert.equal(compareVersions('4.1.22', '4.1.24'), -1);
+assert.equal(compareVersions('4.1.24', '4.1.24'), 0);
+assert.equal(compareVersions('4.10.0', '4.9.9'), 1);
+assert.deepEqual(versionTuple('4.1.24'), [4, 1, 24]);
+assert.equal(versionTuple('4.1'), null);
+assert.equal(updateAvailableLabel({installed: '4.1.24', cached_remote: '4.1.22'}), 'нет');
+assert.equal(isUpd({installed: '4.1.24', cached_remote: '4.1.22'}), false);
+assert.equal(isUpd({installed: '4.1.22', cached_remote: '4.1.24'}), true);

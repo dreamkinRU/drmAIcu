@@ -16,6 +16,7 @@ interface HeaderProps {
   version: string | null;
   remoteVersion: string | null;
   updateAvailable: boolean;
+  frontendStale: boolean;
   actionsCount: number;
   incomingBusy: boolean;
   applyingPatch: boolean;
@@ -94,7 +95,7 @@ function DiskCluster() {
 
 export default function Header(props: HeaderProps) {
   const {
-    activeTab, version, remoteVersion, updateAvailable, actionsCount,
+    activeTab, version, remoteVersion, updateAvailable, frontendStale, actionsCount,
     incomingBusy, applyingPatch, lastCheckAt, setActiveTab, onIncomingUpdate,
   } = props;
   const prefs = usePrefs();
@@ -157,6 +158,12 @@ export default function Header(props: HeaderProps) {
           {prefs.blocks.headerVersion && (
             <span className="h-6 px-2 inline-flex items-center rounded-md border border-emerald-500/50 bg-emerald-500/10 text-[10px] font-mono font-bold text-emerald-300" title={version ?? ''}>
               {version ? `v${version}` : '…'}
+            </span>
+          )}
+          {prefs.blocks.headerVersion && frontendStale && (
+            <span data-testid="frontend-stale-chip" title={t('shell.frontendStale')}
+              className="h-6 px-2 inline-flex items-center rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-mono font-bold text-amber-300">
+              ⚠ ui
             </span>
           )}
           <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">

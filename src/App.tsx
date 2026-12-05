@@ -239,6 +239,7 @@ export default function App() {
         version={appVersion}
         remoteVersion={versionWatch.remoteVersion}
         updateAvailable={versionWatch.updateAvailable}
+        frontendStale={versionWatch.frontendStale}
         actionsCount={actionsCount}
         incomingBusy={incomingBusy}
         applyingPatch={applyingPatch}
