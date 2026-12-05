@@ -24,13 +24,20 @@ if %errorlevel% neq 0 (
     pause
     exit /b 1
 )
-if not exist "dist\index.html" (
+set "BUILD_NEEDED=1"
+if exist "dist\index.html" (
+    powershell -NoProfile -NonInteractive -Command "$d=(Get-Item 'dist\index.html').LastWriteTime; $latest=$d; Get-ChildItem -Recurse -File -Path 'src' -ErrorAction SilentlyContinue | ForEach-Object { if ($_.LastWriteTime -gt $latest) { $latest=$_.LastWriteTime } }; foreach ($f in 'package.json','package-lock.json','vite.config.js','index.html','vite-rollback-plugin.js') { if (Test-Path $f) { $t=(Get-Item $f).LastWriteTime; if ($t -gt $latest) { $latest=$t } } }; if ($latest -gt $d) { exit 1 } else { exit 0 }"
+    if !errorlevel! equ 0 set "BUILD_NEEDED=0"
+)
+if !BUILD_NEEDED!==1 (
     echo [INFO] Building production frontend...
-    call npm ci --no-audit --no-fund
-    if !errorlevel! neq 0 (
-        echo [ERROR] npm ci failed. Stop other drmAIcu instances and pause cloud sync.
-        pause
-        exit /b 1
+    if not exist "dist\index.html" (
+        call npm ci --no-audit --no-fund
+        if !errorlevel! neq 0 (
+            echo [ERROR] npm ci failed. Stop other drmAIcu instances and pause cloud sync.
+            pause
+            exit /b 1
+        )
     )
     call npm run build
     if !errorlevel! neq 0 (
