@@ -191,6 +191,14 @@ def _process_lock():
         except OSError as exc:
             raise UpdateError("Другая операция обновления или блокировка файла. Путь исправления: завершите другую операцию и повторите запрос.", "update_locked", 423) from exc
         try:
+            # Stamp the holder (pid) so the panel can show which agent/process owns the update lock.
+            holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
+            holder_tmp = holder_path + ".tmp"
+            with open(holder_tmp, "w", encoding="utf-8", newline="\n") as holder:
+                holder.write(json.dumps({"pid": os.getpid(), "acquired_at": _now()}, ensure_ascii=False))
+                holder.flush()
+                os.fsync(holder.fileno())
+            os.replace(holder_tmp, holder_path)
             yield
         finally:
             stream.seek(0)
@@ -198,6 +206,40 @@ def _process_lock():
                 msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+def _lock_holder():
+    """Read-only: which process currently holds the update operation lock, or None."""
+    lock_path = os.path.join(_JOURNAL_DIR, "operation.lock")
+    try:
+        stream = open(lock_path, "a+b")
+    except OSError:
+        return None
+    try:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                return None
+            import fcntl
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+            return None
+        except (OSError, ImportError):
+            pass
+    finally:
+        stream.close()
+    holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
+    try:
+        with open(holder_path, "r", encoding="utf-8") as holder:
+            data = json.load(holder)
+    except (OSError, ValueError):
+        return None
+    pid = data.get("pid") if isinstance(data, dict) else None
+    if not isinstance(pid, int) or isinstance(pid, bool):
+        return None
+    return {"pid": pid, "acquired_at": data.get("acquired_at")}
 
 
 def _replace_journal(temp, destination):
@@ -1342,7 +1384,7 @@ class UpdateManager:
                 journal["restart_verified_at"] = _now()
                 _save_journal(journal)
                 _archive_terminal(journal)
-            return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts()}
+            return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
 
     def diagnostics(self):
         """Структурированная диагностика: только безопасные поля, без сырого вывода команд и секретов.
@@ -1393,6 +1435,7 @@ class UpdateManager:
         diagnostics["lock"] = {
             "path": os.path.relpath(lock_path, BASE).replace(os.sep, "/"),
             "present": os.path.exists(lock_path),
+            "holder": _lock_holder(),
         }
         try:
             history_dir = os.path.join(_JOURNAL_DIR, "history")
@@ -1553,6 +1596,9 @@ class UpdateManager:
             plan["migration_files"] = migrations
             if migrations:
                 plan["blockers"].append("Обнаружены файлы миграций БД; требуется отдельная проверка миграций до обновления.")
+            if journal.get("state") == "CHECKED" and journal.get("id") and journal["id"] != plan["id"]:
+                # Другой агент уже сформировал план обновления — фиксируем, что он заменён.
+                plan["superseded_operation_id"] = journal["id"]
             _archive_terminal(journal)
             journal = plan
             _save_journal(journal)
@@ -1588,6 +1634,16 @@ class UpdateManager:
             _validate_official_remote(remote)
             if (branch, upstream, remote, remote_branch) != (journal.get("branch"), journal.get("upstream"), journal.get("remote"), journal.get("remote_branch")) or _git_operation_in_progress():
                 raise UpdateError("Ветка или состояние Git изменились. Повторите проверку.", "plan_stale")
+            # Конкурентные агенты: под lock сверяем план с актуальным состоянием origin,
+            # чтобы не применить устаревшую версию поверх свежего мастера.
+            _git_ok(["fetch", "--no-tags", remote], _TIMEOUT)
+            fresh_remote_head = _git_ok(["rev-parse", "--verify", "refs/remotes/%s/%s" % (remote, remote_branch)])
+            if fresh_remote_head != journal.get("remote_head"):
+                raise UpdateError(
+                    "Целевая версия в плане устарела: origin/%s ушёл вперёд (%s != %s). Повторите проверку обновлений." % (remote_branch, fresh_remote_head[:12], str(journal.get("remote_head"))[:12]),
+                    "remote_moved", 409,
+                    details={"plan_remote_head": journal.get("remote_head"), "actual_remote_head": fresh_remote_head},
+                )
             if _git_ok(["rev-parse", "HEAD"]) != journal.get("old_head"):
                 raise UpdateError("HEAD изменился после проверки. Повторите шаг 1.", "plan_stale")
             current_status = _status_fingerprint()

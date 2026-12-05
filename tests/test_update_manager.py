@@ -522,3 +522,35 @@ def test_report_preserves_structured_diagnostic_not_raw_output(git_fixture):
     assert item["diagnostic"] == "EPERM"
     assert item["code"] == 1
     assert "stderr" not in item
+
+
+def test_apply_rejects_stale_plan_when_remote_moved(git_fixture):
+    work = git_fixture
+    seed = work.parent / "seed"
+    plan = updater.manager.check()["plan"]
+    head_before = _git(work, "rev-parse", "HEAD")
+    (seed / "late.txt").write_text("late incoming\n", encoding="utf-8")
+    _commit(seed, "late remote update")
+    _git(seed, "push", "origin", "main")
+    with pytest.raises(updater.UpdateError) as error:
+        updater.manager.apply(plan["id"])
+    assert error.value.code == "remote_moved"
+    assert error.value.details["plan_remote_head"] == plan["remote_head"]
+    assert error.value.details["actual_remote_head"] != plan["remote_head"]
+    assert _git(work, "rev-parse", "HEAD") == head_before
+    recheck = updater.manager.check()["plan"]
+    assert recheck["remote_head"] == error.value.details["actual_remote_head"]
+
+
+def test_check_marks_superseded_plan_from_other_agent(git_fixture):
+    first = updater.manager.check()["plan"]
+    assert "superseded_operation_id" not in first
+    second = updater.manager.check()["plan"]
+    assert second["superseded_operation_id"] == first["id"]
+
+
+def test_state_reports_lock_holder(git_fixture, monkeypatch):
+    monkeypatch.setattr(updater.os, "getpid", lambda: 424242)
+    result = updater.manager.state()
+    assert result["lock_holder"]["pid"] == 424242
+    assert updater._lock_holder() is None
