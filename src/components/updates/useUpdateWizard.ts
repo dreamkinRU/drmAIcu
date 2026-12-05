@@ -75,6 +75,7 @@ export interface UseUpdateWizard {
   environmentRepair: boolean;
   canPrepare: boolean;
   canRecover: boolean;
+  recover: () => Promise<void>;
   steps: UpdateStepView[];
   latestReport: UpdateHistoryRecord | null;
   refresh: () => Promise<void>;
@@ -287,6 +288,10 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
   const environmentRepair = state === 'UPDATE_NEEDS_REPAIR' && journal?.local_changes_restored === true;
   const canPrepare = state === 'CODE_UPDATED' || environmentRepair;
   const canRecover = !environmentRepair && ['APPLYING', 'RECOVERY_REQUIRED', 'UPDATE_NEEDS_REPAIR', 'RESTORING', 'PREPARING'].includes(state);
+  const recover = async () => {
+    if (!journal?.id) return;
+    await run('/api/updates/recover', journal.id);
+  };
   // R-170/UPD-08: CHECKED + behind=0 (входящих обновлений нет) — шаг 2/3 не active, а pending
   const nothingToApply = state === 'CHECKED' && (journal?.behind ?? 0) === 0;
   const steps = updateSteps(state, nothingToApply);
@@ -304,6 +309,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
     journal, versions, updateAvailable, diagnostics, patchesOverview, versionError, versionErrorDetail,
     busy, history, progress, activity, error, networkError, canRetry, retry, confirmed, setConfirmed, restarting, loaded, copyStatus,
     live, state, canCheck, upToDate, localOnly, canApply, environmentRepair, canPrepare, canRecover,
+    recover,
     steps, latestReport, refresh, run, restart, copyReport,
   };
 }
