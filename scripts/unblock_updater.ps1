@@ -32,10 +32,11 @@ $Headers = @{ Origin = 'http://127.0.0.1:8080'; Accept = 'application/json' }
 $LogDir = Join-Path $Repo 'logs'
 if (-not (Test-Path $LogDir)) { $null = New-Item -ItemType Directory -Path $LogDir -Force }
 $Log = Join-Path $LogDir ('unblock-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+$script:Sw = [System.Diagnostics.Stopwatch]::StartNew()
 
 function Say {
     param([string]$Level, [string]$Message)
-    $line = '[{0}] {1,-4} {2}' -f (Get-Date -Format 'HH:mm:ss'), $Level, $Message
+    $line = '[{0}] {1,-4} [+{2}s] {3}' -f (Get-Date -Format 'HH:mm:ss'), $Level, ([Math]::Round($script:Sw.Elapsed.TotalSeconds, 1)), $Message
     Write-Host $line
     Add-Content -LiteralPath $Log -Value $line -Encoding ASCII
 }
@@ -43,14 +44,22 @@ function Run {
     # Out is ALWAYS a flat string; the returned object never contains itself or any other object.
     param([string]$Exe, [string[]]$Arguments, [string]$WorkDir = $Repo)
     $saved = (Get-Location).Path
+    $t0 = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         Set-Location -LiteralPath $WorkDir
         $out = & $Exe @Arguments 2>&1
         $flat = ((@($out) | ForEach-Object { [string]$_ }) -join "`n")
-        return @([pscustomobject]@{ Code = [int]$LASTEXITCODE; Out = [string]$flat })
+        $res = @([pscustomobject]@{ Code = [int]$LASTEXITCODE; Out = [string]$flat })
     }
-    catch { return @([pscustomobject]@{ Code = -1; Out = [string]$_.Exception.Message }) }
-    finally { Set-Location -LiteralPath $saved }
+    catch { $res = @([pscustomobject]@{ Code = -1; Out = [string]$_.Exception.Message }) }
+    finally {
+        Set-Location -LiteralPath $saved
+        $t0.Stop()
+        if ($t0.Elapsed.TotalSeconds -ge 1) {
+            Say 'SLOW' ($Exe + ' ' + ($Arguments -join ' ') + ' took ' + [Math]::Round($t0.Elapsed.TotalSeconds, 1) + 's code=' + $res[0].Code)
+        }
+    }
+    return $res
 }
 function Git { param([string[]]$Arguments) Run -Exe 'git' -Arguments (@('-C', $Repo) + $Arguments) | Select-Object -First 1 }
 function Format-Run {
@@ -112,6 +121,7 @@ if ($DryRun) { Say 'INFO' 'DRY RUN: nothing is changed' }
 
 Say 'STEP' 'diagnostics'
 # local checks first (sub-second): HEAD + dirty count print BEFORE any network call
+Say 'INFO' 'diag: local git (rev-parse HEAD, status --porcelain)'
 $headR = Git @('rev-parse', 'HEAD')
 $head = ([string]$headR.Out).Trim()
 $dirtyR = Git @('status', '--porcelain')
@@ -119,18 +129,20 @@ $dirty = @(([string]$dirtyR.Out) -split "`n" | Where-Object { $_.Trim() })
 Say 'INFO' ('HEAD ' + (Short $head 12) + '  [' + (Format-Run $headR) + ']')
 Say 'INFO' ('git changes: ' + $dirty.Count)
 if ($DryRun -or $NoFetch) {
-    Say 'INFO' ('fetch skipped (' + $(if ($DryRun) { 'DRY RUN' } else { 'NoFetch' }) + ') - using cached origin/main')
+    Say 'INFO' ('diag: fetch skipped (' + $(if ($DryRun) { 'DRY RUN' } else { 'NoFetch' }) + ') - using cached origin/main')
 }
 else {
-    Say 'INFO' 'git fetch --no-tags origin (network - the only slow step)...'
+    Say 'INFO' 'diag: git fetch --no-tags origin (network - the only slow step)...'
     $fetchR = Git @('fetch', '--no-tags', 'origin')
     if ($fetchR.Code -ne 0) { Say 'WARN' ('fetch failed: ' + (Format-Run $fetchR) + ' - falling back to cached origin/main') }
 }
+Say 'INFO' 'diag: origin/main + ahead/behind (local)'
 $originR = Git @('rev-parse', '--verify', 'origin/main')
 $origin = ([string]$originR.Out).Trim()
 $countsR = Git @('rev-list', '--left-right', '--count', 'HEAD...origin/main')
 $counts = ([string]$countsR.Out).Trim()
 Say 'INFO' ('origin/main ' + (Short $origin 12) + ' | diff(ahead/behind) ' + $counts + '  [' + (Format-Run $countsR) + ']')
+Say 'INFO' 'diag: journal'
 $journalPath = Join-Path $Repo 'data\updater\journal.json'
 if (Test-Path $journalPath) {
     try {
@@ -140,6 +152,7 @@ if (Test-Path $journalPath) {
     catch { Say 'WARN' ('cannot parse journal: ' + $_.Exception.Message) }
 }
 else { Say 'INFO' 'journal: absent' }
+Say 'INFO' 'diag: ports :8080/:5173 (netstat -ano)'
 $owners = PortOwners
 foreach ($port in @($owners.Keys)) { Say 'INFO' ('port :' + $port + ' pid ' + (@($owners[$port]) -join ',')) }
 
