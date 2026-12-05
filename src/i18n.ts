@@ -219,6 +219,11 @@ const ru: Record<string, string> = {
   'block.footerMetrics': 'Ряд метрик в подвале',
   'block.footerStatus': 'Ряд статуса в подвале',
   'settings.appearanceOnly': 'Только внешний вид: работа программы не меняется',
+  'settings.timers': 'Таймеры обновлений',
+  'settings.timersHint': 'Таймаут опроса версий — в мастере обновлений; кеш влитых PR — на сервере (data/updater/settings.json).',
+  'settings.overviewPollTimeoutSec': 'Таймаут опроса версий',
+  'settings.mergedPrCacheSec': 'Кеш списка влитых PR',
+  'settings.saved': 'Сохранено',
 };
 
 const en: Record<string, string> = {
@@ -440,6 +445,11 @@ const en: Record<string, string> = {
   'block.footerMetrics': 'Metrics row in footer',
   'block.footerStatus': 'Status row in footer',
   'settings.appearanceOnly': 'Appearance only: program behavior is unchanged',
+  'settings.timers': 'Update timers',
+  'settings.timersHint': 'Version poll timeout — in the update wizard; merged PR cache — on the server (data/updater/settings.json).',
+  'settings.overviewPollTimeoutSec': 'Version poll timeout',
+  'settings.mergedPrCacheSec': 'Merged PR list cache',
+  'settings.saved': 'Saved',
 };
 
 const RU_TAB_NAMES: Record<string, string> = {
