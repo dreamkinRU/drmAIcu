@@ -313,6 +313,16 @@ def test_providers_local_disk_scan_button_and_results_panel():
     assert "def scan_local_models" in scanner and "def diagnose" in scanner and "def probe_local_servers" in scanner
 
 
+def test_tab_names_ru_stay_russian_regression_d14d4f8():
+    i18n = _read("src/i18n.ts")
+    assert "RU_TAB_NAMES" in i18n
+    assert "ru['tab.' + id] = RU_TAB_NAMES[id] ?? name" in i18n  # ru не перезаписывается английским
+    assert "ru['tab.' + id] = name;" not in i18n
+    ru_block = i18n.split("const RU_TAB_NAMES")[1].split("};")[0]
+    assert "providers: 'Провайдеры'" in ru_block and "tasks: 'Задачи'" in ru_block
+    assert "project: 'Файлы'" in ru_block and "updates: 'Обновление'" in ru_block
+
+
 def test_otp_exp_countdown_in_bell_popover_only():
     i18n = _read("src/i18n.ts")
     assert i18n.count("'otp.expLeft':") == 2  # ru + en
