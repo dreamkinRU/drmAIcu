@@ -14,6 +14,8 @@ import type {
 } from '../../types';
 import { operationActivityLabel, updateAvailableLabel, updateSteps } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
+import { getPrefs } from '../../utils/prefs';
+import { session } from '../../utils/storage';
 
 async function callUpdate(path: string, operationId?: string, manualConfirmation = false): Promise<UpdateStateResponse> {
   const response = await fetch(path, {
@@ -86,12 +88,35 @@ export interface UseUpdateWizard {
 
 const NO_INCOMING_BLOCKER = 'Нет входящих коммитов для обновления.';
 
+//Кеш последних актуальных данных в sessionStorage: переживает перезагрузку страницы,
+//поэтому таблицы мастера не пустые, пока грузятся свежие данные с сервера.
+const OVERVIEW_CACHE_KEY = 'drmUpdateOverviewCache';
+const JOURNAL_CACHE_KEY = 'drmUpdateJournalCache';
+const HISTORY_CACHE_KEY = 'drmUpdateHistoryCache';
+
+interface OverviewCache {
+  versions: UpdateVersions;
+  diagnostics: UpdateDiagnostics | null;
+  patches: UpdatePatchesOverview | null;
+  updateAvailable: boolean;
+  savedAt: number;
+}
+
+function readCache<T>(key: string): T | null {
+  try {
+    const raw = session.get(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseUpdateWizardProps): UseUpdateWizard {
-  const [journal, setJournal] = useState<UpdateJournal | null>(null);
-  const [versions, setVersions] = useState<UpdateVersions | null>(null);
-  const [updateAvailable, setUpdateAvailable] = useState<boolean | null>(null);
-  const [diagnostics, setDiagnostics] = useState<UpdateDiagnostics | null>(null);
-  const [patchesOverview, setPatchesOverview] = useState<UpdatePatchesOverview | null>(null);
+  const [journal, setJournal] = useState<UpdateJournal | null>(() => readCache<UpdateJournal | null>(JOURNAL_CACHE_KEY) ?? null);
+  const [versions, setVersions] = useState<UpdateVersions | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.versions ?? null);
+  const [updateAvailable, setUpdateAvailable] = useState<boolean | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.updateAvailable ?? null);
+  const [diagnostics, setDiagnostics] = useState<UpdateDiagnostics | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.diagnostics ?? null);
+  const [patchesOverview, setPatchesOverview] = useState<UpdatePatchesOverview | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.patches ?? null);
   const [versionError, setVersionError] = useState(false);
   const [versionErrorDetail, setVersionErrorDetail] = useState('');
   const versionFailRef = useRef(0);
@@ -101,7 +126,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
     let timer: number;
     async function poll() {
       try {
-        const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+        const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(getPrefs().updatesOverviewPollTimeoutSec * 1000) });
         const data = (await response.json()) as UpdateOverviewResponse;
         const overview: UpdateOverview | undefined = data?.overview;
         if (!response.ok || !data.success || !overview?.versions) {
@@ -109,14 +134,20 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
           throw new Error(reason);
         }
         if (!stopped) {
+          const ua = typeof overview.update_available === 'boolean'
+            ? overview.update_available
+            : updateAvailableLabel(overview.versions) === 'да';
           setVersions(overview.versions);
           setDiagnostics(overview.diagnostics || null);
           setPatchesOverview(overview.patches || null);
-          setUpdateAvailable(
-            typeof overview.update_available === 'boolean'
-              ? overview.update_available
-              : updateAvailableLabel(overview.versions) === 'да',
-          );
+          setUpdateAvailable(ua);
+          session.set(OVERVIEW_CACHE_KEY, JSON.stringify({
+            versions: overview.versions,
+            diagnostics: overview.diagnostics || null,
+            patches: overview.patches || null,
+            updateAvailable: ua,
+            savedAt: Date.now(),
+          } satisfies OverviewCache));
           versionFailRef.current = 0;
           setVersionError(false);
           setVersionErrorDetail('');
@@ -134,7 +165,10 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [visible]);
   const [busy, setBusy] = useState(false);
-  const [history, setHistory] = useState<UpdateHistoryRecord[]>([]);
+  const [history, setHistory] = useState<UpdateHistoryRecord[]>(() => {
+    const h = readCache<UpdateHistoryRecord[]>(HISTORY_CACHE_KEY);
+    return Array.isArray(h) ? h : [];
+  });
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [activity, setActivity] = useState('');
   const [error, setError] = useState('');
@@ -153,6 +187,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
     try {
       const result = await callUpdate('/api/updates/state');
       setJournal(result.journal || null);
+      session.set(JOURNAL_CACHE_KEY, JSON.stringify(result.journal || null));
       setLoaded(true);
     } catch (e: any) {
       setNetworkError(isNetworkFailure(e));
@@ -164,7 +199,10 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
     try {
       const r = await fetch('/api/updates/history');
       const data = (await r.json()) as UpdateHistoryResponse;
-      if (r.ok && Array.isArray(data.history)) setHistory(data.history);
+      if (r.ok && Array.isArray(data.history)) {
+        setHistory(data.history);
+        session.set(HISTORY_CACHE_KEY, JSON.stringify(data.history));
+      }
     } catch { /* old server or restart; keep existing records */ }
   }, []);
   useEffect(() => { if (visible && !running.current && !restarting && incomingRequest === consumedRequest.current) { void refresh(); void refreshHistory(); } }, [visible, refresh, refreshHistory]);

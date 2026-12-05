@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from core.updater.manager import UpdateError, manager
+from core.updater.manager import UpdateError, manager, get_updater_settings, set_updater_settings
 
 router = APIRouter()
 
@@ -81,6 +81,29 @@ def update_state(request: Request):
     try:
         _check_local_browser_request(request, require_origin=False)
         return JSONResponse(manager.state())
+    except Exception as exc:
+        return _error(exc)
+
+
+@router.get("/api/updates/settings")
+def update_settings_get(request: Request):
+    try:
+        _check_local_browser_request(request, require_origin=False)
+        return JSONResponse({"success": True, "settings": get_updater_settings()}, headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        return _error(exc)
+
+
+@router.post("/api/updates/settings")
+async def update_settings_post(request: Request):
+    try:
+        _check_local_browser_request(request)
+        body = await request.json()
+        updates = body.get("settings") if isinstance(body, dict) else None
+        if not isinstance(updates, dict):
+            raise UpdateError("Некорректное тело запроса: ожидается {settings: {...}}.", "invalid_settings", 422)
+        saved = set_updater_settings(updates)
+        return JSONResponse({"success": True, "settings": saved})
     except Exception as exc:
         return _error(exc)
 

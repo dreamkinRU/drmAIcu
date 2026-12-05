@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import Modal from '../ui/Modal';
 import { t } from '../../i18n';
 import { usePrefs, updatePrefs, type Lang, type Theme, type ViewMode, type UiBlocks } from '../../utils/prefs';
@@ -40,8 +41,72 @@ function RadioRow({ label, options, value, onChange }: {
   );
 }
 
+function NumberSetting({ label, hint, value, min, max, onCommit }: {
+  label: string;
+  hint?: string;
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => { setDraft(String(value)); }, [value]);
+  return (
+    <div>
+      <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">{label}</div>
+      <div className="flex items-center gap-2">
+        <input
+          type="number"
+          min={min}
+          max={max}
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onBlur={() => {
+            const n = Number(draft);
+            if (Number.isFinite(n) && n >= min && n <= max && n !== value) onCommit(n);
+            else setDraft(String(value));
+          }}
+          onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+          className="w-24 bg-gray-800/60 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-200 outline-none focus:border-cyan-500/60"
+        />
+        <span className="text-xs text-gray-500">с</span>
+      </div>
+      {hint && <p className="text-[11px] text-gray-600 mt-1">{hint}</p>}
+    </div>
+  );
+}
+
 export default function SettingsModal({ open, onClose }: SettingsModalProps) {
   const prefs = usePrefs();
+  const [mergedPrCacheSec, setMergedPrCacheSec] = useState(30);
+  const [timersSaved, setTimersSaved] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setTimersSaved(false);
+    fetch('/api/updates/settings', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        const v = Number(data?.settings?.merged_pr_cache_sec);
+        if (Number.isFinite(v)) setMergedPrCacheSec(v);
+      })
+      .catch(() => { /* backend недоступен — оставляем дефолт */ });
+  }, [open]);
+  const commitMergedPrCache = (sec: number) => {
+    setMergedPrCacheSec(sec);
+    fetch('/api/updates/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: { merged_pr_cache_sec: sec } }),
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        const v = Number(data?.settings?.merged_pr_cache_sec);
+        if (Number.isFinite(v)) setMergedPrCacheSec(v);
+        setTimersSaved(true);
+        window.setTimeout(() => setTimersSaved(false), 2500);
+      })
+      .catch(() => { /* тихо: значение применится при следующем успешном запросе */ });
+  };
   return (
     <Modal isOpen={open} onClose={onClose} title={t('settings.title')} maxWidth="max-w-lg">
       <div className="space-y-5 text-sm">
@@ -104,6 +169,30 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
           />
           <span className="text-xs text-gray-300">{t('settings.railCollapsed')}</span>
         </label>
+
+        <div className="border-t border-gray-800 pt-4 space-y-3">
+          <div>
+            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">{t('settings.timers')}</div>
+            <p className="text-[11px] text-gray-600 mb-2">{t('settings.timersHint')}</p>
+            <div className="flex flex-wrap gap-4">
+              <NumberSetting
+                label={t('settings.overviewPollTimeoutSec')}
+                value={prefs.updatesOverviewPollTimeoutSec}
+                min={3}
+                max={60}
+                onCommit={v => updatePrefs({ updatesOverviewPollTimeoutSec: v })}
+              />
+              <NumberSetting
+                label={t('settings.mergedPrCacheSec')}
+                value={mergedPrCacheSec}
+                min={5}
+                max={600}
+                onCommit={commitMergedPrCache}
+              />
+            </div>
+            {timersSaved && <p className="text-[11px] text-emerald-300 mt-1.5">{t('settings.saved')}</p>}
+          </div>
+        </div>
       </div>
     </Modal>
   );

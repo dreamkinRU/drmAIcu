@@ -21,6 +21,7 @@ export interface UiPrefs {
   view: ViewMode;
   railCollapsed: boolean;
   railWidth: number;
+  updatesOverviewPollTimeoutSec: number;
   blocks: UiBlocks;
 }
 
@@ -30,6 +31,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   view: 'comfort',
   railCollapsed: false,
   railWidth: 240,
+  updatesOverviewPollTimeoutSec: 10,
   blocks: {
     rail: true,
     headerDisks: true,
@@ -53,6 +55,9 @@ function loadPrefs(): UiPrefs {
     };
     if (typeof merged.railWidth !== 'number' || !(merged.railWidth >= 56 && merged.railWidth <= 420)) {
       merged.railWidth = DEFAULT_PREFS.railWidth;
+    }
+    if (typeof merged.updatesOverviewPollTimeoutSec !== 'number' || !(merged.updatesOverviewPollTimeoutSec >= 3 && merged.updatesOverviewPollTimeoutSec <= 60)) {
+      merged.updatesOverviewPollTimeoutSec = DEFAULT_PREFS.updatesOverviewPollTimeoutSec;
     }
     return merged;
   } catch {

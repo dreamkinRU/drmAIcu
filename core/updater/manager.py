@@ -40,6 +40,9 @@ _MERGED_PR_MIN_INTERVAL = 30.0
 _REPO_SLUG = _ALLOWED_REMOTE_PATH.lstrip("/").removesuffix(".git")
 _JOURNAL_DIR = os.path.join(BASE, "data", "updater")
 _JOURNAL_PATH = os.path.join(_JOURNAL_DIR, "journal.json")
+_SETTINGS_PATH = os.path.join(_JOURNAL_DIR, "settings.json")
+_SETTINGS_DEFAULTS = {"merged_pr_cache_sec": 30.0}
+_SETTINGS_BOUNDS = {"merged_pr_cache_sec": (5.0, 600.0)}
 _TIMEOUT = 180
 _BACKUP_TIMEOUT = 600
 _PARK_THRESHOLD = 32 * 1024 * 1024
@@ -668,6 +671,58 @@ def _open_prs(force=False):
             _PR_CACHE["busy"] = False
 
 
+def _load_settings():
+    """Read-only: data/updater/settings.json merged over defaults. Never raises."""
+    out = dict(_SETTINGS_DEFAULTS)
+    try:
+        with open(_SETTINGS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            for key in _SETTINGS_DEFAULTS:
+                if key in data:
+                    out[key] = data[key]
+    except Exception:
+        pass
+    return out
+
+
+def _merged_pr_min_interval():
+    """Cache TTL for _merged_prs, clamped to _SETTINGS_BOUNDS. Live-read from settings.json."""
+    lo, hi = _SETTINGS_BOUNDS["merged_pr_cache_sec"]
+    try:
+        return max(lo, min(hi, float(_load_settings().get("merged_pr_cache_sec", _MERGED_PR_MIN_INTERVAL))))
+    except (TypeError, ValueError):
+        return _MERGED_PR_MIN_INTERVAL
+
+
+def get_updater_settings():
+    return _load_settings()
+
+
+def set_updater_settings(updates):
+    """Validate + atomically persist updater settings. Raises UpdateError on bad input."""
+    if not isinstance(updates, dict):
+        raise UpdateError("Некорректные настройки апдейтера.", "invalid_settings", 422)
+    merged = _load_settings()
+    for key, value in updates.items():
+        if key not in _SETTINGS_DEFAULTS:
+            raise UpdateError("Неизвестная настройка апдейтера: %s" % key, "invalid_settings", 422)
+        lo, hi = _SETTINGS_BOUNDS[key]
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            raise UpdateError("Настройка %s должна быть числом." % key, "invalid_settings", 422)
+        if not (lo <= num <= hi):
+            raise UpdateError("Настройка %s должна быть в диапазоне %g..%g." % (key, lo, hi), "invalid_settings", 422)
+        merged[key] = num
+    os.makedirs(_JOURNAL_DIR, exist_ok=True)
+    tmp_path = _SETTINGS_PATH + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, _SETTINGS_PATH)
+    return merged
+
+
 def _merged_prs(limit=12):
     """Read-only: recent merge-commits on origin/main parsed as merged PRs (#N + subject).
     Each entry gets `applied` = merge-commit is an ancestor of local HEAD (i.e. really
@@ -677,7 +732,7 @@ def _merged_prs(limit=12):
     if limit == 12:
         now = time.monotonic()
         cached = _MERGED_PR_CACHE["data"]
-        if cached is not None and (now - _MERGED_PR_CACHE["ts"]) < _MERGED_PR_MIN_INTERVAL:
+        if cached is not None and (now - _MERGED_PR_CACHE["ts"]) < _merged_pr_min_interval():
             return cached
     try:
         out = _git_ok(["log", "--merges", "--format=%H%x1f%cI%x1f%s", "-n", "40", "refs/remotes/origin/main"], timeout=10)
