@@ -744,6 +744,8 @@ export interface MergedPr {
   subject?: string;
   /** merge-коммит является предком локального HEAD (реально применён локально, а не только на GitHub); null при ошибке проверки. */
   applied?: boolean | null;
+  /** Дата merge-коммита (ISO), если удалось прочитать из git log. */
+  date?: string | null;
 }
 
 export interface UpdateVersions {

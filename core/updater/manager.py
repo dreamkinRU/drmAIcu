@@ -338,8 +338,11 @@ def _archive_terminal(journal):
     os.makedirs(directory, exist_ok=True)
     destination = os.path.join(directory, operation_id + ".json")
     record = {key: journal.get(key) for key in (
-        "id", "state", "created_at", "updated_at", "old_head", "remote_head",
-        "current_version", "target_version", "backup_ref")}
+        "id", "state", "created_at", "updated_at", "old_head", "remote_head", "new_head",
+        "current_version", "target_version", "backup_ref", "backup_verified",
+        "local_changes", "local_changes_restored", "restart_required", "restart_verified_at",
+        "error", "error_code", "note",
+        "started_at", "finished_at", "duration_seconds")}
     record["report_schema"] = 2
     for key in ("current_version", "target_version"):
         if not record.get(key):
@@ -668,7 +671,7 @@ def _merged_prs(limit=12):
     Each entry gets `applied` = merge-commit is an ancestor of local HEAD (i.e. really
     installed locally, not just on GitHub). Never raises (any failure -> [])."""
     try:
-        out = _git_ok(["log", "--merges", "--format=%H%x1f%s", "-n", "40", "refs/remotes/origin/main"], timeout=10)
+        out = _git_ok(["log", "--merges", "--format=%H%x1f%cI%x1f%s", "-n", "40", "refs/remotes/origin/main"], timeout=10)
     except Exception:
         return []
     prs = []
@@ -676,7 +679,8 @@ def _merged_prs(limit=12):
         line = line.strip()
         if not line:
             continue
-        sha, _, subject = line.partition("\x1f")
+        sha, _, rest = line.partition("\x1f")
+        commit_date, _, subject = rest.partition("\x1f")
         m = re.search(r"[Mm]erge (?:PR|pull request) #(\d+)", subject)
         if not m:
             continue
@@ -686,7 +690,7 @@ def _merged_prs(limit=12):
             applied = True
         except Exception:
             applied = False
-        prs.append({"number": int(m.group(1)), "sha": sha[:12], "subject": subject[:200], "applied": applied})
+        prs.append({"number": int(m.group(1)), "sha": sha[:12], "subject": subject[:200], "applied": applied, "date": commit_date[:19] or None})
         if len(prs) >= limit:
             break
     return prs

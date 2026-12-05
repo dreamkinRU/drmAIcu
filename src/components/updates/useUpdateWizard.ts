@@ -52,6 +52,7 @@ export interface UseUpdateWizard {
   diagnostics: UpdateDiagnostics | null;
   patchesOverview: UpdatePatchesOverview | null;
   versionError: boolean;
+  versionErrorDetail: string;
   busy: boolean;
   history: UpdateHistoryRecord[];
   progress: UpdateProgress | null;
@@ -91,6 +92,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
   const [diagnostics, setDiagnostics] = useState<UpdateDiagnostics | null>(null);
   const [patchesOverview, setPatchesOverview] = useState<UpdatePatchesOverview | null>(null);
   const [versionError, setVersionError] = useState(false);
+  const [versionErrorDetail, setVersionErrorDetail] = useState('');
   const versionFailRef = useRef(0);
   useEffect(() => {
     if (!visible) return;
@@ -101,7 +103,10 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
         const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         const data = (await response.json()) as UpdateOverviewResponse;
         const overview: UpdateOverview | undefined = data?.overview;
-        if (!response.ok || !data.success || !overview?.versions) throw new Error('overview unavailable');
+        if (!response.ok || !data.success || !overview?.versions) {
+          const reason = (data as { error?: string })?.error || `HTTP ${response.status}`;
+          throw new Error(reason);
+        }
         if (!stopped) {
           setVersions(overview.versions);
           setDiagnostics(overview.diagnostics || null);
@@ -113,10 +118,14 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
           );
           versionFailRef.current = 0;
           setVersionError(false);
+          setVersionErrorDetail('');
         }
-      } catch {
+      } catch (err) {
         versionFailRef.current += 1;
-        if (!stopped && versionFailRef.current >= 2) setVersionError(true);
+        if (!stopped && versionFailRef.current >= 2) {
+          setVersionError(true);
+          setVersionErrorDetail(err instanceof Error ? err.message : 'overview unavailable');
+        }
       }
       if (!stopped) timer = window.setTimeout(poll, 2000);
     }
@@ -292,7 +301,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
   }, []);
 
   return {
-    journal, versions, updateAvailable, diagnostics, patchesOverview, versionError,
+    journal, versions, updateAvailable, diagnostics, patchesOverview, versionError, versionErrorDetail,
     busy, history, progress, activity, error, networkError, canRetry, retry, confirmed, setConfirmed, restarting, loaded, copyStatus,
     live, state, canCheck, upToDate, localOnly, canApply, environmentRepair, canPrepare, canRecover,
     steps, latestReport, refresh, run, restart, copyReport,

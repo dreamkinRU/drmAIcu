@@ -61,6 +61,7 @@ export default function UpdateHeader({
   appVersion,
   journal,
   versionError,
+  versionErrorDetail,
   diagnostics,
   busy,
   restarting,
@@ -82,6 +83,7 @@ export default function UpdateHeader({
   appVersion: string | null;
   journal: UpdateJournal | null;
   versionError: boolean;
+  versionErrorDetail?: string;
   diagnostics: UpdateDiagnostics | null;
   busy: boolean;
   restarting: boolean;
@@ -425,7 +427,7 @@ export default function UpdateHeader({
 
 
       <div className="flex items-baseline justify-between gap-3">
-      {versionError && <p role="status" className="ml-auto text-right text-xs text-amber-300">{t('shell.versionError')}</p>}
+      {versionError && <p role="status" className="ml-auto text-right text-xs text-amber-300">{t('shell.versionError')}{versionErrorDetail ? ` · ${versionErrorDetail}` : ''}</p>}
       </div>
       {showProgress && <div role="status" className="text-sm text-cyan-200">
         {activeStepLabel(progress?.active_step, activity)}
