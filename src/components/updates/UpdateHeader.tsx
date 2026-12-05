@@ -152,6 +152,15 @@ export default function UpdateHeader({
   if (versions?.running && versions?.installed && versions.running !== versions.installed) {
     attention.push(t('shell.attnVersionMismatch').replace('{running}', versions.running).replace('{installed}', versions.installed));
   }
+  // dist старше коммита HEAD — фронт не пересобран после обновления
+  {
+    const fe = versions?.frontend;
+    const feDate = fe?.updated_at ? Date.parse(fe.updated_at) : NaN;
+    const headDate = versions?.dates?.installed ? Date.parse(versions.dates.installed) : NaN;
+    if (fe?.built && !Number.isNaN(feDate) && !Number.isNaN(headDate) && feDate < headDate - 60000) {
+      attention.push(t('shell.attnFrontendStale'));
+    }
+  }
 
   return (
     <div data-testid="updates-master" className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-gray-900 to-gray-950 p-4 space-y-3">
@@ -199,6 +208,23 @@ export default function UpdateHeader({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+          {state === 'CHECKED' && (journal?.change_summary?.files?.length ?? 0) > 0 && (
+            <div className="pt-1" data-testid="updates-change-summary">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                {t('shell.changeFiles').replace('{n}', String(journal?.change_summary?.files?.length ?? 0))}
+              </div>
+              <div className="mt-1 space-y-0.5 max-h-24 overflow-y-auto">
+                {(journal?.change_summary?.files || []).slice(0, 8).map(f => (
+                  <div key={f} className="text-[11px] font-mono text-gray-500 truncate" title={f}>{f}</div>
+                ))}
+              </div>
+              {(journal?.migration_files?.length ?? 0) > 0 && (
+                <div className="mt-1 inline-block px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/10 text-[10px] font-bold text-amber-300">
+                  {t('shell.migrationFiles').replace('{n}', String(journal?.migration_files?.length ?? 0))}
+                </div>
+              )}
             </div>
           )}
           {prs.length > 0 && (

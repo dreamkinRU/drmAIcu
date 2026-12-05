@@ -177,3 +177,28 @@ def test_overview_no_update_when_same_version_and_not_behind(read_only_env, monk
         "unpushed": None, "behind": {"count": 0, "commits": []},
         "open_prs": [], "merged_prs": [], "dates": {}}})
     assert updater.manager.overview()["overview"]["update_available"] is False
+
+
+def test_overview_no_update_when_local_ahead_of_stale_remote(read_only_env, monkeypatch):
+    # регрессия «даунгрейда»: installed 4.1.24 > stale cached_remote 4.1.22 — апдейта нет
+    monkeypatch.setattr(updater, "_patch_overview", lambda: {"available": True})
+    monkeypatch.setattr(updater.manager, "versions", lambda refresh_remote=False: {"success": True, "versions": {
+        "running": updater.RUNNING_VERSION, "installed": "4.1.24", "cached_remote": "4.1.22",
+        "unpushed": None, "behind": {"count": 0, "commits": []},
+        "open_prs": [], "merged_prs": [], "dates": {}}})
+    assert updater.manager.overview()["overview"]["update_available"] is False
+
+
+def test_overview_uses_semver_tuple_compare_not_string_inequality():
+    import io
+    src = io.open(os.path.join(os.path.dirname(updater.__file__), "..", "..", "core", "updater", "manager.py"), encoding="utf-8").read()
+    assert "remote_t > installed_t" in src, "overview должен сравнивать _version_tuple, не строки"
+    assert 'versions.get("installed") != versions.get("cached_remote")' not in src.split("def overview")[1].split("def request_restart")[0]
+
+
+def test_apply_runs_post_merge_py_compile_smoke():
+    import io
+    src = io.open(os.path.join(os.path.dirname(updater.__file__), "..", "..", "core", "updater", "manager.py"), encoding="utf-8").read()
+    apply_block = src.split("def apply(self, operation_id):")[1].split("def prepare(self, operation_id):")[0]
+    assert '"smoke:py_compile"' in apply_block and '"-m", "py_compile"' in apply_block
+    assert '"post_merge_smoke_failed"' in apply_block

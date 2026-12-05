@@ -361,3 +361,12 @@ def test_frontend_stale_chip_in_header_when_dist_older_than_head():
     assert 'data-testid="frontend-stale-chip"' in header and "frontendStale" in header
     watch = _read("src/hooks/useVersionWatch.ts")
     assert "frontendStale" in watch and "setFrontendStale" in watch
+
+
+def test_updates_master_shows_change_summary_and_frontend_stale_attention():
+    i18n = _read("src/i18n.ts")
+    for key in ("shell.attnFrontendStale", "shell.changeFiles", "shell.migrationFiles"):
+        assert i18n.count(f"'{key}':") == 2  # ru + en
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    assert 'data-testid="updates-change-summary"' in header and "change_summary?.files" in header
+    assert "attnFrontendStale" in header and "migration_files" in header
