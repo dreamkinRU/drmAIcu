@@ -7,9 +7,14 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unblock_updater.ps1 -DryRun
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unblock_updater.ps1 -NoFetch   # skip network fetch, use cached origin/main
 
-    Safety rule that prevents the old "call depth overflow" crash: a Run/Git result
-    object is NEVER interpolated into a string. Out is flattened to a plain string at
-    creation, and logging goes through Format-Run (code= + first line of out= only).
+    Safety rules that prevent the old "call depth overflow" crash:
+    1) never define a function named like an external exe (e.g. 'Git' shadows native
+       'git' - PowerShell names are case-insensitive and functions win over native
+       commands, so '& git' would recurse into the function forever); Run resolves the
+       exe via Get-Command -CommandType Application and calls the full path;
+    2) a Run/Run-Git result object is NEVER interpolated into a string - Out is flattened
+       to a plain string at creation and logging goes through Format-Run (code= + first
+       line of out= only).
 #>
 [CmdletBinding()]
 param(
@@ -120,6 +125,13 @@ function PortOwners {
     }
     return $map
 }
+function Test-Admin {
+    try {
+        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $pr = New-Object Security.Principal.WindowsPrincipal($id)
+        return $pr.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch { return $false }
+}
 function Get-ProcInfo { param([int]$TargetId)
     $name = ''; $cl = ''
     try {
@@ -150,6 +162,7 @@ function Owned {
 }
 
 Say 'INFO' ('repo: ' + $Repo + '  (log: ' + $Log + ')')
+if (-not (Test-Admin)) { Say 'WARN' 'not running elevated - processes of elevated/other-user sessions cannot be stopped here (access denied); consider Run as administrator' }
 if ($DryRun) { Say 'INFO' 'DRY RUN: nothing is changed' }
 
 Say 'STEP' 'diagnostics'
@@ -224,12 +237,26 @@ $targets = @($targets | Sort-Object Id -Unique)
 foreach ($t in @($targets)) {
     if ($t.Id -eq $PID) { continue }
     Say 'INFO' ('stop pid ' + $t.Id + ' (' + $t.Kind + ')')
-    if (-not $DryRun) { try { Stop-Process -Id $t.Id -Force -ErrorAction Stop } catch { Say 'WARN' ('pid ' + $t.Id + ': ' + $_.Exception.Message) } }
+    if (-not $DryRun) {
+        $stopped = $false
+        try { Stop-Process -Id $t.Id -Force -ErrorAction Stop; $stopped = $true }
+        catch {
+            $tk = Run -Exe 'taskkill' -Arguments @('/F', '/PID', [string]$t.Id) | Select-Object -First 1
+            if ($tk.Code -eq 0) { $stopped = $true } else { Say 'WARN' ('pid ' + $t.Id + ': Stop-Process failed (' + $_.Exception.Message + '); taskkill: ' + (Format-Run $tk)) }
+        }
+        if ($stopped) { Say 'OK' ('stopped pid ' + $t.Id) }
+        else { Say 'WARN' ('pid ' + $t.Id + ' still running - likely an elevated/other-user session; rerun this script from an elevated PowerShell (Run as administrator)' ) }
+    }
 }
 if (-not $DryRun) {
     $deadline = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $deadline -and (PortOwners).Count -gt 0) { Start-Sleep -Milliseconds 500 }
-    if ((PortOwners).Count -gt 0) { Say 'FAIL' 'ports are still busy - close the owner manually'; exit 1 }
+    if ((PortOwners).Count -gt 0) {
+        $busy = PortOwners
+        $desc = @($busy.Keys | ForEach-Object { (':' + $_ + ' pid ' + (@($busy[$_]) -join ',')) }) -join '; '
+        Say 'FAIL' ('ports are still busy (' + $desc + ') - stop the owners manually (Task Manager / taskkill /F /PID) or rerun this script from an elevated PowerShell')
+        exit 1
+    }
     Say 'OK' 'ports :8080/:5173 are free'
     foreach ($name in @('restart.flag', 'restart-elevated.flag')) {
         $flag = Join-Path $Repo $name
