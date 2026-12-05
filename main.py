@@ -5,6 +5,7 @@
 from version import VERSION as _VER
 from nicegui import ui, app
 import json
+import threading
 from fastapi.middleware.cors import CORSMiddleware
 
 try:
@@ -128,8 +129,8 @@ def create_ui():
             # Автообновление списка моделей каждые 10 секунд
             ui.timer(10.0, load_models)
 
-            # Загрузка моделей при старте
-            load_models()
+            # Загрузка моделей при старте — таймером, чтобы окно/порт не ждали Ollama
+            ui.timer(0.1, load_models, once=True)
 
             # Обработка Enter
             prompt_input.on('keydown.enter', send_task)
@@ -144,6 +145,8 @@ if __name__ in {'__main__', '__mp_main__'}:
             log('CRASH RECOVERY: ' + json.dumps(rec_j, ensure_ascii=False), 'WARNING')
         except Exception:
             pass
-    get_engine()
+    # Прогрев движка не блокирует запуск: порт 8080 и `GET /api/version` поднимаются первыми,
+    # поэтому watchdog видит готовность через 2 s, а не после инициализации движка.
+    threading.Thread(target=get_engine, name='core-warmup', daemon=True).start()
     create_ui()
     ui.run(title='drmAIcu Core', host='127.0.0.1', port=8080, reload=False, show=False, access_log=False, use_colors=False)

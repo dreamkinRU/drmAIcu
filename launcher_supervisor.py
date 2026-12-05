@@ -11,9 +11,22 @@ FLAG = ROOT / "restart.flag"
 ELEVATED_FLAG = ROOT / "restart-elevated.flag"
 TAKEOVER_LOCK = ROOT / "takeover.lock"
 
+PORTS = (8080, 5173)
+PROBE_TIMEOUT = 0.5
+READY_POLL = 0.25
+PROGRESS_EVERY = 5.0
+STARTUP_ATTEMPTS = 3
+HANG_TIMEOUT = 90.0
+STOP_TIMEOUT = 10
+RESPAWN_DELAY = 1.0
+
 
 def flags_pending():
     return FLAG.exists() or ELEVATED_FLAG.exists()
+
+
+def _say(message):
+    print("[watchdog %s] %s" % (time.strftime("%H:%M:%S"), message), flush=True)
 
 
 def stop(children):
@@ -25,7 +38,7 @@ def stop(children):
             pass
     for child in children:
         try:
-            child.wait(timeout=10)
+            child.wait(timeout=STOP_TIMEOUT)
         except subprocess.TimeoutExpired:
             try:
                 child.kill()
@@ -41,7 +54,7 @@ def stop(children):
 
 def ready(port):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/" + ("api/version" if port == 8080 else ""), timeout=1) as response:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/" + ("api/version" if port == 8080 else ""), timeout=PROBE_TIMEOUT) as response:
             return response.status == 200
     except OSError:
         return False
@@ -157,23 +170,50 @@ def _spawn_children():
     return children
 
 
-def _wait_children_ready(children):
-    for _ in range(40):
+def _ports_state():
+    return {port: ready(port) for port in PORTS}
+
+
+def _wait_children_ready(children, timeout=None, poll=None, progress_every=None):
+    """Classify the start: 'ready', 'dead' (a child exited) or 'hang' (alive but silent).
+
+    `timeout` is not a slowness threshold: a slow but live start keeps waiting and only
+    reports progress. It exists to break a real hang, and it is consumed at most once.
+    """
+    budget = HANG_TIMEOUT if timeout is None else timeout
+    interval = READY_POLL if poll is None else poll
+    step = PROGRESS_EVERY if progress_every is None else progress_every
+    started = time.time()
+    reported = started
+    while True:
         if any(child.poll() is not None for child in children):
-            return False
-        if ready(8080) and ready(5173):
-            return True
-        time.sleep(0.5)
-    return False
+            return "dead"
+        if all(ready(port) for port in PORTS):
+            return "ready"
+        now = time.time()
+        if now - started >= budget:
+            return "hang"
+        if now - reported >= step:
+            reported = now
+            _say("still starting %.0fs %s" % (now - started, _ports_state()))
+        time.sleep(interval)
 
 
 def _start_children_with_retry():
-    for attempt in range(3):
+    for attempt in range(1, STARTUP_ATTEMPTS + 1):
+        started = time.time()
         children = _spawn_children()
-        if _wait_children_ready(children):
+        _say("started Core/UI (attempt %d/%d)" % (attempt, STARTUP_ATTEMPTS))
+        outcome = _wait_children_ready(children)
+        if outcome == "ready":
+            _say("Core/UI ready in %.1fs %s" % (time.time() - started, _ports_state()))
             return children
+        _say("Core/UI %s after %.1fs %s (attempt %d/%d)"
+             % (outcome, time.time() - started, _ports_state(), attempt, STARTUP_ATTEMPTS))
         stop(children)
-        if attempt < 2:
+        if outcome == "hang":
+            break
+        if attempt < STARTUP_ATTEMPTS:
             time.sleep(2)
     return []
 
@@ -237,14 +277,17 @@ def main():
                 opened = True
             while not flags_pending() and all(child.poll() is None for child in children):
                 time.sleep(1)
+            _say("restart requested by flag" if flags_pending() else "Core/UI process exited")
             if ELEVATED_FLAG.exists():
                 ELEVATED_FLAG.unlink(missing_ok=True)
                 stop(children)
                 children = []
                 raise SystemExit(0)
+            stopping = time.time()
             stop(children)
             children = []
-            time.sleep(1)
+            _say("Core/UI stopped in %.1fs" % (time.time() - stopping))
+            time.sleep(RESPAWN_DELAY)
     finally:
         stop(children)
         if takeover and not supervised and not loser_exit:
