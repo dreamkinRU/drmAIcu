@@ -33,8 +33,8 @@ def test_header_mic_badge_wide_dark_block():
 
 def test_header_update_button_own_border_progress():
     header = _read("src/components/layout/Header.tsx")
-    assert "conic-gradient" in header and "PillContour" in header  # заполняющаяся 10с conic-обводка на ⬇ «Открыть Updates» + PillContour на плашке обновления
-    assert "#34d399" in header
+    assert "BorderArc" in header and "PillContour" in header and "conic-gradient" not in header  # дуга BorderArc на ⬇ + PillContour на плашке обновления, без conic-«пирога»
+    assert "#34d399" in header and "#fbbf24" in header
     assert "CheckRing" not in header
 
 
@@ -46,7 +46,7 @@ def test_updates_status_button_plain_outline_moved_to_open_updates():
     app = _read("src/App.tsx")
     assert 'data-testid="toast-open-updates"' in app and "strokeDasharray" in app  # обводка 10с на «Открыть Updates» в тосте новой версии
     header = _read("src/components/layout/Header.tsx")
-    assert 'data-testid="open-updates-btn"' in header and "conic-gradient" in header and "checkFrac" in header  # заполняющаяся 10с conic-обводка на ⬇ «Открыть Updates» в шапке показывается всегда
+    assert 'data-testid="open-updates-btn"' in header and "BorderArc" in header and "checkFrac" in header and "conic-gradient" not in header  # дуга на ⬇ «Открыть Updates» в шапке
 
 
 def test_updates_wizard_keeps_versions_on_poll_error():
@@ -405,3 +405,12 @@ def test_repeat_merge_of_already_merged_pr_is_friendly_noop_and_autoapply():
     assert "already_merged" in header and "onApplyIncoming();" in header.split("already_merged")[1][:400]
     api = _read("src/services/api.ts")
     assert "already_merged?: boolean;" in api and "note?: string;" in api
+
+
+def test_updates_wizard_poll_intervals_are_fast():
+    wiz = _read("src/components/updates/useUpdateWizard.ts")
+    assert "setTimeout(poll, 2000)" in wiz and "setTimeout(poll, 5000)" not in wiz  # overview
+    assert "setInterval(poll, 800)" in wiz and "setInterval(poll, 1200)" not in wiz  # progress
+    assert "setTimeout(poll, 1000)" in wiz and "setTimeout(poll, 1500)" not in wiz  # restart
+    mgr = _read("core/updater/manager.py")
+    assert "def refresh_remote(self, min_interval=5.0):" in mgr

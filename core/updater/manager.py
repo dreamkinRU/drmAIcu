@@ -1150,7 +1150,7 @@ class UpdateManager:
         except (OSError, ValueError, AttributeError):
             return {"success": True, "progress": {}}
 
-    def refresh_remote(self, min_interval=8.0):
+    def refresh_remote(self, min_interval=5.0):
         """Auto-check network probe for the polled /api/updates/versions: cheap ls-remote,
         fetch only when the upstream head moved. Throttled + busy-guarded; never raises."""
         now = time.monotonic()
