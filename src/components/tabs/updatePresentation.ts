@@ -112,6 +112,50 @@ export function activeStepLabel(step: unknown, fallback: string): string {
     : fallback;
 }
 
+const JOURNAL_STEP_LABELS: Record<string, string> = {
+  backup: 'Резервная копия локальных изменений',
+  'backup:park': 'Парковка больших untracked-файлов (резерв)',
+  'backup:stash': 'Stash локальных изменений (git stash)',
+  'backup:bundle': 'Сборка backup-бандла (архив резерва)',
+  merge: 'Вливка изменений: fast-forward до origin/main',
+  'smoke:py_compile': 'Smoke-проверка Python (py_compile)',
+  restore: 'Восстановление локальных изменений из резерва',
+  environment: 'Подготовка окружения (зависимости)',
+  python: 'Установка Python-зависимостей (pip install -r requirements.txt)',
+  npm: 'Установка npm-зависимостей (npm ci)',
+  frontend_build: 'Сборка фронтенда (npm run build)',
+};
+
+/** Человекочитаемое действие для journal-события (active_step) вместо сырого кода шага. */
+export function journalStepLabel(step: unknown): string {
+  if (typeof step !== 'string' || !step) return '—';
+  return Object.prototype.hasOwnProperty.call(JOURNAL_STEP_LABELS, step) ? JOURNAL_STEP_LABELS[step] : step;
+}
+
+export interface MergedPrRef {
+  number: number;
+  title: string;
+  sha?: string;
+}
+
+/** Влитые PR из incoming_commits journal-записи: subject вида "Merge PR #307: <title>". */
+export function mergedPrsFromCommits(commits?: { sha?: string; subject?: string }[] | null): MergedPrRef[] {
+  const out: MergedPrRef[] = [];
+  for (const commit of commits || []) {
+    const subject = typeof commit?.subject === 'string' ? commit.subject : '';
+    const match = /#(\d+)/.exec(subject);
+    if (!match) continue;
+    const number = Number(match[1]);
+    const title = subject.replace(/^[Mm]erge (?:PR|pull request) #\d+:?\s*/, '').trim() || subject;
+    out.push({
+      number,
+      title: title.length > 160 ? title.slice(0, 157) + '…' : title,
+      sha: typeof commit?.sha === 'string' ? commit.sha.slice(0, 12) : undefined,
+    });
+  }
+  return out;
+}
+
 const OPERATION_LABELS: Record<string, string> = {
   incoming: 'Получение актуального плана GitHub (fetch)',
   check: 'Проверка Git',

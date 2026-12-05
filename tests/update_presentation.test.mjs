@@ -158,3 +158,27 @@ assert.equal(versionTuple('4.1'), null);
 assert.equal(updateAvailableLabel({installed: '4.1.24', cached_remote: '4.1.22'}), 'нет');
 assert.equal(isUpd({installed: '4.1.24', cached_remote: '4.1.22'}), false);
 assert.equal(isUpd({installed: '4.1.22', cached_remote: '4.1.24'}), true);
+
+// journalStepLabel / mergedPrsFromCommits: понятные действия и влитые PR в журнале обновлений
+import { journalStepLabel, mergedPrsFromCommits } from '../src/components/tabs/updatePresentation.ts';
+assert.equal(journalStepLabel('merge'), 'Вливка изменений: fast-forward до origin/main');
+assert.equal(journalStepLabel('backup:stash'), 'Stash локальных изменений (git stash)');
+assert.equal(journalStepLabel('smoke:py_compile'), 'Smoke-проверка Python (py_compile)');
+assert.equal(journalStepLabel('frontend_build'), 'Сборка фронтенда (npm run build)');
+assert.equal(journalStepLabel('some_new_step'), 'some_new_step');
+assert.equal(journalStepLabel(undefined), '—');
+assert.equal(journalStepLabel(''), '—');
+assert.deepEqual(mergedPrsFromCommits(undefined), []);
+assert.deepEqual(mergedPrsFromCommits([{ sha: 'abc123', subject: 'fix: minor tweak' }]), []);
+assert.deepEqual(
+  mergedPrsFromCommits([
+    { sha: 'a8d8b0f1234567890', subject: 'Merge PR #307: perf(updates): ускорены опросы мастера' },
+    { sha: 'deadbeef', subject: 'chore(release): auto version 4.1.36' },
+  ]),
+  [{ number: 307, title: 'perf(updates): ускорены опросы мастера', sha: 'a8d8b0f12345' }],
+);
+assert.deepEqual(
+  mergedPrsFromCommits([{ subject: 'Merge pull request #42 from branch' }]),
+  [{ number: 42, title: 'from branch', sha: undefined }],
+);
+console.log('journalStepLabel/mergedPrsFromCommits assertions passed');

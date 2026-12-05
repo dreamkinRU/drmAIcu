@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import type { UpdateEnvStep, UpdateHistoryRecord, UpdateJournal, UpdateJournalEvent } from '../../types';
-import { cleanCommandOutput, formatDate, hasNpmWarnings, updateStateLabel } from '../tabs/updatePresentation';
+import { cleanCommandOutput, formatDate, hasNpmWarnings, journalStepLabel, mergedPrsFromCommits, updateStateLabel } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
 
-type FeedTone = 'event' | 'env-ok' | 'env-fail' | 'patch' | 'error';
+type FeedTone = 'event' | 'pr' | 'env-ok' | 'env-fail' | 'patch' | 'error';
 type Filter = 'all' | 'events' | 'env' | 'patches' | 'errors';
 
 interface FeedLine {
@@ -40,7 +40,7 @@ export default function UpdateJournalPanel({
         key,
         time: Number.isNaN(at) ? 0 : at,
         tone: isErr ? 'error' : 'event',
-        text: `${formatDate(event.at)} · ${updateStateLabel(event.state)}${event.step ? ' · ' + event.step : ''}${event.code ? ' · ' + event.code : ''}`,
+        text: `${formatDate(event.at)} · ${updateStateLabel(event.state)}${event.step ? ' · ' + journalStepLabel(event.step) : ''}${event.code ? ' · ' + event.code : ''}`,
       });
     };
     const pushStep = (step: UpdateEnvStep, key: string) => {
@@ -49,21 +49,39 @@ export default function UpdateJournalPanel({
         key,
         time: Number.isNaN(at) ? 0 : at,
         tone: step.ok ? 'env-ok' : 'env-fail',
-        text: `${step.step} · ${step.ok ? 'PASS' : 'FAIL'} · exit ${step.code ?? '—'}${step.diagnostic ? ' · ' + step.diagnostic : ''}`,
+        text: `${journalStepLabel(step.step)} · ${step.ok ? 'PASS' : 'FAIL'} · exit ${step.code ?? '—'}${step.diagnostic ? ' · ' + step.diagnostic : ''}`,
+      });
+    };
+    const pushMergedPrs = (rec: UpdateJournal | undefined, keyPrefix: string, at: number) => {
+      mergedPrsFromCommits(rec?.incoming_commits).forEach((pr, i) => {
+        out.push({
+          key: `${keyPrefix}-pr-${i}`,
+          time: at,
+          tone: 'pr',
+          text: `${t('shell.journalPrMerged').replace('{number}', String(pr.number))} · ${pr.title}${pr.sha ? ' · ' + pr.sha : ''}`,
+        });
       });
     };
     (live?.events || []).forEach((event, i) => pushEvent(event, `e-${i}`));
     (live?.environment_steps || []).forEach(step => pushStep(step, `s-${step.step}`));
+    if (live) {
+      const at0 = live.created_at || live.started_at || '';
+      pushMergedPrs(live, 'live', at0 ? Date.parse(at0) : 0);
+    }
     (history || []).forEach(rec => {
       if (live?.id && rec.id && rec.id === live.id) return;
       const started = rec.created_at || rec.started_at || '';
       const t0 = started ? Date.parse(started) : 0;
+      const versionArrow = rec.current_version && rec.target_version && rec.current_version !== rec.target_version
+        ? ` · v${rec.current_version} → v${rec.target_version}`
+        : '';
       out.push({
         key: `h-${rec.id || started || out.length}`,
         time: Number.isNaN(t0) ? 0 : t0,
         tone: 'event',
-        text: t('shell.journalOp').replace('{id}', rec.id || '—').replace('{state}', updateStateLabel(rec.state)).replace('{at}', started ? formatDate(started) : ''),
+        text: t('shell.journalOp').replace('{id}', rec.id || '—').replace('{state}', updateStateLabel(rec.state)).replace('{at}', started ? formatDate(started) : '') + versionArrow,
       });
+      pushMergedPrs(rec, `h-${rec.id}`, Number.isNaN(t0) ? 0 : t0);
       (rec.events || []).forEach((event, i) => pushEvent(event, `h-${rec.id}-e-${i}`));
       (rec.environment_steps || []).forEach(step => pushStep(step, `h-${rec.id}-s-${step.step}`));
     });
@@ -77,7 +95,7 @@ export default function UpdateJournalPanel({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return lines.filter(l => {
-      if (filter === 'events' && l.tone !== 'event') return false;
+      if (filter === 'events' && l.tone !== 'event' && l.tone !== 'pr') return false;
       if (filter === 'env' && l.tone !== 'env-ok' && l.tone !== 'env-fail') return false;
       if (filter === 'patches' && l.tone !== 'patch') return false;
       if (filter === 'errors' && l.tone !== 'error' && l.tone !== 'env-fail') return false;
@@ -88,6 +106,7 @@ export default function UpdateJournalPanel({
 
   const toneClass: Record<FeedTone, string> = {
     event: 'text-gray-200',
+    pr: 'text-violet-300',
     'env-ok': 'text-emerald-300',
     'env-fail': 'text-red-300',
     patch: 'text-amber-200/80',
@@ -95,6 +114,7 @@ export default function UpdateJournalPanel({
   };
   const dotClass: Record<FeedTone, string> = {
     event: 'bg-cyan-400',
+    pr: 'bg-violet-400',
     'env-ok': 'bg-emerald-400',
     'env-fail': 'bg-red-400',
     patch: 'bg-amber-400',
