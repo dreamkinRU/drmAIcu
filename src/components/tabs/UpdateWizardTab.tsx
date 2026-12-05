@@ -18,6 +18,7 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         appVersion={appVersion}
         journal={wiz.journal}
         versionError={wiz.versionError}
+        versionErrorDetail={wiz.versionErrorDetail}
         diagnostics={wiz.diagnostics}
         busy={wiz.busy}
         restarting={wiz.restarting}
@@ -35,7 +36,7 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         onApplyIncoming={() => void wiz.run('/api/updates/incoming')}
       />
 
-      <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} patchLog={patchLog} history={wiz.history} />
+      <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} patchLog={patchLog} history={wiz.history} mergedPrs={wiz.versions?.merged_prs ?? null} />
       </div>
 
       {wiz.latestReport && <section className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 space-y-2">

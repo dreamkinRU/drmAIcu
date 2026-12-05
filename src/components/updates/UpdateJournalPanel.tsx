@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { UpdateEnvStep, UpdateHistoryRecord, UpdateJournal, UpdateJournalEvent } from '../../types';
+import type { MergedPr, UpdateEnvStep, UpdateHistoryRecord, UpdateJournal, UpdateJournalEvent } from '../../types';
 import { cleanCommandOutput, formatDate, hasNpmWarnings, journalStepLabel, mergedPrsFromCommits, updateStateLabel } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
 
@@ -20,6 +20,7 @@ export default function UpdateJournalPanel({
   live,
   patchLog,
   history,
+  mergedPrs,
 }: {
   busy: boolean;
   restarting: boolean;
@@ -27,6 +28,7 @@ export default function UpdateJournalPanel({
   live: UpdateJournal | null;
   patchLog?: string[];
   history?: UpdateHistoryRecord[];
+  mergedPrs?: MergedPr[] | null;
 }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -85,12 +87,21 @@ export default function UpdateJournalPanel({
       (rec.events || []).forEach((event, i) => pushEvent(event, `h-${rec.id}-e-${i}`));
       (rec.environment_steps || []).forEach(step => pushStep(step, `h-${rec.id}-s-${step.step}`));
     });
+    (mergedPrs || []).forEach((pr, i) => {
+      const at = pr.date ? Date.parse(pr.date) : NaN;
+      out.push({
+        key: `gh-pr-${pr.number ?? i}`,
+        time: Number.isNaN(at) ? 0 : at,
+        tone: 'pr',
+        text: `${t('shell.journalPrMerged').replace('{number}', String(pr.number ?? '?'))} · ${pr.subject || ''}${pr.sha ? ' · ' + pr.sha : ''}${pr.date ? ' · ' + formatDate(pr.date) : ''}${pr.applied === true ? ' · ' + t('shell.appliedYes') : pr.applied === false ? ' · ' + t('shell.appliedNo') : ''}`,
+      });
+    });
     (patchLog || []).slice(-50).forEach((entry, i) => {
       out.push({ key: `p-${i}`, time: 0, tone: 'patch', text: `[patch] ${cleanCommandOutput(entry)}` });
     });
     out.sort((a, b) => a.time - b.time);
     return out;
-  }, [live, patchLog, history]);
+  }, [live, patchLog, history, mergedPrs]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
