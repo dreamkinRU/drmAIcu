@@ -1446,6 +1446,20 @@ class UpdateManager:
                 if exc.code != "update_locked":
                     raise
                 # Lock занят другим процессом — отдаём read-only snapshot без ожидания.
+        elif journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and journal.get("process_pid") != os.getpid():
+            try:
+                with _LOCK, _process_lock():
+                    journal = _load_journal()
+                    pid = journal.get("process_pid")
+                    if journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and pid != os.getpid() and (pid is None or not _pid_alive(pid)):
+                        journal["state"] = "RECOVERY_REQUIRED"
+                        journal["error"] = "Операция обновления прервана (pid %s недоступен); доступно восстановление." % pid
+                        journal["error_code"] = "operation_interrupted"
+                        journal["interrupted_at"] = _now()
+                        _save_journal(journal)
+            except UpdateError as exc:
+                if exc.code != "update_locked":
+                    raise
         return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
 
     def diagnostics(self):
