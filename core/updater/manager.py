@@ -201,12 +201,14 @@ def _remove_orphan_tmp(tmp_path, state):
         pass
 
 
-def _load_journal(auto_clean_orphan_tmp=True):
+def _load_journal(auto_clean_orphan_tmp=True, tolerate_orphan=False):
     tmp_path = _JOURNAL_PATH + ".tmp"
     if os.path.exists(tmp_path):
         orphan_state = _orphan_tmp_state()
         if auto_clean_orphan_tmp and orphan_state in _TERMINAL_STATES:
             _remove_orphan_tmp(tmp_path, orphan_state)
+        elif tolerate_orphan:
+            pass  # read-путь: orphan tmp не блокирует чтение; чистим только при write
         else:
             raise UpdateError(
                 "Обнаружен незавершённый временный журнал обновления. Файл сохранён для диагностики; продолжение возможно после ручной проверки.",
@@ -1499,11 +1501,11 @@ class UpdateManager:
         # Read path не ждёт process lock: панель должна отвечать даже когда другой
         # агент выполняет долгий check/apply (fetch/merge при большом числе обновлений).
         # Journal заменяется атомарно (tmp + os.replace), поэтому snapshot всегда валиден.
-        journal = _load_journal()
+        journal = _load_journal(tolerate_orphan=True)
         if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
             try:
                 with _LOCK, _process_lock():
-                    journal = _load_journal()
+                    journal = _load_journal(tolerate_orphan=True)
                     if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
                         try:
                             journal["restart_health"] = _restart_health(journal)
@@ -1528,7 +1530,7 @@ class UpdateManager:
         elif journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and journal.get("process_pid") != os.getpid():
             try:
                 with _LOCK, _process_lock():
-                    journal = _load_journal()
+                    journal = _load_journal(tolerate_orphan=True)
                     pid = journal.get("process_pid")
                     if journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and pid != os.getpid() and (pid is None or not _pid_alive(pid)):
                         journal["state"] = "RECOVERY_REQUIRED"
@@ -1562,7 +1564,7 @@ class UpdateManager:
             }
             try:
                 # Read-only diagnostics не чистит orphan tmp — авто-снос только в mutating-путях под process lock (R-162).
-                journal = _load_journal(auto_clean_orphan_tmp=False)
+                journal = _load_journal(auto_clean_orphan_tmp=False, tolerate_orphan=True)
                 diagnostics["journal"].update({
                     "id": journal.get("id"),
                     "state": journal.get("state"),
@@ -1659,7 +1661,7 @@ class UpdateManager:
 
     def rebuild_frontend(self):
         """Принудительная пересборка dist/ (npm run build) без git-операций; возвращает свежие frontend facts."""
-        with _LOCK, _process_lock():
+        with _LOCK, _process_lock(), _repo_lock():
             npm = "npm.cmd" if os.name == "nt" else "npm"
             proc = _run_environment_step("frontend_build", [npm, "run", "build"])
             facts = _frontend_facts()
@@ -1673,7 +1675,7 @@ class UpdateManager:
 
     def request_restart(self, operation_id):
         with _LOCK, _process_lock():
-            journal = _load_journal()
+            journal = _load_journal(tolerate_orphan=True)
             if journal.get("id") != operation_id or journal.get("state") != "RESTART_REQUIRED":
                 raise UpdateError("Перезапуск обновления сейчас недоступен.", "invalid_state")
             from core import win_elev
@@ -1706,9 +1708,15 @@ class UpdateManager:
             if _status() != before_status:
                 raise UpdateError("Рабочее дерево изменилось во время проверки. Повторите шаг 1.", "working_tree_changed")
             old_head = _git_ok(["rev-parse", "HEAD"])
-            _git_ok(["fetch", "--no-tags", remote], _TIMEOUT)
+            remote_stale = False
+            fr = _run_git(["fetch", "--no-tags", remote], _TIMEOUT)
+            if not fr["ok"]:
+                remote_stale = True  # сеть недоступна: работаем с последним кэшем origin
             remote_ref = "refs/remotes/%s/%s" % (remote, remote_branch)
-            remote_head = _git_ok(["rev-parse", "--verify", remote_ref])
+            rv = _run_git(["rev-parse", "--verify", remote_ref], 10)
+            if not rv["ok"]:
+                raise UpdateError("Нет локального кэша %s и fetch не удался — проверьте сеть." % remote_ref, "remote_unavailable", 503)
+            remote_head = rv["stdout"].strip()
             counts = _git_ok(["rev-list", "--left-right", "--count", "HEAD...%s" % remote_ref])
             parts = counts.split()
             if len(parts) != 2:
@@ -1738,6 +1746,7 @@ class UpdateManager:
                 "status_fingerprint": fingerprint,
                 "incoming_commits": incoming,
                 "blockers": [],
+                "remote_stale": remote_stale,
             }
             if branch != "main" or remote_branch != "main":
                 plan["blockers"].append("Автообновление поддерживается только для main, отслеживающей официальный origin/main.")
@@ -2016,7 +2025,7 @@ class UpdateManager:
                 _save_journal(journal)
                 raise
 
-    def recover(self, operation_id, manual_confirmation=False):
+    def recover(self, operation_id, manual_confirmation=False, discard_backup=False):
         """Повторная попытка или подтверждение ручного восстановления локальных изменений."""
         with _LOCK, _process_lock(), _repo_lock():
             journal = _load_journal()
@@ -2026,6 +2035,13 @@ class UpdateManager:
                 raise UpdateError("Нет операции, требующей восстановления.", "invalid_state")
             current_head = _git_ok(["rev-parse", "HEAD"])
             if current_head not in (journal.get("old_head"), journal.get("remote_head")):
+                if discard_backup and journal.get("backup_ref"):
+                    # escape hatch: владелец решил принять текущее состояние; backup_ref оставляем в journal для аудита
+                    journal["state"] = "FAILED"
+                    journal["error"] = "Восстановление отменено владельцем (discard_backup); backup_ref %s сохранён в журнале." % journal.get("backup_ref")
+                    journal["error_code"] = "recovery_discarded"
+                    _save_journal(journal)
+                    return {"success": True, "discarded": True, "journal": journal}
                 if not journal.get("backup_ref"):
                     # Операция не дошла до применения (нет backup): HEAD ушёл дальше через внешние merge.
                     # Она устарела — снимаем в FAILED, чтобы не блокировать обновления.
