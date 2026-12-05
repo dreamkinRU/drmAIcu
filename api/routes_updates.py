@@ -171,12 +171,15 @@ async def update_recover(request: Request):
         body = await request.json()
         operation_id = body.get("operation_id") if isinstance(body, dict) else None
         manual_confirmation = body.get("manual_confirmation", False) if isinstance(body, dict) else False
+        discard_backup = body.get("discard_backup", False) if isinstance(body, dict) else False
         if not isinstance(operation_id, str) or len(operation_id) != 32:
             raise UpdateError("Некорректный идентификатор операции.", "invalid_operation_id", 422)
         if not isinstance(manual_confirmation, bool):
             raise UpdateError("manual_confirmation должен быть логическим значением.", "invalid_manual_confirmation", 422)
+        if not isinstance(discard_backup, bool):
+            raise UpdateError("discard_backup должен быть логическим значением.", "invalid_discard_backup", 422)
         return JSONResponse(await run_in_threadpool(
-            manager.recover, operation_id, manual_confirmation=manual_confirmation
+            manager.recover, operation_id, manual_confirmation=manual_confirmation, discard_backup=discard_backup
         ))
     except Exception as exc:
         return _error(exc)
