@@ -49,6 +49,13 @@ function Run {
         Set-Location -LiteralPath $WorkDir
         $out = & $Exe @Arguments 2>&1
         $flat = ((@($out) | ForEach-Object { [string]$_ }) -join "`n")
+        # hard guard: if the captured output somehow contains a nested result object
+        # (@{Code=...; Out=...}), never let it reach a log line - suppress and report
+        if ($flat -match '@\{') {
+            Say 'WARN' ('Run ' + $Exe + ' ' + ($Arguments -join ' ') + ': output contained a nested object (raw length ' + $flat.Length + '), suppressed. first 200 chars: ' + (Short $flat 200))
+            $flat = '<nested-object output suppressed, raw length ' + $flat.Length + '>'
+        }
+        if ($flat.Length -gt 4000) { $flat = $flat.Substring(0, 4000) + '...<truncated>' }
         $res = @([pscustomobject]@{ Code = [int]$LASTEXITCODE; Out = [string]$flat })
     }
     catch { $res = @([pscustomobject]@{ Code = -1; Out = [string]$_.Exception.Message }) }
@@ -107,27 +114,48 @@ function PortOwners {
     }
     return $map
 }
-function Owned { param([int]$TargetId)
-    $cl = ''
-    try { $cl = [string](Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $TargetId)).CommandLine } catch { return $false }
-    if (-not $cl) { return $false }
-    $inRepo = $cl.IndexOf($Repo, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
-    $isOurs = ($cl -like '*main.py*') -or ($cl -like '*frontend_server.py*') -or ($cl -like '*launcher_supervisor.py*') -or ($cl -like '*launcher.bat*')
-    return ($inRepo -and $isOurs)
+function Get-ProcInfo { param([int]$TargetId)
+    $name = ''; $cl = ''
+    try {
+        $p = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $TargetId)
+        $name = [string]$p.Name
+        $cl = [string]$p.CommandLine
+    } catch { }
+    [pscustomobject]@{ Name = $name; Cl = $cl }
+}
+function Owned {
+    param([int]$TargetId, [string]$CommandLine = '')
+    if (-not $CommandLine) { $CommandLine = (Get-ProcInfo -TargetId $TargetId).Cl }
+    $isOurs = ($CommandLine -like '*main.py*') -or ($CommandLine -like '*frontend_server.py*') -or ($CommandLine -like '*launcher_supervisor.py*') -or ($CommandLine -like '*launcher.bat*')
+    if ($isOurs) {
+        $inRepo = ($CommandLine.IndexOf($Repo, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+                  ($CommandLine.IndexOf($Repo.Replace('\', '/'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+        if ($inRepo) { return $true }
+        # entrypoint without repo path in cmdline (spawned with cwd=repo): confirm via executable name
+        $name = (Get-ProcInfo -TargetId $TargetId).Name
+        return ($name -match '^(python|pythonw|node|cmd)\.exe$')
+    }
+    # CommandLine unreadable (other user / elevated): a python/node listener on our own ports is ours
+    if (-not $CommandLine) {
+        $name = (Get-ProcInfo -TargetId $TargetId).Name
+        return ($name -match '^(python|pythonw|node)\.exe$')
+    }
+    return $false
 }
 
 Say 'INFO' ('repo: ' + $Repo + '  (log: ' + $Log + ')')
 if ($DryRun) { Say 'INFO' 'DRY RUN: nothing is changed' }
 
 Say 'STEP' 'diagnostics'
-# local checks first (sub-second): HEAD + dirty count print BEFORE any network call
-Say 'INFO' 'diag: local git (rev-parse HEAD, status --porcelain)'
+# local checks first: HEAD prints immediately, then tracked-only status (fast even on a Mega-synced drive)
+Say 'INFO' 'diag: git rev-parse HEAD (local)'
 $headR = Git @('rev-parse', 'HEAD')
 $head = ([string]$headR.Out).Trim()
-$dirtyR = Git @('status', '--porcelain')
-$dirty = @(([string]$dirtyR.Out) -split "`n" | Where-Object { $_.Trim() })
 Say 'INFO' ('HEAD ' + (Short $head 12) + '  [' + (Format-Run $headR) + ']')
-Say 'INFO' ('git changes: ' + $dirty.Count)
+Say 'INFO' 'diag: git status --porcelain --untracked-files=no (local, tracked changes only)'
+$dirtyR = Git @('status', '--porcelain', '--untracked-files=no')
+$dirty = @(([string]$dirtyR.Out) -split "`n" | Where-Object { $_.Trim() })
+Say 'INFO' ('git changes (tracked): ' + $dirty.Count)
 if ($DryRun -or $NoFetch) {
     Say 'INFO' ('diag: fetch skipped (' + $(if ($DryRun) { 'DRY RUN' } else { 'NoFetch' }) + ') - using cached origin/main')
 }
@@ -165,17 +193,23 @@ Say 'STEP' 'stop Core/UI/watchdog of this repository only'
 $targets = @()
 foreach ($port in @($owners.Keys)) {
     foreach ($procId in @($owners[$port])) {
-        if (-not (Owned -TargetId $procId)) { Say 'WARN' ('foreign process pid ' + $procId + ' on :' + $port + ' - left untouched'); continue }
+        $pi = Get-ProcInfo -TargetId $procId
+        if (-not (Owned -TargetId $procId -CommandLine $pi.Cl)) { Say 'WARN' ('foreign process pid ' + $procId + ' on :' + $port + ' - left untouched; name=' + $pi.Name + ' cmd=' + (Short $pi.Cl 200)); continue }
         $targets += [pscustomobject]@{ Id = $procId; Kind = 'child' }
     }
 }
 try {
     foreach ($p in @(Get-CimInstance Win32_Process)) {
         $cl = [string]$p.CommandLine
-        if (-not $cl -or $cl.IndexOf($Repo, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        if (-not $cl) { continue }
+        # entrypoints are unambiguous; they may run with a relative path (cwd=repo), so match before the repo-path filter
         if ($cl -like '*launcher_supervisor.py*' -or $cl -like '*launcher.bat*') {
-            $targets += [pscustomobject]@{ Id = [int]$p.ProcessId; Kind = 'supervisor' }
+            if ($cl.IndexOf($Repo, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -or $cl.IndexOf('launcher_supervisor.py') -ge 0) {
+                $targets += [pscustomobject]@{ Id = [int]$p.ProcessId; Kind = 'supervisor' }
+            }
+            continue
         }
+        if ($cl.IndexOf($Repo, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
     }
 }
 catch { Say 'WARN' 'cannot read process list (Get-CimInstance)' }
