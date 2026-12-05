@@ -101,7 +101,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
     let timer: number;
     async function poll() {
       try {
-        const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(30000) });
         const data = (await response.json()) as UpdateOverviewResponse;
         const overview: UpdateOverview | undefined = data?.overview;
         if (!response.ok || !data.success || !overview?.versions) {

@@ -72,6 +72,7 @@ export default function UpdateHeader({
   localOnly,
   canRecover,
   onRecover,
+  onRestart,
   canApply,
   skippedVersions,
   onUnskipVersion,
@@ -95,6 +96,7 @@ export default function UpdateHeader({
   localOnly: boolean;
   canRecover: boolean;
   onRecover: () => void;
+  onRestart: () => void;
   canApply: boolean;
   steps: UpdateStepView[];
   skippedVersions: string[];
@@ -227,6 +229,17 @@ export default function UpdateHeader({
                 className="px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 whitespace-nowrap"
               >
                 {t('shell.applyIncoming')}
+              </button>
+            )}
+            {restartPending && (
+              <button
+                type="button"
+                data-testid="updates-restart-btn"
+                onClick={onRestart}
+                disabled={busy || restarting}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold border border-cyan-500/60 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40 whitespace-nowrap"
+              >
+                {restarting ? '\u2026' : `\u27f3 ${t('shell.restartNow')}`}
               </button>
             )}
           </div>
