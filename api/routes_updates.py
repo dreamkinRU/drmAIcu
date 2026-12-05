@@ -220,6 +220,16 @@ def update_overview(request: Request):
         return _error(exc)
 
 
+@router.post("/api/updates/rebuild-frontend")
+async def update_rebuild_frontend(request: Request):
+    """Принудительная пересборка dist/ (npm run build) — убирает stale-уведомление 'фронт старше кода'."""
+    try:
+        _check_local_browser_request(request)
+        return JSONResponse(await run_in_threadpool(manager.rebuild_frontend))
+    except Exception as exc:
+        return _error(exc)
+
+
 @router.post("/api/updates/restart")
 async def update_restart(request: Request):
     try:

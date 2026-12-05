@@ -849,6 +849,23 @@ export async function fetchUpdateVersions(): Promise<UpdateVersions | null> {
   }
 }
 
+export interface RebuildFrontendResult {
+  success: boolean;
+  rebuilt?: boolean;
+  frontend_stale?: boolean;
+  error?: string;
+  code?: string;
+}
+
+export async function rebuildFrontend(): Promise<RebuildFrontendResult | null> {
+  try {
+    const res = await fetch('/api/updates/rebuild-frontend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export async function restartSystem(): Promise<{ success: boolean; message?: string; error?: string; elevated?: boolean }> {
   try {
     const res = await fetch('/api/system/restart', { method: 'POST' });

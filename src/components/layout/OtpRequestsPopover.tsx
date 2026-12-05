@@ -10,6 +10,10 @@ interface OtpRequestsPopoverProps {
   badgeCount: number;
   actionsCount: number;
   onRefresh: () => void;
+  frontendStale: boolean;
+  onRebuildFrontend: () => void;
+  rebuildingFrontend: boolean;
+  rebuildResult: { success: boolean; rebuilt?: boolean; error?: string } | null;
 }
 
 interface IssuedState {
@@ -17,7 +21,7 @@ interface IssuedState {
   exp?: string;
 }
 
-export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsCount, onRefresh }: OtpRequestsPopoverProps) {
+export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsCount, onRefresh, frontendStale, onRebuildFrontend, rebuildingFrontend, rebuildResult }: OtpRequestsPopoverProps) {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [issued, setIssued] = useState<Record<string, IssuedState>>({});
@@ -109,6 +113,29 @@ export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsC
       </Tooltip>
       {open && (
         <div className="absolute right-0 top-full mt-1 w-96 max-w-[90vw] rounded-lg border border-gray-700 bg-gray-900 shadow-2xl p-3 z-[100] space-y-3 text-sm">
+          {frontendStale && (
+            <div data-testid="bell-frontend-stale" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-1.5">
+              <div className="text-xs font-bold text-amber-300">⚠ {t('shell.frontendStale')}</div>
+              {rebuildResult && (
+                <div className={`text-[11px] font-mono ${rebuildResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
+                  {rebuildResult.success
+                    ? `✓ ${t('shell.rebuiltOk')}`
+                    : `✗ ${rebuildResult.error || t('shell.rebuildFailed')}`}
+                </div>
+              )}
+              <div>
+                <button
+                  type="button"
+                  data-testid="bell-rebuild-frontend"
+                  onClick={onRebuildFrontend}
+                  disabled={rebuildingFrontend}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 whitespace-nowrap"
+                >
+                  {rebuildingFrontend ? '…' : `🔨 ${t('shell.rebuildFrontend')}`}
+                </button>
+              </div>
+            </div>
+          )}
           <div>
             <div className="text-xs font-bold text-gray-200">🔔 {t('otp.title')}</div>
             <p className="text-[10px] text-gray-500 mt-0.5">{t('otp.hint')}</p>

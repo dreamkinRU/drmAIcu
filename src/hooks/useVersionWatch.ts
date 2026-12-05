@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { fetchUpdateVersions, pushMain, mergePr, type PushMainResult, type MergePrResult } from '../services/api';
+import { fetchUpdateVersions, pushMain, mergePr, rebuildFrontend, type PushMainResult, type MergePrResult, type RebuildFrontendResult } from '../services/api';
 import { isUpdateAvailable } from '../components/tabs/updatePresentation';
 import { POLL_INTERVALS } from '../utils/constants';
 import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed, getSkippedVersions, skipRemoteVersion, unskipRemoteVersion } from '../utils/prefs';
@@ -28,6 +28,8 @@ export interface VersionWatch {
   unpushedToast: UnpushedToast | null;
   pushResult: PushMainResult | null;
   pushing: boolean;
+  rebuildResult: RebuildFrontendResult | null;
+  rebuildingFrontend: boolean;
   prToast: PrToast | null;
   mergeResult: MergePrResult | null;
   merging: boolean;
@@ -36,6 +38,7 @@ export interface VersionWatch {
   dismissPr: () => void;
   doPushMain: () => Promise<void>;
   doMergePr: (number: number) => Promise<void>;
+  doRebuildFrontend: () => Promise<void>;
   openUpdates: () => void;
 }
 
@@ -49,6 +52,8 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
   const [unpushedToast, setUnpushedToast] = useState<UnpushedToast | null>(null);
   const [pushResult, setPushResult] = useState<PushMainResult | null>(null);
   const [pushing, setPushing] = useState(false);
+  const [rebuildResult, setRebuildResult] = useState<RebuildFrontendResult | null>(null);
+  const [rebuildingFrontend, setRebuildingFrontend] = useState(false);
   const [prToast, setPrToast] = useState<PrToast | null>(null);
   const [mergeResult, setMergeResult] = useState<MergePrResult | null>(null);
   const [merging, setMerging] = useState(false);
@@ -113,6 +118,8 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
     unpushedToast,
     pushResult,
     pushing,
+    rebuildResult,
+    rebuildingFrontend,
     prToast,
     mergeResult,
     merging,
@@ -130,6 +137,14 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
         markUnpushedHeadDismissed(unpushedToast.head);
       }
       setUnpushedToast(null);
+    },
+    doRebuildFrontend: async () => {
+      if (rebuildingFrontend) return;
+      setRebuildingFrontend(true);
+      setRebuildResult(null);
+      const res = await rebuildFrontend();
+      setRebuildResult(res);
+      setRebuildingFrontend(false);
     },
     doPushMain: async () => {
       if (pushing) return;
