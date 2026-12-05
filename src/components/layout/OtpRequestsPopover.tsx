@@ -44,6 +44,19 @@ export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsC
     return () => document.removeEventListener('mousedown', onDoc);
   }, [open, onRefresh]);
 
+  const issuedRef = useRef(issued);
+  issuedRef.current = issued;
+  const attemptedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!open) return;
+    const first = visible[0];
+    if (first && !issuedRef.current[first.action] && !attemptedRef.current.has(first.action)) {
+      attemptedRef.current.add(first.action);
+      void onIssue(first.action);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, pending]);
+
   const onIssue = async (action: string) => {
     if (busy) return;
     setBusy(action);
@@ -139,7 +152,14 @@ export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsC
                   <div className="text-[10px] font-mono text-gray-500">requested {formatMsk(p.requested_at)}</div>
                   {got ? (
                     <div className="flex items-center gap-2 pt-0.5">
-                      <span className="text-xs font-mono font-bold text-emerald-300 select-all break-all">{got.otp}</span>
+                      <button
+                        type="button"
+                        onClick={() => void onCopy(p.action)}
+                        title={t('otp.copyOnClick')}
+                        className="text-xs font-mono font-bold text-emerald-300 hover:text-emerald-200 select-all break-all text-left cursor-pointer underline decoration-dotted underline-offset-2"
+                      >
+                        {got.otp}
+                      </button>
                       <button
                         type="button"
                         onClick={() => void onCopy(p.action)}
