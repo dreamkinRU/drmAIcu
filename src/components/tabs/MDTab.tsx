@@ -273,25 +273,6 @@ export default function MDTab({
         </div>
       )}
 
-      {!q && important.length > 0 && (
-        <div>
-          <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">Важные документы</div>
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-            {important.map(f => (
-              <button
-                key={f.name}
-                onClick={() => openDoc(f)}
-                title={f.name}
-                className="rounded-xl border border-gray-700 bg-gray-900/50 hover:border-emerald-500/50 hover:bg-gray-800/60 p-3 text-left transition-all"
-              >
-                <div className="text-sm font-bold text-white truncate">📄 {mdButtonLabel(f.name)}</div>
-                <div className="text-[11px] text-gray-400 line-clamp-2 mt-1">{f.title || f.description || f.name}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       <div className={showToc ? 'grid lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_200px] gap-4 items-start' : 'grid lg:grid-cols-[240px_minmax(0,1fr)] gap-4 items-start'}>
         {/* Левый список документов */}
         <div className="rounded-xl border border-gray-700 bg-gray-900/50 p-2 space-y-1 max-h-[70vh] overflow-y-auto">
