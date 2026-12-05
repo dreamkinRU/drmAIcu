@@ -1092,8 +1092,16 @@ def _read_update_diff(old_head, new_head):
     if not result["ok"]:
         raise UpdateError("Не удалось определить изменённые файлы обновления", "diff_failed")
     files = sorted({name for name in result["stdout"].split("\0") if name})
+    diff_stat = ""
+    try:
+        stat_res = _run_git(["diff", "--stat", old_head, new_head], 30)
+        if stat_res["ok"]:
+            diff_stat = "\n".join(stat_res["stdout"].splitlines()[:400])
+    except Exception:
+        diff_stat = ""
     return {
         "files": files,
+        "diff_stat": diff_stat,
         "python_changed": any(name.endswith(".py") for name in files),
         "requirements_changed": "requirements.txt" in files,
         "npm_lock_changed": "package-lock.json" in files,
@@ -1214,6 +1222,15 @@ class UpdateManager:
             prs = _open_prs(force=True)
             pr = next((item for item in prs if item.get("number") == number), None)
             if pr is None:
+                # повторный клик по уже залитому PR — не ошибка, а дружелюбный no-op
+                merged = next((m for m in _merged_prs(limit=50) if m.get("number") == number), None)
+                if merged:
+                    return {"success": True, "merged": True, "already_merged": True, "number": number,
+                            "head": merged.get("sha"), "title": merged.get("subject"),
+                            "applied": merged.get("applied"),
+                            "note": "PR #%d уже залит в main (%s)%s" % (
+                                number, merged.get("sha") or "?",
+                                ", применён локально" if merged.get("applied") else ", но ещё не применён локально — запустите обновление")}
                 raise UpdateError("PR #%d не открыт или недоступен." % number, "pr_not_open", 404)
             # Разрешаем merge при green и при none (draft PR без запущенного CI) — red/pending блокируем.
             # Push в origin/main всё равно защищён ruleset на GitHub (merge_gate/owner-bypass).
