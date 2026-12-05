@@ -43,8 +43,6 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
 
       <UpdateMasterPanel
         versions={wiz.versions}
-        diagnostics={wiz.diagnostics}
-        appVersion={appVersion}
         busy={wiz.busy}
         restarting={wiz.restarting}
         activity={wiz.activity}
