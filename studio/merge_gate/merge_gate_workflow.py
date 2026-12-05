@@ -25,11 +25,11 @@ DEFAULT_TTL_MINUTES = 15
 def _pending_filename(action: str) -> str:
     safe = re.sub(r"[^a-z0-9:._-]", "_", (action or "").strip().lower())[:100]
     return f"{PENDING_DIR}/{safe}.json"
+# CI windows-only: ubuntu-раннеры отключены до явного решения владельца (см. docs/CHANGELOG.md CI-WINDOWS-ONLY,
+# guard-тесты tests/test_ci_gate.py и tests/test_docs_hygiene.py запрещают ubuntu-latest в ci.yml).
 REQUIRED_CHECKS = [
     "Change scope (CI-03 path-filter)",
-    "Patch engine (pytest) — ubuntu-latest — full",
     "Patch engine (pytest) — windows-latest — full",
-    "Integration (pytest) — ubuntu-latest",
     "Integration (pytest) — windows-latest",
     "E2E regression pack (R-174)",
     "OPS-01 smoke script parse (no run)",
