@@ -5,6 +5,7 @@
 
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unblock_updater.ps1
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unblock_updater.ps1 -DryRun
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unblock_updater.ps1 -NoFetch   # skip network fetch, use cached origin/main
 
     Safety rule that prevents the old "call depth overflow" crash: a Run/Git result
     object is NEVER interpolated into a string. Out is flattened to a plain string at
@@ -16,6 +17,7 @@ param(
     [switch]$DryRun,
     [switch]$NoIncoming,
     [switch]$NoBuild,
+    [switch]$NoFetch,
     [switch]$Yes,
     [int]$ReadyTimeoutSec = 240,
     [int]$UpdateTimeoutSec = 1800
@@ -109,17 +111,26 @@ Say 'INFO' ('repo: ' + $Repo + '  (log: ' + $Log + ')')
 if ($DryRun) { Say 'INFO' 'DRY RUN: nothing is changed' }
 
 Say 'STEP' 'diagnostics'
+# local checks first (sub-second): HEAD + dirty count print BEFORE any network call
 $headR = Git @('rev-parse', 'HEAD')
 $head = ([string]$headR.Out).Trim()
-if (-not $DryRun) { $null = Git @('fetch', '--no-tags', 'origin') }
+$dirtyR = Git @('status', '--porcelain')
+$dirty = @(([string]$dirtyR.Out) -split "`n" | Where-Object { $_.Trim() })
+Say 'INFO' ('HEAD ' + (Short $head 12) + '  [' + (Format-Run $headR) + ']')
+Say 'INFO' ('git changes: ' + $dirty.Count)
+if ($DryRun -or $NoFetch) {
+    Say 'INFO' ('fetch skipped (' + $(if ($DryRun) { 'DRY RUN' } else { 'NoFetch' }) + ') - using cached origin/main')
+}
+else {
+    Say 'INFO' 'git fetch --no-tags origin (network - the only slow step)...'
+    $fetchR = Git @('fetch', '--no-tags', 'origin')
+    if ($fetchR.Code -ne 0) { Say 'WARN' ('fetch failed: ' + (Format-Run $fetchR) + ' - falling back to cached origin/main') }
+}
 $originR = Git @('rev-parse', '--verify', 'origin/main')
 $origin = ([string]$originR.Out).Trim()
 $countsR = Git @('rev-list', '--left-right', '--count', 'HEAD...origin/main')
 $counts = ([string]$countsR.Out).Trim()
-$dirtyR = Git @('status', '--porcelain')
-$dirty = @(([string]$dirtyR.Out) -split "`n" | Where-Object { $_.Trim() })
-Say 'INFO' ('HEAD ' + (Short $head 12) + ' | origin/main ' + (Short $origin 12) + ' | diff(ahead/behind) ' + $counts + '  [' + (Format-Run $headR) + ']')
-Say 'INFO' ('git changes: ' + $dirty.Count)
+Say 'INFO' ('origin/main ' + (Short $origin 12) + ' | diff(ahead/behind) ' + $counts + '  [' + (Format-Run $countsR) + ']')
 $journalPath = Join-Path $Repo 'data\updater\journal.json'
 if (Test-Path $journalPath) {
     try {
