@@ -583,11 +583,24 @@ export default function App() {
           </div>
           <p className="text-xs text-gray-400 font-mono truncate" title={versionWatch.prToast.title}>{versionWatch.prToast.title}</p>
           {versionWatch.mergeResult && (
-            <p className={`text-xs font-mono ${versionWatch.mergeResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
+            <p className={`text-xs font-mono break-all ${versionWatch.mergeResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
               {versionWatch.mergeResult.success
                 ? `✓ ${t('shell.mergedOk')} #${versionWatch.mergeResult.number} (${String(versionWatch.mergeResult.head || '').slice(0, 7)})`
                 : `✗ ${versionWatch.mergeResult.error || t('shell.mergeFailed')}`}
             </p>
+          )}
+          {prMergeFailed && (
+            <div role="alert" data-testid="pr-merge-failed-box" className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-500/50 bg-amber-500/10 px-2.5 py-2">
+              <span className="text-[11px] font-bold text-amber-300">⚠ {t('shell.mergeFailed')}</span>
+              <span className="flex items-center gap-1.5">
+                <button type="button" data-testid="pr-merge-later" onClick={versionWatch.dismissPr} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
+                  {t('toast.close')}
+                </button>
+                <button type="button" data-testid="pr-merge-fix" onClick={() => { versionWatch.dismissPr(); setActiveTab('repositories'); }} className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
+                  {t('toast.fix')}
+                </button>
+              </span>
+            </div>
           )}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={versionWatch.dismissPr} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">

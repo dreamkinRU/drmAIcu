@@ -160,7 +160,7 @@ export default function OtpRequestsPopover({ pending, diag, prs, badgeCount, act
           )}
           {prs.length > 0 && (
             <div data-testid="bell-open-prs">
-              <div className="text-xs font-bold text-gray-200">\ud83d\udcc2 {t('shell.prs')} · {prs.length}</div>
+              <div className="text-xs font-bold text-gray-200">📂 {t('shell.prs')} · {prs.length}</div>
               <div className="mt-1 space-y-1 max-h-40 overflow-y-auto">
                 {prs.map(pr => (
                   <div key={pr.number} className="rounded-lg border border-gray-800 bg-gray-800/50 p-1.5">
@@ -169,10 +169,9 @@ export default function OtpRequestsPopover({ pending, diag, prs, badgeCount, act
                         href={pr.url || `https://github.com/dreamkinRU/drmAIcu/pull/${pr.number}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title={pr.title}
-                        className="text-[11px] font-mono text-emerald-300 hover:underline font-bold truncate"
+                        className="text-[11px] font-mono text-emerald-300 hover:underline font-bold"
                       >
-                        #{pr.number} <span className="text-gray-300 font-normal">{pr.title}</span>
+                        #{pr.number}
                       </a>
                       <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full border whitespace-nowrap ${
                         pr.checks === 'green' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
@@ -181,6 +180,7 @@ export default function OtpRequestsPopover({ pending, diag, prs, badgeCount, act
                         : 'border-gray-700 text-gray-400 bg-gray-800'
                       }`}>{pr.checks === 'green' ? `\u2713 ${t('shell.prGreen')}` : pr.checks === 'red' ? `\u2717 ${t('shell.prRed')}` : pr.checks === 'pending' ? `\u2026 ${t('shell.prPending')}` : t('shell.prNone')}</span>
                     </div>
+                    <div className="text-[11px] text-gray-400 truncate" title={pr.title}>{pr.title}</div>
                   </div>
                 ))}
               </div>

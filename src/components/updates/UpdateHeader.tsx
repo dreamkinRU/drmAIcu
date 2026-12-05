@@ -257,7 +257,8 @@ export default function UpdateHeader({
           accent="text-cyan-400"
           chip={updateAvailable ? { text: `⇪ v${remoteLabel} · behind ${behind?.count ?? 0}`, tone: 'warn' } : { text: `v${remoteLabel}`, tone: 'ok' }}
         >
-          <Kv k={t('shell.version')} v={`v${remoteLabel} · ${formatMsk(dates?.cached_remote)}`} warn={updateAvailable === true} />
+          <Kv k={t('shell.version')} v={`v${remoteLabel}`} warn={updateAvailable === true} />
+          <Kv k={t('shell.date')} v={formatMsk(dates?.cached_remote)} />
           {skippedVersions.includes(remoteLabel) && (
             <div className="pt-1 flex items-center gap-2 flex-wrap" data-testid="updates-skipped-note">
               <span className="text-[11px] text-gray-500">{t('shell.skippedVersions').replace('{list}', skippedVersions.join(', '))}</span>
@@ -326,8 +327,8 @@ export default function UpdateHeader({
                 {prs.map(pr => (
                   <div key={pr.number} className="rounded-lg border border-gray-800 bg-gray-900/60 p-1.5 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-mono text-gray-200 truncate" title={pr.title}>
-                        <a href={pr.url || `https://github.com/dreamkinRU/drmAIcu/pull/${pr.number}`} target="_blank" rel="noopener noreferrer" className="text-emerald-300 hover:underline font-bold">#{pr.number}</a>{' '}{pr.title}
+                      <span className="text-[11px] font-mono text-gray-200">
+                        <a href={pr.url || `https://github.com/dreamkinRU/drmAIcu/pull/${pr.number}`} target="_blank" rel="noopener noreferrer" className="text-emerald-300 hover:underline font-bold">#{pr.number}</a>
                       </span>
                       <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full border whitespace-nowrap ${
                         pr.checks === 'green' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
@@ -336,6 +337,7 @@ export default function UpdateHeader({
                         : 'border-gray-700 text-gray-400 bg-gray-800'
                       }`}>{pr.checks === 'green' ? `✓ ${t('shell.prGreen')}` : pr.checks === 'red' ? `✗ ${t('shell.prRed')}` : pr.checks === 'pending' ? `… ${t('shell.prPending')}` : t('shell.prNone')}</span>
                     </div>
+                    <div className="text-[11px] text-gray-400 truncate" title={pr.title}>{pr.title}</div>
                     <div className="flex items-center gap-1 flex-wrap text-[9px] font-mono text-gray-500">
                       {pr.draft && (
                         <span className="px-1.5 py-px rounded-full border border-amber-500/50 text-amber-300 bg-amber-500/10">{t('shell.prDraft')}</span>
@@ -359,9 +361,9 @@ export default function UpdateHeader({
                         >
                           {mergeBusy === pr.number ? '…' : `🔀 ${t('shell.mergePrUpdate')}`}
                         </button>
-                        {mergeMsg[pr.number] ? <span className={`text-[10px] font-mono ${mergeMsg[pr.number].startsWith('✓') ? 'text-emerald-300' : mergeMsg[pr.number].startsWith('ℹ') ? 'text-cyan-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</span> : null}
                       </div>
                     )}
+                    {mergeMsg[pr.number] ? <div className={`text-[10px] font-mono break-all ${mergeMsg[pr.number].startsWith('✓') ? 'text-emerald-300' : mergeMsg[pr.number].startsWith('ℹ') ? 'text-cyan-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</div> : null}
                     {(pr.checks === 'red' || pr.checks === 'none') && (
                       <div className="flex items-center gap-1">
                         <button
@@ -374,9 +376,9 @@ export default function UpdateHeader({
                         >
                           {retestBusy === pr.number ? '…' : `↻ ${t('shell.retestCi')}`}
                         </button>
-                        {retestMsg[pr.number] ? <span className={`text-[10px] font-mono ${retestMsg[pr.number].startsWith('↻') ? 'text-cyan-300' : retestMsg[pr.number].startsWith('ℹ') ? 'text-gray-400' : 'text-red-300'}`}>{retestMsg[pr.number]}</span> : null}
                       </div>
                     )}
+                    {retestMsg[pr.number] ? <div className={`text-[10px] font-mono break-all ${retestMsg[pr.number].startsWith('↻') ? 'text-cyan-300' : retestMsg[pr.number].startsWith('ℹ') ? 'text-gray-400' : 'text-red-300'}`}>{retestMsg[pr.number]}</div> : null}
                   </div>
                 ))}
               </div>
@@ -416,7 +418,8 @@ export default function UpdateHeader({
           accent="text-emerald-400"
           chip={{ text: `v${installedLabel}`, tone: 'ok' }}
         >
-          <Kv k={t('shell.version')} v={`v${installedLabel} · ${formatMsk(dates?.installed)}`} />
+          <Kv k={t('shell.version')} v={`v${installedLabel}`} />
+          <Kv k={t('shell.date')} v={formatMsk(dates?.installed)} />
           <Kv k={t('shell.head')} v={diagnostics?.git?.head ? String(diagnostics.git.head).slice(0, 12) : '—'} />
           <Kv k={t('shell.branch')} v={diagnostics?.git?.branch || '—'} />
           <Kv k={t('shell.remote')} v={diagnostics?.git?.upstream || '—'} />
@@ -451,7 +454,8 @@ export default function UpdateHeader({
           accent="text-cyan-400"
           chip={{ text: `v${runningLabel}`, tone: 'ok' }}
         >
-          <Kv k={t('shell.version')} v={`v${runningLabel} · ${formatMsk(dates?.running)}`} />
+          <Kv k={t('shell.version')} v={`v${runningLabel}`} />
+          <Kv k={t('shell.date')} v={formatMsk(dates?.running)} />
           <Kv k={t('shell.pid')} v={versions?.process?.pid ? String(versions.process.pid) : '—'} />
           <Kv k="dist/" v={frontendFactsLabel(versions?.frontend)} />
           <Kv k="Отпечаток" v={formatFingerprint(versions?.frontend?.fingerprint)} />
@@ -460,7 +464,7 @@ export default function UpdateHeader({
 
 
       <div className="flex items-baseline justify-between gap-3">
-      {versionError && <p role="status" className="ml-auto text-right text-xs text-amber-300">{t('shell.versionError')}{versionErrorDetail ? ` · ${versionErrorDetail}` : ''}</p>}
+      {versionError && <p role="status" className="text-left text-xs text-amber-300">{t('shell.versionError')}{versionErrorDetail ? ` · ${versionErrorDetail}` : ''}</p>}
       </div>
       {showProgress && <div role="status" className="text-sm text-cyan-200">
         {activeStepLabel(progress?.active_step, activity)}
