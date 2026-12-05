@@ -43,7 +43,8 @@ def test_overview_is_single_read_model_without_process_lock(read_only_env, monke
     patches = {"available": True, "total": 5, "applied": 2, "pending": 3, "locked": False, "journal_pending": False}
     monkeypatch.setattr(updater, "_patch_overview", lambda: dict(patches))
     result = updater.manager.overview()["overview"]
-    assert result["versions"]["running"] == updater.RUNNING_VERSION
+    # running = версия из git HEAD (не фантомный version.py на диске)
+    assert result["versions"]["running"] == "3.19.12"
     assert result["versions"]["installed"] == "3.19.12"
     assert "frontend" in result["versions"]
     assert result["patches"] == patches

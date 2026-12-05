@@ -28,7 +28,8 @@ def test_versions_independent_of_journal(monkeypatch):
     monkeypatch.setattr(updater, "_load_journal", forbidden)
     import os
     assert updater.manager.versions()["versions"] == {
-        "running": updater.RUNNING_VERSION, "installed": "3.19.8", "cached_remote": "3.19.9", "frontend": FRONTEND,
+        # running выводится из git HEAD (как installed), а не из version.py на диске процесса
+        "running": "3.19.8", "installed": "3.19.8", "cached_remote": "3.19.9", "frontend": FRONTEND,
         "unpushed": None,
         "behind": None,
         "open_prs": [], "merged_prs": [],
