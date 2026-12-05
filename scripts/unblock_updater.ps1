@@ -57,7 +57,13 @@ function Run {
     try { $exePath = (Get-Command -Name $Exe -CommandType Application -ErrorAction Stop).Source } catch { }
     try {
         Set-Location -LiteralPath $WorkDir
-        $out = & $exePath @Arguments 2>&1
+        # PS 5.1: with global $ErrorActionPreference='Stop', stderr of a native command
+        # merged via 2>&1 becomes a terminating error (code lost, message empty).
+        # Run the native call with EAP=Continue so $LASTEXITCODE stays the real exit code.
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { $out = & $exePath @Arguments 2>&1 }
+        finally { $ErrorActionPreference = $prevEap }
         $flat = ((@($out) | ForEach-Object { [string]$_ }) -join "`n")
         # hard guard: if the captured output somehow contains a nested result object
         # (@{Code=...; Out=...}), never let it reach a log line - suppress and report
@@ -68,7 +74,11 @@ function Run {
         if ($flat.Length -gt 4000) { $flat = $flat.Substring(0, 4000) + '...<truncated>' }
         $res = @([pscustomobject]@{ Code = [int]$LASTEXITCODE; Out = [string]$flat })
     }
-    catch { $res = @([pscustomobject]@{ Code = -1; Out = [string]$_.Exception.Message }) }
+    catch {
+        $msg = [string]$_.Exception.Message
+        if (-not $msg) { $msg = $_.Exception.GetType().FullName }
+        $res = @([pscustomobject]@{ Code = -1; Out = $msg })
+    }
     finally {
         Set-Location -LiteralPath $saved
         $t0.Stop()
