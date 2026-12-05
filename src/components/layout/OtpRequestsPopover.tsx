@@ -125,7 +125,16 @@ export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsC
                       })()}
                     </span>
                   </div>
-                  {p.pr ? <div className="text-[11px] font-mono text-gray-400">PR #{p.pr}</div> : null}
+                  {p.pr ? (
+                    <div className="text-[11px] font-mono text-gray-400">
+                      <a
+                        href={`https://github.com/dreamkinRU/drmAIcu/pull/${p.pr}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emerald-300 hover:underline font-bold"
+                      >PR #{p.pr}</a>
+                    </div>
+                  ) : null}
                   {p.note ? <div className="text-[11px] text-gray-400 break-words">{p.note}</div> : null}
                   <div className="text-[10px] font-mono text-gray-500">requested {formatMsk(p.requested_at)}</div>
                   {got ? (
