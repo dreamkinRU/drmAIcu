@@ -59,7 +59,7 @@ export default function UpdateMasterPanel({
         <div role="alert" data-testid="um-restart-pending" className="rounded-xl border border-cyan-500/50 bg-cyan-500/10 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
           <div className="min-w-0">
             <b className="text-xs font-bold text-cyan-300">Требуется перезапуск API</b>
-            <div className="text-[11px] text-cyan-200/80">Подтвердите запрос UAC (окно watchdog/launcher) или нажмите кнопку — после перезапуска страница обновится сама.</div>
+            <div className="text-[11px] text-cyan-200/80">Перезапуск уже запрошен — watchdog перезапускает Core/UI (в его консоли: «restart requested by flag»). На Windows без прав админа сначала подтвердите UAC-окно launcher. Страница обновится сама после перезапуска.</div>
           </div>
           <div className="flex items-center gap-2">
             <button

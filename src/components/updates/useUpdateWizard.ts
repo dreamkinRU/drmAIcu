@@ -309,7 +309,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
         }
       } catch { /* server restarting */ }
       if (cancelled) return;
-      if (Date.now() - started > 90000) {
+      if (Date.now() - started > 300000) {
         setRestarting(false);
         setError('Перезапуск не подтверждён. Проверьте окно watchdog и обновите страницу.');
         return;
