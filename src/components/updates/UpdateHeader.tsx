@@ -71,6 +71,8 @@ export default function UpdateHeader({
   upToDate,
   localOnly,
   canRecover,
+  onRecover,
+  onRestart,
   canApply,
   skippedVersions,
   onUnskipVersion,
@@ -93,6 +95,8 @@ export default function UpdateHeader({
   upToDate: boolean;
   localOnly: boolean;
   canRecover: boolean;
+  onRecover: () => void;
+  onRestart: () => void;
   canApply: boolean;
   steps: UpdateStepView[];
   skippedVersions: string[];
@@ -195,6 +199,24 @@ export default function UpdateHeader({
         <h2 className="text-lg font-bold text-white">{t('shell.masterTitle')}</h2>
       </div>
 
+      {canRecover && (
+        <div role="alert" data-testid="updates-recover-banner" className="rounded-xl border border-red-500/50 bg-red-500/10 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+          <div className="min-w-0">
+            <b className="text-xs font-bold text-red-300">\u26a0 {t('shell.recoverTitle')}</b>
+            <div className="text-[11px] text-red-200/80">{t('shell.recoverHint')}</div>
+          </div>
+          <button
+            type="button"
+            data-testid="updates-recover-btn"
+            onClick={onRecover}
+            disabled={busy || restarting}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold border border-red-500/60 bg-red-500/10 text-red-200 hover:bg-red-500/20 disabled:opacity-40 whitespace-nowrap"
+          >
+            {busy ? '\u2026' : `\u27f3 ${t('shell.recoverBtn')}`}
+          </button>
+        </div>
+      )}
+
       {attention.length > 0 ? (
         <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-2 space-y-1">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -207,6 +229,17 @@ export default function UpdateHeader({
                 className="px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-500/60 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 whitespace-nowrap"
               >
                 {t('shell.applyIncoming')}
+              </button>
+            )}
+            {restartPending && (
+              <button
+                type="button"
+                data-testid="updates-restart-btn"
+                onClick={onRestart}
+                disabled={busy || restarting}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold border border-cyan-500/60 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40 whitespace-nowrap"
+              >
+                {restarting ? '\u2026' : `\u27f3 ${t('shell.restartNow')}`}
               </button>
             )}
           </div>

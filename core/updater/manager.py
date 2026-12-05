@@ -35,6 +35,7 @@ _ALLOWED_REMOTE_PATH = "/dreamkinRU/drmAIcu"
 _PR_LOCK = threading.Lock()
 _PR_CACHE = {"ts": 0.0, "busy": False, "data": None}
 _PR_MIN_INTERVAL = 120.0
+_MERGED_PR_CACHE = {"ts": 0.0, "data": None}
 _REPO_SLUG = _ALLOWED_REMOTE_PATH.lstrip("/").removesuffix(".git")
 _JOURNAL_DIR = os.path.join(BASE, "data", "updater")
 _JOURNAL_PATH = os.path.join(_JOURNAL_DIR, "journal.json")
@@ -669,7 +670,14 @@ def _open_prs(force=False):
 def _merged_prs(limit=12):
     """Read-only: recent merge-commits on origin/main parsed as merged PRs (#N + subject).
     Each entry gets `applied` = merge-commit is an ancestor of local HEAD (i.e. really
-    installed locally, not just on GitHub). Never raises (any failure -> [])."""
+    installed locally, not just on GitHub). Never raises (any failure -> []).
+    Throttled cache for the default limit: the polled versions/overview path must stay fast,
+    so we don't run merge-base per PR on every request (slow git on Windows/VPN => overview timeouts)."""
+    if limit == 12:
+        now = time.monotonic()
+        cached = _MERGED_PR_CACHE["data"]
+        if cached is not None and (now - _MERGED_PR_CACHE["ts"]) < _PR_MIN_INTERVAL:
+            return cached
     try:
         out = _git_ok(["log", "--merges", "--format=%H%x1f%cI%x1f%s", "-n", "40", "refs/remotes/origin/main"], timeout=10)
     except Exception:
@@ -693,6 +701,9 @@ def _merged_prs(limit=12):
         prs.append({"number": int(m.group(1)), "sha": sha[:12], "subject": subject[:200], "applied": applied, "date": commit_date[:19] or None})
         if len(prs) >= limit:
             break
+    if limit == 12:
+        _MERGED_PR_CACHE["ts"] = time.monotonic()
+        _MERGED_PR_CACHE["data"] = prs
     return prs
 
 

@@ -174,6 +174,8 @@ def test_unpushed_commits_parsed_into_versions(monkeypatch):
 
 
 def test_merged_prs_applied_flag(monkeypatch):
+    updater._MERGED_PR_CACHE["ts"] = 0.0
+    updater._MERGED_PR_CACHE["data"] = None
     sha_applied = "a" * 40
     sha_pending = "b" * 40
     log = "%s\x1f2026-12-01T10:00:00+03:00\x1fMerge PR #286: applied\n%s\x1f2026-12-02T11:00:00+03:00\x1fMerge PR #287: pending\n" % (sha_applied, sha_pending)
@@ -520,4 +522,6 @@ def test_merged_prs_never_raises_on_unexpected_git(monkeypatch):
         raise AssertionError("unexpected git call: %r" % (args,))
 
     monkeypatch.setattr(updater, "_git_ok", boom)
+    updater._MERGED_PR_CACHE["ts"] = 0.0
+    updater._MERGED_PR_CACHE["data"] = None
     assert updater._merged_prs() == []
