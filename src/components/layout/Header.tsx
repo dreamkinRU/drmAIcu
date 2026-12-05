@@ -126,14 +126,18 @@ export default function Header(props: HeaderProps) {
   const otpPendingCount = otpPending.filter(p => !p.expired && !p.merged).length;
   const loadOtpPending = useCallback(async () => {
     const { entries, diag } = await fetchOtpPending();
-    setOtpPending(entries);
+    // Не очищаем список при ошибке опроса (diag null или listed=false): иначе запросы «исчезают» при rate-limit gh.
+    setOtpPending(prev => (entries.length > 0 || diag?.listed ? entries : prev));
     setOtpDiag(diag);
   }, []);
   useEffect(() => {
     let alive = true;
     const load = async () => {
       const { entries, diag } = await fetchOtpPending();
-      if (alive) { setOtpPending(entries); setOtpDiag(diag); }
+      if (alive) {
+        setOtpPending(prev => (entries.length > 0 || diag?.listed ? entries : prev));
+        setOtpDiag(diag);
+      }
     };
     void load();
     const id = window.setInterval(() => void load(), POLL_INTERVALS.UPDATE_CHECK);
