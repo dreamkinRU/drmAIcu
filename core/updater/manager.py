@@ -2026,6 +2026,14 @@ class UpdateManager:
                 raise UpdateError("Нет операции, требующей восстановления.", "invalid_state")
             current_head = _git_ok(["rev-parse", "HEAD"])
             if current_head not in (journal.get("old_head"), journal.get("remote_head")):
+                if not journal.get("backup_ref"):
+                    # Операция не дошла до применения (нет backup): HEAD ушёл дальше через внешние merge.
+                    # Она устарела — снимаем в FAILED, чтобы не блокировать обновления.
+                    journal["state"] = "FAILED"
+                    journal["error"] = "Операция устарела: HEAD (%s) не совпадает с old/remote; внешний merge прошёл мимо." % current_head[:12]
+                    journal["error_code"] = "operation_superseded"
+                    _save_journal(journal)
+                    return {"success": True, "superseded": True, "journal": journal}
                 raise UpdateError("HEAD неизвестен; восстановление остановлено.", "head_unknown", 423)
             if _git_operation_in_progress() or _git_ok(["ls-files", "-u"]):
                 raise UpdateError("Сначала разрешите Git-конфликты.", "git_conflict", 423)
