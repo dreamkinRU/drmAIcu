@@ -55,6 +55,17 @@ def test_updates_wizard_keeps_versions_on_poll_error():
     assert "setVersionError(true)" in wiz
 
 
+def test_updates_error_block_network_message_and_retry_contract():
+    i18n = _read("src/i18n.ts")
+    for key in ("updates.errorTitle", "updates.errorNetwork", "updates.retry"):
+        assert i18n.count(key) == 2  # ru + en
+    tab = _read("src/components/tabs/UpdateWizardTab.tsx")
+    assert 'data-testid="updates-error"' in tab and 'data-testid="updates-retry"' in tab
+    assert "updates.errorNetwork" in tab and "updates.retry" in tab and "wiz.retry" in tab and "wiz.networkError" in tab
+    hook = _read("src/components/updates/useUpdateWizard.ts")
+    assert "isNetworkFailure" in hook and "setLastRun" in hook and "setNetworkError" in hook
+
+
 
 def test_updates_no_status_button_and_no_manual_sections():
     uh = _read("src/components/updates/UpdateHeader.tsx")

@@ -34,6 +34,17 @@ export interface UseUpdateWizardProps {
   onBusyChange: (busy: boolean) => void;
 }
 
+export interface LastRun {
+  path: string;
+  operationId?: string;
+  manualConfirmation?: boolean;
+}
+
+function isNetworkFailure(e: any): boolean {
+  const msg = String(e?.message || e || '');
+  return e instanceof TypeError || /failed to fetch|networkerror|network error|load failed|fetch failed/i.test(msg);
+}
+
 export interface UseUpdateWizard {
   journal: UpdateJournal | null;
   versions: UpdateVersions | null;
@@ -46,6 +57,9 @@ export interface UseUpdateWizard {
   progress: UpdateProgress | null;
   activity: string;
   error: string;
+  networkError: boolean;
+  canRetry: boolean;
+  retry: () => Promise<void>;
   confirmed: boolean;
   setConfirmed: (value: boolean) => void;
   restarting: boolean;
@@ -114,6 +128,8 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [activity, setActivity] = useState('');
   const [error, setError] = useState('');
+  const [networkError, setNetworkError] = useState(false);
+  const [lastRun, setLastRun] = useState<LastRun | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -129,6 +145,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
       setJournal(result.journal || null);
       setLoaded(true);
     } catch (e: any) {
+      setNetworkError(isNetworkFailure(e));
       setError(e?.message || 'Не удалось получить состояние Update Manager');
     }
   }, []);
@@ -170,6 +187,8 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
     setProgress(null);
     setActivity(operationActivityLabel(path));
     setError('');
+    setNetworkError(false);
+    setLastRun({ path, operationId, manualConfirmation });
     try {
       const result = await callUpdate(path, operationId, manualConfirmation);
       setJournal(result.plan || result.journal || null);
@@ -181,6 +200,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
       }
     } catch (e: any) {
       await refresh();
+      setNetworkError(isNetworkFailure(e));
       setError(e?.message || 'Операция обновления завершилась ошибкой');
     } finally {
       running.current = false;
@@ -194,6 +214,12 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
     consumedRequest.current = incomingRequest;
     if (!running.current && !restarting) void run('/api/updates/incoming');
   }, [incomingRequest]);
+
+  const retry = async () => {
+    if (!lastRun || running.current || restarting) return;
+    await run(lastRun.path, lastRun.operationId, lastRun.manualConfirmation);
+  };
+  const canRetry = !!lastRun;
 
   const live = busy ? (progress?.id ? progress : null) : restarting ? (progress?.id ? progress : journal) : journal;
   const state = live?.state || 'IDLE';
@@ -259,7 +285,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
 
   return {
     journal, versions, updateAvailable, diagnostics, patchesOverview, versionError,
-    busy, history, progress, activity, error, confirmed, setConfirmed, restarting, loaded, copyStatus,
+    busy, history, progress, activity, error, networkError, canRetry, retry, confirmed, setConfirmed, restarting, loaded, copyStatus,
     live, state, canCheck, upToDate, localOnly, canApply, environmentRepair, canPrepare, canRecover,
     steps, latestReport, refresh, run, restart, copyReport,
   };
