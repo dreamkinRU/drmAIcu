@@ -332,3 +332,11 @@ def test_otp_exp_countdown_in_bell_popover_only():
     assert "otp-request-pr-" not in header and "requestOtp" not in header  # все OTP-действия — только в колокольчике
     routes = _read("api/routes_otp.py")
     assert '@router.post("/request")' not in routes
+
+
+def test_update_check_poll_interval_reduced_3x():
+    constants = _read("src/utils/constants.ts")
+    assert "UPDATE_CHECK: 3333," in constants  # было 10000, /3
+    assert "UPDATE_CHECK: 10000," not in constants
+    watch = _read("src/hooks/useVersionWatch.ts")
+    assert "POLL_INTERVALS.UPDATE_CHECK" in watch
