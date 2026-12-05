@@ -8,7 +8,7 @@ from pathlib import Path
 
 import requests
 from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse, Response
+from fastapi.responses import FileResponse, StreamingResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
@@ -24,6 +24,13 @@ class SnapshotStaticFiles(StaticFiles):
 
     async def get_response(self, path: str, scope):
         response = await super().get_response(path, scope)
+        # SPA fallback: unknown GET route without file extension -> index.html (text/html),
+        # never a raw 404/XML page. /api/* and missing assets keep real 404.
+        if (response.status_code == 404 and scope.get("method") == "GET"
+                and not path.startswith("api/") and not Path(path).suffix):
+            index = Path(self.directory) / "index.html"
+            if index.is_file():
+                response = FileResponse(str(index), media_type="text/html")
         if response.headers.get("content-type", "").startswith("text/html"):
             response.headers["Cache-Control"] = "no-store"
         return response

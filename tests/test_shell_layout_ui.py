@@ -340,3 +340,24 @@ def test_update_check_poll_interval_reduced_3x():
     assert "UPDATE_CHECK: 10000," not in constants
     watch = _read("src/hooks/useVersionWatch.ts")
     assert "POLL_INTERVALS.UPDATE_CHECK" in watch
+
+
+def test_update_version_compare_is_semver_not_string():
+    pres = _read("src/components/tabs/updatePresentation.ts")
+    assert "export function versionTuple" in pres and "export function compareVersions" in pres
+    assert "compareVersions(v.cached_remote, v.installed) > 0" in pres  # апдейт только при remote > installed
+
+
+def test_frontend_server_spa_fallback_serves_index_html_not_xml():
+    srv = _read("frontend_server.py")
+    assert "status_code == 404" in srv and 'media_type="text/html"' in srv and "index.html" in srv
+    assert 'not path.startswith("api/")' in srv  # /api/* не перехватываем
+
+
+def test_frontend_stale_chip_in_header_when_dist_older_than_head():
+    i18n = _read("src/i18n.ts")
+    assert i18n.count("'shell.frontendStale':") == 2  # ru + en
+    header = _read("src/components/layout/Header.tsx")
+    assert 'data-testid="frontend-stale-chip"' in header and "frontendStale" in header
+    watch = _read("src/hooks/useVersionWatch.ts")
+    assert "frontendStale" in watch and "setFrontendStale" in watch
