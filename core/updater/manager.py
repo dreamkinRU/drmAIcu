@@ -90,6 +90,49 @@ def _git_ok(args, timeout=30):
     return result["stdout"].rstrip("\r\n")
 
 
+def _conflict_files_from_merge_tree(stdout):
+    files = []
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if line.startswith("CONFLICT") and " in " in line:
+            name = line.rsplit(" in ", 1)[1].strip()
+            if name and name not in files:
+                files.append(name)
+    return files
+
+
+def _rebase_pr_onto_main(remote, number, head_ref):
+    """Best-effort: rebase PR head branch onto fresh main in a temp worktree and push back to the PR branch.
+    Never touches the user's checkout. Returns True only if the remote PR branch was actually updated."""
+    import tempfile
+    tmp = None
+    try:
+        _git_ok(["fetch", "--no-tags", remote, "main", "pull/%d/head" % number], timeout=90)
+        main_ref = "refs/remotes/%s/main" % remote
+        _git_ok(["rev-parse", "--verify", main_ref], timeout=10)
+        tmp = tempfile.mkdtemp(prefix="drmaicu-pr-rebase-")
+        _git_ok(["worktree", "add", "--detach", tmp, "FETCH_HEAD"], timeout=60)
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"}
+        rb = subprocess.run(["git", "-C", tmp, "rebase", main_ref], capture_output=True, text=True, timeout=300, shell=False, env=env)
+        if rb.returncode != 0:
+            subprocess.run(["git", "-C", tmp, "rebase", "--abort"], capture_output=True, timeout=60, shell=False, env=env)
+            return False
+        head_sha = subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30, shell=False, env=env).stdout.strip()
+        old_sha = _git_ok(["rev-parse", "FETCH_HEAD"], timeout=10)
+        if head_sha == old_sha:
+            return False  # rebase — no-op, ветка и так без конфликтов
+        push = subprocess.run(["git", "-C", tmp, "push", remote, "HEAD:%s" % head_ref], capture_output=True, text=True, timeout=120, shell=False, env=env)
+        return push.returncode == 0
+    except Exception:
+        return False
+    finally:
+        if tmp:
+            try:
+                _git_ok(["worktree", "remove", "--force", tmp], timeout=30)
+            except Exception:
+                pass
+
+
 def _read_journal():
     try:
         with open(_JOURNAL_PATH, "r", encoding="utf-8") as stream:
@@ -1294,6 +1337,21 @@ class UpdateManager:
             expected = pr.get("sha")
             if expected and sha != expected:
                 raise UpdateError("HEAD PR #%d изменился на GitHub (%s != %s)." % (number, sha[:12], str(expected)[:12]), "pr_head_mismatch", 409)
+            mt = _run_git(["merge-tree", "--write-tree", "HEAD", "FETCH_HEAD"], timeout=60)
+            mt_out = (mt["stdout"] or "") + (mt["stderr"] or "")
+            if "CONFLICT" in mt_out:
+                conflict_files = _conflict_files_from_merge_tree(mt["stdout"]) or ["?"]
+                head_ref = str(pr.get("head") or "").strip()
+                rebased = bool(head_ref) and _rebase_pr_onto_main(remote, number, head_ref)
+                if rebased:
+                    raise UpdateError(
+                        "PR #%d конфликтовал с main (файлы: %s). Ветка PR автоматически ребейжена на свежий main и запушена — проверки перезапустятся. Повторите «Залить в main» после зелёного CI." % (number, ", ".join(conflict_files[:8])),
+                        "pr_rebased_onto_main", 409, details={"files": conflict_files},
+                    )
+                raise UpdateError(
+                    "Merge conflict в PR #%d (файлы: %s). Авто-ребейз ветки не удался — обновите ветку PR на свежий main вручную и повторите." % (number, ", ".join(conflict_files[:8])),
+                    "merge_conflict", 409, details={"files": conflict_files},
+                )
             title = re.sub(r"\s+", " ", str(pr.get("title") or "")).strip()[:180] or ("PR #%d" % number)
             try:
                 _git_ok(["merge", "--no-ff", "FETCH_HEAD", "-m", "Merge PR #%d: %s" % (number, title)], timeout=120)
