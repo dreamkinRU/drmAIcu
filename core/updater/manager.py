@@ -27,6 +27,7 @@ from urllib.parse import urlparse
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _LOCK = threading.RLock()
+_PROCESS_LOCK_HELD = {"held": False}
 _REMOTE_REFRESH_LOCK = threading.Lock()
 _REMOTE_REFRESH = {"ts": 0.0, "busy": False}
 _ALLOWED_REMOTE_HOST = "github.com"
@@ -190,17 +191,19 @@ def _process_lock():
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             raise UpdateError("Другая операция обновления или блокировка файла. Путь исправления: завершите другую операцию и повторите запрос.", "update_locked", 423) from exc
+        # Stamp the holder (pid) so the panel can show which agent/process owns the update lock.
+        holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
+        holder_tmp = holder_path + ".tmp"
+        with open(holder_tmp, "w", encoding="utf-8", newline="\n") as holder:
+            holder.write(json.dumps({"pid": os.getpid(), "acquired_at": _now()}, ensure_ascii=False))
+            holder.flush()
+            os.fsync(holder.fileno())
+        os.replace(holder_tmp, holder_path)
+        _PROCESS_LOCK_HELD["held"] = True
         try:
-            # Stamp the holder (pid) so the panel can show which agent/process owns the update lock.
-            holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
-            holder_tmp = holder_path + ".tmp"
-            with open(holder_tmp, "w", encoding="utf-8", newline="\n") as holder:
-                holder.write(json.dumps({"pid": os.getpid(), "acquired_at": _now()}, ensure_ascii=False))
-                holder.flush()
-                os.fsync(holder.fileno())
-            os.replace(holder_tmp, holder_path)
             yield
         finally:
+            _PROCESS_LOCK_HELD["held"] = False
             stream.seek(0)
             if os.name == "nt":
                 msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
@@ -208,8 +211,25 @@ def _process_lock():
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
+def _read_lock_holder_file():
+    holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
+    try:
+        with open(holder_path, "r", encoding="utf-8") as holder:
+            data = json.load(holder)
+    except (OSError, ValueError):
+        return None
+    pid = data.get("pid") if isinstance(data, dict) else None
+    if not isinstance(pid, int) or isinstance(pid, bool):
+        return None
+    return {"pid": pid, "acquired_at": data.get("acquired_at")}
+
+
 def _lock_holder():
     """Read-only: which process currently holds the update operation lock, or None."""
+    holder = _read_lock_holder_file()
+    if holder and holder["pid"] == os.getpid() and _PROCESS_LOCK_HELD["held"]:
+        # Same process (e.g. Windows re-lock quirk): we know we hold the lock.
+        return holder
     lock_path = os.path.join(_JOURNAL_DIR, "operation.lock")
     try:
         stream = open(lock_path, "a+b")
@@ -230,16 +250,7 @@ def _lock_holder():
             pass
     finally:
         stream.close()
-    holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
-    try:
-        with open(holder_path, "r", encoding="utf-8") as holder:
-            data = json.load(holder)
-    except (OSError, ValueError):
-        return None
-    pid = data.get("pid") if isinstance(data, dict) else None
-    if not isinstance(pid, int) or isinstance(pid, bool):
-        return None
-    return {"pid": pid, "acquired_at": data.get("acquired_at")}
+    return holder
 
 
 def _replace_journal(temp, destination):
