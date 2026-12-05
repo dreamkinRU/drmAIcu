@@ -283,3 +283,14 @@ def test_header_bell_is_popover_not_modal_and_no_otp_in_header():
     routes = _read("api/routes_otp.py")
     cur = routes.split('@router.get("/current")')[1].split('@router.get')[0]
     assert '"otp"' not in cur  # /api/otp/current не отдаёт plaintext
+
+
+def test_otp_exp_countdown_in_bell_popover_only():
+    i18n = _read("src/i18n.ts")
+    assert i18n.count("'otp.expLeft':") == 2  # ru + en
+    popover = _read("src/components/layout/OtpRequestsPopover.tsx")
+    assert "otp.expLeft" in popover and 'data-testid="otp-exp"' in popover and "setInterval" in popover
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    assert "otp-request-pr-" not in header and "requestOtp" not in header  # все OTP-действия — только в колокольчике
+    routes = _read("api/routes_otp.py")
+    assert '@router.post("/request")' not in routes

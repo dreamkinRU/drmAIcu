@@ -19,6 +19,7 @@ interface IssuedState {
 
 export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsCount, onRefresh }: OtpRequestsPopoverProps) {
   const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const [issued, setIssued] = useState<Record<string, IssuedState>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -26,6 +27,12 @@ export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsC
   const ref = useRef<HTMLDivElement>(null);
 
   const visible = pending.filter(p => !p.expired && !p.merged);
+
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -111,7 +118,12 @@ export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsC
                 <div key={p.action} className="rounded-lg border border-amber-500/30 bg-gray-800/50 p-2.5 space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-mono font-bold text-amber-300">{p.action}</span>
-                    <span className="text-[10px] font-mono text-gray-500">exp {formatMsk(p.exp)}</span>
+                    <span data-testid="otp-exp" className="text-[10px] font-mono text-gray-500" title={formatMsk(p.exp)}>
+                      {(() => {
+                        const left = Math.max(0, Math.ceil((Date.parse(p.exp || '') - now) / 1000));
+                        return t('otp.expLeft').replace('{s}', String(left));
+                      })()}
+                    </span>
                   </div>
                   {p.pr ? <div className="text-[11px] font-mono text-gray-400">PR #{p.pr}</div> : null}
                   {p.note ? <div className="text-[11px] text-gray-400 break-words">{p.note}</div> : null}
