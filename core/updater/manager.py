@@ -1524,7 +1524,6 @@ class UpdateManager:
             except UpdateError as exc:
                 if exc.code != "update_locked":
                     raise
-<<<<<<< HEAD
                 # Lock занят другим процессом — отдаём read-only snapshot без ожидания.
         elif journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and journal.get("process_pid") != os.getpid():
             try:
@@ -1540,12 +1539,8 @@ class UpdateManager:
             except UpdateError as exc:
                 if exc.code != "update_locked":
                     raise
-        return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
-=======
-                # Lock занят другим процессом — отдаем read-only snapshot без ожидания.
         installed_version = _version_or_none(_git_ok(["rev-parse", "HEAD"]))
         return {"success": True, "journal": {**journal, "running_version": installed_version or RUNNING_VERSION, "installed_version": installed_version }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
->>>>>>> 73cb069 (fix(updates): report running version from git HEAD, not from on-disk version.py)
 
     def diagnostics(self):
         """Структурированная диагностика: только безопасные поля, без сырого вывода команд и секретов.
