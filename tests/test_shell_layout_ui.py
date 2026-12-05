@@ -370,3 +370,27 @@ def test_updates_master_shows_change_summary_and_frontend_stale_attention():
     header = _read("src/components/updates/UpdateHeader.tsx")
     assert 'data-testid="updates-change-summary"' in header and "change_summary?.files" in header
     assert "attnFrontendStale" in header and "migration_files" in header
+
+
+def test_updates_master_diff_risk_skip_ui():
+    i18n = _read("src/i18n.ts")
+    for key in ("shell.showDiff", "shell.hideDiff", "shell.riskHigh", "shell.riskMedium", "shell.riskLow",
+                "shell.skipVersion", "shell.unskipVersion", "shell.skippedVersions"):
+        assert i18n.count(f"'{key}':") == 2  # ru + en
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    assert 'data-testid="updates-diff-toggle"' in header and 'data-testid="updates-diff-stat"' in header
+    assert 'data-testid="updates-risk-badge"' in header
+    assert 'data-testid="updates-skipped-note"' in header and 'data-testid="updates-unskip"' in header
+    hdr = _read("src/components/layout/Header.tsx")
+    assert 'data-testid="skip-remote-version"' in hdr and "onSkipVersion" in hdr
+    prefs = _read("src/utils/prefs.ts")
+    assert "getSkippedVersions" in prefs and "skipRemoteVersion" in prefs and "unskipRemoteVersion" in prefs
+    watch = _read("src/hooks/useVersionWatch.ts")
+    assert "skipped.includes(remote)" in watch
+
+
+def test_updates_backend_diff_stat_and_restart_verify():
+    mgr = _read("core/updater/manager.py")
+    assert '"diff_stat"' in mgr and '"diff", "--stat"' in mgr
+    wiz = _read("src/components/updates/useUpdateWizard.ts")
+    assert "running_version" in wiz and "installed_version" in wiz  # автопроверка после рестарта до reload

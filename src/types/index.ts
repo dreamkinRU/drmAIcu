@@ -782,6 +782,7 @@ export interface UpdateEnvStep {
 
 export interface UpdateChangeSummary {
   files?: string[];
+  diff_stat?: string;
   requirements_changed?: boolean;
   npm_lock_changed?: boolean;
   frontend_changed?: boolean;

@@ -247,6 +247,14 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
         const data = (await response.json()) as UpdateStateResponse;
         if (cancelled) return;
         if (response.ok && restartId.current && data.journal?.id === restartId.current && data.journal?.state === 'COMPLETED') {
+          // автопроверка после рестарта: перезагружаем только если запущенная версия совпала с установленной
+          const rv = (data.journal as { running_version?: string; installed_version?: string })?.running_version;
+          const iv = (data.journal as { running_version?: string; installed_version?: string })?.installed_version;
+          if (rv && iv && rv !== iv) {
+            setRestarting(false);
+            setError(`после перезапуска запущено v${rv}, а установлено v${iv} — обновление не завершилось, проверьте watchdog`);
+            return;
+          }
           window.location.reload();
           return;
         }

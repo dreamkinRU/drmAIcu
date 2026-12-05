@@ -29,6 +29,8 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         canRecover={wiz.canRecover}
         canApply={wiz.canApply}
         steps={wiz.steps}
+        skippedVersions={wiz.skippedVersions}
+        onUnskipVersion={wiz.unskipVersion}
         onOpenRepositories={onOpenRepositories}
         onApplyIncoming={() => void wiz.run('/api/updates/incoming')}
       />

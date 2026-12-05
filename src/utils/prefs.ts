@@ -163,3 +163,36 @@ export function markRemoteVersionSeen(version: string): void {
     storage.set(STORAGE_KEYS.SEEN_REMOTE_VERSIONS, JSON.stringify(seen.slice(-50)));
   }
 }
+
+const SKIPPED_VERSIONS_KEY = 'drmSkippedRemoteVersions';
+
+export function getSkippedVersions(): string[] {
+  try {
+    const raw = localStorage.getItem(SKIPPED_VERSIONS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function skipRemoteVersion(version: string): void {
+  const skipped = getSkippedVersions();
+  if (!skipped.includes(version)) {
+    skipped.push(version);
+    try {
+      localStorage.setItem(SKIPPED_VERSIONS_KEY, JSON.stringify(skipped.slice(-20)));
+    } catch {
+      void 0;
+    }
+  }
+}
+
+export function unskipRemoteVersion(version: string): void {
+  const skipped = getSkippedVersions().filter(v => v !== version);
+  try {
+    localStorage.setItem(SKIPPED_VERSIONS_KEY, JSON.stringify(skipped));
+  } catch {
+    void 0;
+  }
+}

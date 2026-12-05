@@ -17,6 +17,7 @@ interface HeaderProps {
   remoteVersion: string | null;
   updateAvailable: boolean;
   frontendStale: boolean;
+  onSkipVersion: (v: string) => void;
   actionsCount: number;
   incomingBusy: boolean;
   applyingPatch: boolean;
@@ -95,7 +96,7 @@ function DiskCluster() {
 
 export default function Header(props: HeaderProps) {
   const {
-    activeTab, version, remoteVersion, updateAvailable, frontendStale, actionsCount,
+    activeTab, version, remoteVersion, updateAvailable, frontendStale, onSkipVersion, actionsCount,
     incomingBusy, applyingPatch, lastCheckAt, setActiveTab, onIncomingUpdate,
   } = props;
   const prefs = usePrefs();
@@ -181,15 +182,24 @@ export default function Header(props: HeaderProps) {
             </button>
           </Tooltip>
           {prefs.blocks.headerUpdate && updateAvailable && remoteVersion && (
-            <button
-              type="button"
-              onClick={onIncomingUpdate}
-              disabled={incomingBusy || applyingPatch}
-              className="relative h-6 px-2 rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
-            >
-              <PillContour frac={checkFrac} />
-              <span className="relative">⬇ {t('shell.updateTo')} v{remoteVersion}</span>
-            </button>
+            <span className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onIncomingUpdate}
+                disabled={incomingBusy || applyingPatch}
+                className="relative h-6 px-2 rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
+              >
+                <PillContour frac={checkFrac} />
+                <span className="relative">⬇ {t('shell.updateTo')} v{remoteVersion}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="skip-remote-version"
+                title={t('shell.skipVersion').replace('{v}', remoteVersion)}
+                onClick={() => onSkipVersion(remoteVersion)}
+                className="h-6 w-6 rounded-md border border-gray-700 bg-gray-800/70 text-[10px] font-bold text-gray-400 hover:text-red-300 hover:border-red-500/50"
+              >✕</button>
+            </span>
           )}
         </div>
       </div>

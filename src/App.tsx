@@ -240,6 +240,7 @@ export default function App() {
         remoteVersion={versionWatch.remoteVersion}
         updateAvailable={versionWatch.updateAvailable}
         frontendStale={versionWatch.frontendStale}
+        onSkipVersion={versionWatch.skipVersion}
         actionsCount={actionsCount}
         incomingBusy={incomingBusy}
         applyingPatch={applyingPatch}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fetchUpdateVersions, pushMain, mergePr, type PushMainResult, type MergePrResult } from '../services/api';
 import { isUpdateAvailable } from '../components/tabs/updatePresentation';
 import { POLL_INTERVALS } from '../utils/constants';
-import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed } from '../utils/prefs';
+import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed, getSkippedVersions, skipRemoteVersion, unskipRemoteVersion } from '../utils/prefs';
 import type { TabId } from '../types';
 
 export interface UnpushedToast {
@@ -20,6 +20,9 @@ export interface VersionWatch {
   remoteVersion: string | null;
   updateAvailable: boolean;
   frontendStale: boolean;
+  skippedVersions: string[];
+  skipVersion: (v: string) => void;
+  unskipVersion: (v: string) => void;
   toastVersion: string | null;
   lastCheckAt: number | null;
   unpushedToast: UnpushedToast | null;
@@ -40,6 +43,7 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
   const [remoteVersion, setRemoteVersion] = useState<string | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [frontendStale, setFrontendStale] = useState(false);
+  const [skippedVersions, setSkippedVersions] = useState<string[]>(() => getSkippedVersions());
   const [toastVersion, setToastVersion] = useState<string | null>(null);
   const [lastCheckAt, setLastCheckAt] = useState<number | null>(null);
   const [unpushedToast, setUnpushedToast] = useState<UnpushedToast | null>(null);
@@ -61,7 +65,9 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
       const remote = versions.cached_remote || null;
       const installed = versions.installed || versions.running || null;
       setRemoteVersion(remote);
-      const available = isUpdateAvailable(versions);
+      const skipped = getSkippedVersions();
+      setSkippedVersions(skipped);
+      const available = isUpdateAvailable(versions) && !(remote && skipped.includes(remote));
       setUpdateAvailable(available);
       // dist старше коммита HEAD (после апдейта build не пересобирался) — рассинхрон UI/кода
       const fe = (versions as { frontend?: { built?: boolean; updated_at?: string | null }; dates?: { installed?: string | null } }).frontend;
@@ -99,6 +105,9 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
     remoteVersion,
     updateAvailable,
     frontendStale,
+    skippedVersions,
+    skipVersion: (v: string) => { skipRemoteVersion(v); setSkippedVersions(getSkippedVersions()); },
+    unskipVersion: (v: string) => { unskipRemoteVersion(v); setSkippedVersions(getSkippedVersions()); },
     toastVersion,
     lastCheckAt,
     unpushedToast,

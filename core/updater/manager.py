@@ -1092,8 +1092,16 @@ def _read_update_diff(old_head, new_head):
     if not result["ok"]:
         raise UpdateError("Не удалось определить изменённые файлы обновления", "diff_failed")
     files = sorted({name for name in result["stdout"].split("\0") if name})
+    diff_stat = ""
+    try:
+        stat_res = _run_git(["diff", "--stat", old_head, new_head], 30)
+        if stat_res["ok"]:
+            diff_stat = "\n".join(stat_res["stdout"].splitlines()[:400])
+    except Exception:
+        diff_stat = ""
     return {
         "files": files,
+        "diff_stat": diff_stat,
         "python_changed": any(name.endswith(".py") for name in files),
         "requirements_changed": "requirements.txt" in files,
         "npm_lock_changed": "package-lock.json" in files,

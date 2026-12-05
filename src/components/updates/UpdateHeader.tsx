@@ -91,6 +91,8 @@ export default function UpdateHeader({
   canRecover: boolean;
   canApply: boolean;
   steps: UpdateStepView[];
+  skippedVersions: string[];
+  onUnskipVersion: (v: string) => void;
   onOpenRepositories: () => void;
   onApplyIncoming: () => void;
 }) {
@@ -109,6 +111,7 @@ export default function UpdateHeader({
   const notAppliedCount = mergedPrs.filter(m => m.applied === false).length;
   const restartPending = state === 'RESTART_REQUIRED';
 
+  const [diffOpen, setDiffOpen] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
   const onPushMain = async () => {
@@ -198,6 +201,15 @@ export default function UpdateHeader({
           chip={updateAvailable ? { text: `⇪ v${remoteLabel} · behind ${behind?.count ?? 0}`, tone: 'warn' } : { text: `v${remoteLabel}`, tone: 'ok' }}
         >
           <Kv k={t('shell.version')} v={`v${remoteLabel} · ${formatMsk(dates?.cached_remote)} МСК`} warn={updateAvailable === true} />
+          {skippedVersions.includes(remoteLabel) && (
+            <div className="pt-1 flex items-center gap-2 flex-wrap" data-testid="updates-skipped-note">
+              <span className="text-[11px] text-gray-500">{t('shell.skippedVersions').replace('{list}', skippedVersions.join(', '))}</span>
+              <button type="button" data-testid="updates-unskip" onClick={() => onUnskipVersion(remoteLabel)}
+                className="px-2 py-0.5 rounded-md text-[10px] font-bold border border-gray-600 bg-gray-800 text-gray-300 hover:border-cyan-500/60 hover:text-cyan-300">
+                {t('shell.unskipVersion')}
+              </button>
+            </div>
+          )}
           {(behind?.count ?? 0) > 0 && (
             <div className="pt-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{t('shell.incoming')} · {behind?.count}</div>
@@ -212,14 +224,35 @@ export default function UpdateHeader({
           )}
           {state === 'CHECKED' && (journal?.change_summary?.files?.length ?? 0) > 0 && (
             <div className="pt-1" data-testid="updates-change-summary">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                {t('shell.changeFiles').replace('{n}', String(journal?.change_summary?.files?.length ?? 0))}
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                  {t('shell.changeFiles').replace('{n}', String(journal?.change_summary?.files?.length ?? 0))}
+                </div>
+                {(() => {
+                  const files = journal?.change_summary?.files || [];
+                  const cs = journal?.change_summary;
+                  const risk = (journal?.migration_files?.length ?? 0) > 0 || files.includes('package.json') || files.includes('main.py') || !!cs?.requirements_changed
+                    ? 'high'
+                    : (files.some(f => f.endsWith('.py') || f.startsWith('src/')) ? 'medium' : 'low');
+                  const riskCls = risk === 'high' ? 'border-red-500/50 bg-red-500/10 text-red-300' : risk === 'medium' ? 'border-amber-500/50 bg-amber-500/10 text-amber-300' : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300';
+                  const riskKey = risk === 'high' ? 'shell.riskHigh' : risk === 'medium' ? 'shell.riskMedium' : 'shell.riskLow';
+                  return <span data-testid="updates-risk-badge" className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${riskCls}`}>{t(riskKey)}</span>;
+                })()}
+                {!!journal?.change_summary?.diff_stat && (
+                  <button type="button" data-testid="updates-diff-toggle" onClick={() => setDiffOpen(v => !v)}
+                    className="px-1.5 py-0.5 rounded border border-gray-700 bg-gray-800 text-[10px] font-bold text-gray-300 hover:border-cyan-500/60 hover:text-cyan-300">
+                    {diffOpen ? t('shell.hideDiff') : t('shell.showDiff')}
+                  </button>
+                )}
               </div>
               <div className="mt-1 space-y-0.5 max-h-24 overflow-y-auto">
                 {(journal?.change_summary?.files || []).slice(0, 8).map(f => (
                   <div key={f} className="text-[11px] font-mono text-gray-500 truncate" title={f}>{f}</div>
                 ))}
               </div>
+              {diffOpen && !!journal?.change_summary?.diff_stat && (
+                <pre data-testid="updates-diff-stat" className="mt-1 max-h-48 overflow-y-auto rounded-md bg-gray-950 border border-gray-800 p-2 text-[10px] font-mono text-gray-400 whitespace-pre-wrap">{journal.change_summary.diff_stat}</pre>
+              )}
               {(journal?.migration_files?.length ?? 0) > 0 && (
                 <div className="mt-1 inline-block px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/10 text-[10px] font-bold text-amber-300">
                   {t('shell.migrationFiles').replace('{n}', String(journal?.migration_files?.length ?? 0))}
