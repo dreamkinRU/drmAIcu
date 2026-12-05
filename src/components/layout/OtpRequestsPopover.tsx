@@ -46,10 +46,14 @@ export default function OtpRequestsPopover({ pending, diag, badgeCount, actionsC
 
   const issuedRef = useRef(issued);
   issuedRef.current = issued;
+  const attemptedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!open) return;
     const first = visible[0];
-    if (first && !issuedRef.current[first.action]) void onIssue(first.action);
+    if (first && !issuedRef.current[first.action] && !attemptedRef.current.has(first.action)) {
+      attemptedRef.current.add(first.action);
+      void onIssue(first.action);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, pending]);
 
