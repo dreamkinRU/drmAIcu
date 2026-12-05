@@ -341,7 +341,7 @@ def _archive_terminal(journal):
         "id", "state", "created_at", "updated_at", "old_head", "remote_head", "new_head",
         "current_version", "target_version", "backup_ref", "backup_verified",
         "local_changes", "local_changes_restored", "restart_required", "restart_verified_at",
-        "error", "error_code", "note",
+        "error_code", "note",
         "started_at", "finished_at", "duration_seconds")}
     record["report_schema"] = 2
     for key in ("current_version", "target_version"):
