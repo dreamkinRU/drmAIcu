@@ -348,8 +348,8 @@ export default function UpdateHeader({
             </div>
           )}
           {mergedPrs.length > 0 && (
-            <div className="pt-1">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{t('shell.mergedPrs')} ⇪ · {mergedPrs.length}</div>
+            <details className="pt-1 group" data-testid="updates-merged-prs">
+              <summary className="cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden text-[10px] font-bold uppercase tracking-wider text-gray-500 hover:text-gray-300"><span className="inline-block mr-1 transition-transform group-open:rotate-90">▸</span>{t('shell.mergedPrs')} ⇪ · {mergedPrs.length}</summary>
               <div className="mt-1 space-y-0.5 max-h-32 overflow-y-auto">
                 {mergedPrs.map(m => (
                   <div key={m.sha || m.number} className="flex items-center justify-between gap-2 text-[11px] font-mono text-gray-400" title={m.subject}>
@@ -370,7 +370,7 @@ export default function UpdateHeader({
                   </div>
                 ))}
               </div>
-            </div>
+            </details>
           )}
         </GroupRow>
 
