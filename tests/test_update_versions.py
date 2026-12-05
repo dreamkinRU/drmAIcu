@@ -176,7 +176,7 @@ def test_unpushed_commits_parsed_into_versions(monkeypatch):
 def test_merged_prs_applied_flag(monkeypatch):
     sha_applied = "a" * 40
     sha_pending = "b" * 40
-    log = "%s\x1fMerge PR #286: applied\n%s\x1fMerge PR #287: pending\n" % (sha_applied, sha_pending)
+    log = "%s\x1f2026-12-01T10:00:00+03:00\x1fMerge PR #286: applied\n%s\x1f2026-12-02T11:00:00+03:00\x1fMerge PR #287: pending\n" % (sha_applied, sha_pending)
 
     def git(args, **kw):
         if args[0] == "log":
@@ -191,6 +191,7 @@ def test_merged_prs_applied_flag(monkeypatch):
     prs = updater._merged_prs()
     assert [p["number"] for p in prs] == [286, 287]
     assert prs[0]["applied"] is True and prs[1]["applied"] is False
+    assert prs[0]["date"] == "2026-12-01T10:00:00" and prs[1]["date"] == "2026-12-02T11:00:00"
 
 
 def test_dirty_count(monkeypatch):
