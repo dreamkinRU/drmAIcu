@@ -119,6 +119,51 @@ def test_incoming_stops_on_blockers(git_fixture, monkeypatch):
     assert not (work / "remote.txt").exists()
 
 
+def test_incoming_rebuilds_stale_frontend_when_nothing_behind(monkeypatch):
+    m = updater.UpdateManager()
+    monkeypatch.setattr(m, "check", lambda: {"plan": {"id": "a" * 32, "behind": 0, "blockers": []}})
+    monkeypatch.setattr(updater, "_frontend_stale", lambda: True)
+    calls = []
+    monkeypatch.setattr(m, "rebuild_frontend", lambda: calls.append(1) or {"success": True, "rebuilt": True})
+    result = m.incoming()
+    assert result["success"] is True
+    assert result["frontend_stale"] is True
+    assert result["frontend_rebuilt"] is True
+    assert calls == [1]
+
+
+def test_incoming_skips_rebuild_when_frontend_fresh(monkeypatch):
+    m = updater.UpdateManager()
+    monkeypatch.setattr(m, "check", lambda: {"plan": {"id": "a" * 32, "behind": 0, "blockers": []}})
+    monkeypatch.setattr(updater, "_frontend_stale", lambda: False)
+    monkeypatch.setattr(m, "rebuild_frontend", lambda: pytest.fail("rebuild must not run when dist is fresh"))
+    result = m.incoming()
+    assert result["frontend_stale"] is False
+    assert result["frontend_rebuilt"] is None
+
+
+def test_rebuild_frontend_runs_npm_build_and_reports_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater, "_JOURNAL_DIR", str(tmp_path / "journal"))
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: {
+        "built": True, "index_path": "dist/index.html", "fingerprint": "ab" * 32, "assets": 2,
+        "updated_at": "2026-12-05T10:00:00+00:00",
+    })
+    monkeypatch.setattr(updater, "_frontend_stale", lambda: False)
+    ok = SimpleNamespace(returncode=0, stdout="built", stderr="")
+    monkeypatch.setattr(updater, "_run_environment_step", lambda label, argv: ok)
+    res = updater.manager.rebuild_frontend()
+    assert res["success"] is True and res["rebuilt"] is True
+    assert res["frontend"]["fingerprint"] == "ab" * 32
+    assert res["frontend_stale"] is False
+
+    bad = SimpleNamespace(returncode=1, stdout="", stderr="boom")
+    monkeypatch.setattr(updater, "_run_environment_step", lambda label, argv: bad)
+    with pytest.raises(updater.UpdateError) as error:
+        updater.manager.rebuild_frontend()
+    assert error.value.code == "frontend_build_failed"
+    assert "boom" in error.value.details["stderr"]
+
+
 def test_incoming_does_not_prepare_after_apply_failure(monkeypatch):
     m = updater.UpdateManager()
     monkeypatch.setattr(m, "check", lambda: {"plan": {"id": "a" * 32, "behind": 1, "blockers": []}})

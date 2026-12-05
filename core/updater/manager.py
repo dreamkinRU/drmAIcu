@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from contextlib import contextmanager
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from urllib.parse import urlparse
 
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -706,6 +706,22 @@ def _version_or_none(head):
         return _target_version(head)
     except UpdateError:
         return None
+
+
+def _frontend_stale():
+    """True, если dist/ собран раньше текущего HEAD (с tolerance 60 c, как во фронтенде)."""
+    facts = _frontend_facts()
+    if not facts.get("built") or not facts.get("updated_at"):
+        return False
+    head_date = _ref_commit_date("HEAD")
+    if not head_date:
+        return False
+    try:
+        fe_date = datetime.fromisoformat(facts["updated_at"])
+        head = datetime.fromisoformat(head_date)
+    except ValueError:
+        return False
+    return fe_date < head - timedelta(seconds=60)
 
 
 def _ref_commit_date(ref):
@@ -1635,6 +1651,20 @@ class UpdateManager:
             "update_available": update_available,
         }}
 
+    def rebuild_frontend(self):
+        """Принудительная пересборка dist/ (npm run build) без git-операций; возвращает свежие frontend facts."""
+        with _LOCK, _process_lock():
+            npm = "npm.cmd" if os.name == "nt" else "npm"
+            proc = _run_environment_step("frontend_build", [npm, "run", "build"])
+            facts = _frontend_facts()
+            if proc.returncode != 0:
+                raise UpdateError(
+                    "npm run build завершился с кодом %s" % proc.returncode,
+                    "frontend_build_failed", 500,
+                    details={"stderr": (proc.stderr or "")[-2000:], "stdout": (proc.stdout or "")[-2000:]},
+                )
+            return {"success": True, "rebuilt": True, "frontend": facts, "frontend_stale": _frontend_stale()}
+
     def request_restart(self, operation_id):
         with _LOCK, _process_lock():
             journal = _load_journal()
@@ -1745,7 +1775,13 @@ class UpdateManager:
             if plan.get("blockers"):
                 raise UpdateError("Обновление заблокировано: " + " ".join(plan["blockers"]), "update_blocked")
             if plan["behind"] == 0:
-                return {"success": True, "plan": plan}
+                # Код уже применён, но dist мог остаться старым (сбой сборки при prepare) —
+                # принудительное обновление обязано пересобрать фронт, иначе stale-уведомление висит.
+                stale = _frontend_stale()
+                rebuilt = None
+                if stale:
+                    rebuilt = self.rebuild_frontend()["rebuilt"]
+                return {"success": True, "plan": plan, "frontend_stale": stale, "frontend_rebuilt": rebuilt}
             operation_id = plan["id"]
             applied = self.apply(operation_id)["journal"]
             if applied.get("state") != "CODE_UPDATED" or applied.get("id") != operation_id:
