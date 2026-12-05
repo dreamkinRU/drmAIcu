@@ -1367,24 +1367,34 @@ class UpdateManager:
         }}
 
     def state(self):
-        with _LOCK, _process_lock():
-            journal = _load_journal()
-            if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
-                try:
-                    journal["restart_health"] = _restart_health(journal)
-                except UpdateError as exc:
-                    journal["error"] = str(exc)
-                    _save_journal(journal)
-                    return {"success": True, "journal": journal}
-                journal.pop("error", None)
-                journal.pop("error_code", None)
-                journal["state"] = "COMPLETED"
-                journal["running_version"] = RUNNING_VERSION
-                journal["restart_verified_pid"] = os.getpid()
-                journal["restart_verified_at"] = _now()
-                _save_journal(journal)
-                _archive_terminal(journal)
-            return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
+        # Read path не ждёт process lock: панель должна отвечать даже пока другой
+        # агент выполняет долгий check/apply (fetch/merge при большом числе обновлений).
+        # Journal заменяется атомарно (tmp + os.replace), поэтому snapshot всегда валиден.
+        journal = _load_journal()
+        if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
+            try:
+                with _LOCK, _process_lock():
+                    journal = _load_journal()
+                    if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
+                        try:
+                            journal["restart_health"] = _restart_health(journal)
+                        except UpdateError as exc:
+                            journal["error"] = str(exc)
+                            _save_journal(journal)
+                            return {"success": True, "journal": journal, "lock_holder": _lock_holder()}
+                        journal.pop("error", None)
+                        journal.pop("error_code", None)
+                        journal["state"] = "COMPLETED"
+                        journal["running_version"] = RUNNING_VERSION
+                        journal["restart_verified_pid"] = os.getpid()
+                        journal["restart_verified_at"] = _now()
+                        _save_journal(journal)
+                        _archive_terminal(journal)
+            except UpdateError as exc:
+                if exc.code != "update_locked":
+                    raise
+                # Lock занят другим процессом — отдаём read-only snapshot без ожидания.
+        return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
 
     def diagnostics(self):
         """Структурированная диагностика: только безопасные поля, без сырого вывода команд и секретов.

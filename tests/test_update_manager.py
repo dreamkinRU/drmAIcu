@@ -551,6 +551,33 @@ def test_check_marks_superseded_plan_from_other_agent(git_fixture):
 
 def test_state_reports_lock_holder(git_fixture, monkeypatch):
     monkeypatch.setattr(updater.os, "getpid", lambda: 424242)
-    result = updater.manager.state()
-    assert result["lock_holder"]["pid"] == 424242
+    updater._save_journal({"schema": 1, "state": "IDLE"})
+    assert updater.manager.state()["lock_holder"] is None
+    with updater._process_lock():
+        assert updater.manager.state()["lock_holder"]["pid"] == 424242
     assert updater._lock_holder() is None
+
+
+def test_state_does_not_block_on_busy_process_lock(git_fixture):
+    import threading
+    import time as _time
+    updater._save_journal({"schema": 1, "state": "IDLE"})
+    entered = threading.Event()
+    release = threading.Event()
+
+    def holder():
+        with updater._process_lock():
+            entered.set()
+            release.wait(5)
+
+    thread = threading.Thread(target=holder, daemon=True)
+    thread.start()
+    assert entered.wait(5)
+    start = _time.monotonic()
+    result = updater.manager.state()
+    elapsed = _time.monotonic() - start
+    release.set()
+    thread.join(5)
+    assert elapsed < 1.0
+    assert result["success"] is True
+    assert result["lock_holder"] is not None
