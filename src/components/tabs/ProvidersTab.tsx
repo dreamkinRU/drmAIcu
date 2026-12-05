@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy, ProviderQuotaAudit, ProvidersProfileSnapshotWithAudit, QuotaSummaryResponse, QuotaResetResponse } from '../../types';
+import { t } from '../../i18n';
 
 interface ProvidersTabProps {
   providers: Provider[];
@@ -380,14 +381,6 @@ export default function ProvidersTab(props: ProvidersTabProps) {
 
   return (
     <div className="space-y-6">
-      <ProtocolsPanel
-        data={protocolsData}
-        open={showProtocols}
-        onToggle={() => setShowProtocols(v => !v)}
-        onRefresh={loadProtocols}
-      />
-      <LocalCorePanel />
-      <QuotaLedgerPanel />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <div className="lg:col-span-5 space-y-3">
         <div className="flex items-center justify-between px-1 mb-2">
@@ -718,6 +711,14 @@ export default function ProvidersTab(props: ProvidersTabProps) {
         </div>
       </div>
       </div>
+      <LocalCorePanel />
+      <ProtocolsPanel
+        data={protocolsData}
+        open={showProtocols}
+        onToggle={() => setShowProtocols(v => !v)}
+        onRefresh={loadProtocols}
+      />
+      <QuotaLedgerPanel />
     </div>
   );
 }
@@ -885,6 +886,8 @@ function LocalCorePanel() {
   const [policy, setPolicy] = useState<LocalPolicy | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [diagAll, setDiagAll] = useState(false);
+  const [diagOpen, setDiagOpen] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     try {
@@ -972,6 +975,11 @@ function LocalCorePanel() {
           </span>
         </div>
         <div className="flex items-center gap-2">
+          <button type="button" data-testid="providers-diag-toggle" onClick={() => setDiagAll(v => !v)}
+            title="Диагностические строки (endpoint/timeout/TTFT) в карточках провайдеров"
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${diagAll ? 'bg-cyan-600/30 border-cyan-500/60 text-cyan-200 hover:bg-cyan-600/50' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'}`}>
+            {t('providers.diagToggle')}: {diagAll ? t('providers.diagOn') : t('providers.diagOff')}
+          </button>
           <button type="button" onClick={probeNow} disabled={busy}
             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
             🔍 Probe локальных
@@ -1006,11 +1014,20 @@ function LocalCorePanel() {
                   </span>
                 </span>
               </div>
-              <div className="text-[11px] font-mono text-gray-400 truncate" title={p.base_url}>{p.protocol} · {p.streaming} · {p.health_path} · timeout {p.timeout_sec}s · {p.base_url}</div>
-              <div className="text-[11px] text-gray-500">
-                ctx: {snap?.context_limits?.[p.id]?.context_tokens ?? '—'}
-                {ttft ? ` · TTFT avg ${ttft.avg_ttft_sec ?? '—'}s · last ${ttft.last_ttft_sec ?? '—'}s · ${ttft.runs} runs` : ' · TTFT пока нет'}
-              </div>
+              {diagAll || diagOpen[p.id] ? (
+                <>
+                <div className="text-[11px] font-mono text-gray-400 truncate" title={p.base_url}>{p.protocol} · {p.streaming} · {p.health_path} · timeout {p.timeout_sec}s · {p.base_url}</div>
+                <div className="text-[11px] text-gray-500">
+                  ctx: {snap?.context_limits?.[p.id]?.context_tokens ?? '—'}
+                  {ttft ? ` · TTFT avg ${ttft.avg_ttft_sec ?? '—'}s · last ${ttft.last_ttft_sec ?? '—'}s · ${ttft.runs} runs` : ' · TTFT пока нет'}
+                </div>
+                </>
+              ) : (
+                <button type="button" data-testid={`provider-diag-${p.id}`} onClick={() => setDiagOpen(m => ({ ...m, [p.id]: true }))}
+                  className="text-[11px] text-gray-500 hover:text-cyan-300">
+                  ▸ {t('providers.diagCard')}
+                </button>
+              )}
               {p.degradation && p.status !== 'ok' && (
                 <div className="text-[11px] text-amber-400/90 bg-amber-500/5 border border-amber-500/20 rounded px-2 py-1">{p.degradation}</div>
               )}
@@ -1066,6 +1083,7 @@ function QuotaLedgerPanel() {
   const [sum, setSum] = useState<QuotaSummaryResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [ledgerOpen, setLedgerOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -1116,14 +1134,16 @@ function QuotaLedgerPanel() {
   return (
     <div className="rounded-xl border border-cyan-800/60 bg-gray-900/50 mb-6">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-        <div className="flex items-center gap-2 text-sm font-bold text-white">
+        <button type="button" data-testid="quota-ledger-toggle" onClick={() => setLedgerOpen(v => !v)}
+          className="flex items-center gap-2 text-sm font-bold text-white">
+          <span>{ledgerOpen ? '▾' : '▸'}</span>
           <span>🧾</span>
           <span>Журнал лимитов (SQLite data/quota/ledger.db)</span>
           <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${sum?.status === 'OK' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10' : 'border-red-500/60 text-red-300 bg-red-500/15'}`}
             title="GET /api/quota/summary — read-only; при corrupt БД status=UNAVAILABLE (fail-closed)">
             {sum?.status ?? '…'}
           </span>
-        </div>
+        </button>
         <button type="button" onClick={resetLedger} disabled={busy}
           title="POST /api/quota/reset — WRITE: origin-guard + single-use confirmation token (TTL 15 мин, params-hash)"
           className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
@@ -1131,7 +1151,7 @@ function QuotaLedgerPanel() {
         </button>
       </div>
       {msg && <div className="px-4 pb-2 text-[11px] text-cyan-300 font-mono">{msg}</div>}
-      <div className="px-4 pb-4 overflow-x-auto">
+      {ledgerOpen && <div className="px-4 pb-4 overflow-x-auto">
         {sum && sum.providers.length > 0 ? (
           <table className="w-full text-[11px] font-mono">
             <thead>
@@ -1178,7 +1198,7 @@ function QuotaLedgerPanel() {
             }).join(' · ')}
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

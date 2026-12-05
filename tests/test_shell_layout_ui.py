@@ -285,6 +285,20 @@ def test_header_bell_is_popover_not_modal_and_no_otp_in_header():
     assert '"otp"' not in cur  # /api/otp/current не отдаёт plaintext
 
 
+def test_providers_tab_diagnostics_collapsed_into_cards():
+    i18n = _read("src/i18n.ts")
+    for key in ("providers.diagToggle", "providers.diagOn", "providers.diagOff", "providers.diagCard"):
+        assert i18n.count(f"'{key}':") == 2  # ru + en
+    tab = _read("src/components/tabs/ProvidersTab.tsx")
+    assert 'data-testid="providers-diag-toggle"' in tab and "diagAll" in tab and "diagOpen" in tab
+    assert 'data-testid={`provider-diag-${p.id}`}' in tab
+    assert 'data-testid="quota-ledger-toggle"' in tab and "ledgerOpen" in tab
+    # общие диагностические панели — после основного grid, а не вверху страницы
+    grid = tab.index("lg:grid-cols-12")
+    assert grid < tab.index("<LocalCorePanel />") < tab.index("<ProtocolsPanel") < tab.index("<QuotaLedgerPanel />")
+    assert "useState(false)" in tab.split("function LocalCorePanel()")[1].split("function ")[0]  # diagAll по умолчанию ВЫКЛ
+
+
 def test_otp_exp_countdown_in_bell_popover_only():
     i18n = _read("src/i18n.ts")
     assert i18n.count("'otp.expLeft':") == 2  # ru + en
