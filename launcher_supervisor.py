@@ -163,6 +163,37 @@ def _reap_own_port_owners():
                     pass
 
 
+def _frontend_stale():
+    """True if dist/index.html is missing or older than the newest source file."""
+    index = ROOT / "dist" / "index.html"
+    if not index.exists():
+        return True
+    dist_mtime = index.stat().st_mtime
+    latest = dist_mtime
+    for base in (ROOT / "src",):
+        if not base.is_dir():
+            continue
+        for path in base.rglob("*"):
+            if path.is_file():
+                latest = max(latest, path.stat().st_mtime)
+    for name in ("package.json", "package-lock.json", "vite.config.js", "index.html", "vite-rollback-plugin.js"):
+        cfg = ROOT / name
+        if cfg.is_file():
+            latest = max(latest, cfg.stat().st_mtime)
+    return latest > dist_mtime
+
+
+def _rebuild_frontend_if_stale():
+    if not _frontend_stale():
+        return
+    _say("dist is stale — rebuilding frontend (npm run build)")
+    npm = "npm.cmd" if os.name == "nt" else "npm"
+    try:
+        subprocess.run([npm, "run", "build"], cwd=ROOT, timeout=600, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _say("frontend rebuild failed: %s" % exc)
+
+
 def _spawn_children():
     children = []
     for script in ("main.py", "frontend_server.py"):
@@ -268,6 +299,7 @@ def main():
             first = False
             FLAG.unlink(missing_ok=True)
             ELEVATED_FLAG.unlink(missing_ok=True)
+            _rebuild_frontend_if_stale()
             children = _start_children_with_retry()
             if not children:
                 raise SystemExit("Core/UI startup failed; inspect console output.")
