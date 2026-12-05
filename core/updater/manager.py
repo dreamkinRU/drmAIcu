@@ -1474,8 +1474,11 @@ class UpdateManager:
         cached_remote = read_ref("refs/remotes/origin/main")
         head_date = _ref_commit_date("HEAD")
         remote_date = _ref_commit_date("refs/remotes/origin/main")
+        # running показываем из git HEAD (как installed), а не из version.py на диске процесса:
+        # незакоммиченный локальный autobump не должен порождать "фантомную" версию и вечную
+        # надпись "требуется перезапуск" (running != installed).
         return {"success": True, "versions": {
-            "running": RUNNING_VERSION,
+            "running": installed or RUNNING_VERSION,
             "installed": installed,
             "cached_remote": cached_remote,
             "frontend": _frontend_facts(),
@@ -1493,7 +1496,7 @@ class UpdateManager:
         }}
 
     def state(self):
-        # Read path не ждёт process lock: панель должна отвечать даже пока другой
+        # Read path не ждёт process lock: панель должна отвечать даже когда другой
         # агент выполняет долгий check/apply (fetch/merge при большом числе обновлений).
         # Journal заменяется атомарно (tmp + os.replace), поэтому snapshot всегда валиден.
         journal = _load_journal()
@@ -1511,7 +1514,9 @@ class UpdateManager:
                         journal.pop("error", None)
                         journal.pop("error_code", None)
                         journal["state"] = "COMPLETED"
-                        journal["running_version"] = RUNNING_VERSION
+                        # running_version из git HEAD: незакоммиченный version.py на диске не должен
+                        # порождать фантомную версию и вечную надпись "требуется перезапуск"
+                        journal["running_version"] = _version_or_none(_git_ok(["rev-parse", "HEAD"])) or RUNNING_VERSION
                         journal["restart_verified_pid"] = os.getpid()
                         journal["restart_verified_at"] = _now()
                         _save_journal(journal)
@@ -1519,6 +1524,7 @@ class UpdateManager:
             except UpdateError as exc:
                 if exc.code != "update_locked":
                     raise
+<<<<<<< HEAD
                 # Lock занят другим процессом — отдаём read-only snapshot без ожидания.
         elif journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and journal.get("process_pid") != os.getpid():
             try:
@@ -1535,6 +1541,11 @@ class UpdateManager:
                 if exc.code != "update_locked":
                     raise
         return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
+=======
+                # Lock занят другим процессом — отдаем read-only snapshot без ожидания.
+        installed_version = _version_or_none(_git_ok(["rev-parse", "HEAD"]))
+        return {"success": True, "journal": {**journal, "running_version": installed_version or RUNNING_VERSION, "installed_version": installed_version }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
+>>>>>>> 73cb069 (fix(updates): report running version from git HEAD, not from on-disk version.py)
 
     def diagnostics(self):
         """Структурированная диагностика: только безопасные поля, без сырого вывода команд и секретов.
