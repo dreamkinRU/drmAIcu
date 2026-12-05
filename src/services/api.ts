@@ -746,6 +746,9 @@ export async function pushMain(): Promise<PushMainResult | null> {
 export interface MergePrResult {
   success: boolean;
   merged?: boolean;
+  already_merged?: boolean;
+  applied?: boolean | null;
+  note?: string;
   pushed?: boolean;
   number?: number;
   head?: string;

@@ -394,3 +394,14 @@ def test_updates_backend_diff_stat_and_restart_verify():
     assert '"diff_stat"' in mgr and '"diff", "--stat"' in mgr
     wiz = _read("src/components/updates/useUpdateWizard.ts")
     assert "running_version" in wiz and "installed_version" in wiz  # автопроверка после рестарта до reload
+
+
+def test_repeat_merge_of_already_merged_pr_is_friendly_noop_and_autoapply():
+    mgr = _read("core/updater/manager.py")
+    merge_block = mgr.split("def merge_pr(self, number):")[1]
+    assert '"already_merged": True' in merge_block and "_merged_prs(limit=50)" in merge_block
+    assert "pr_not_open" in merge_block  # настоящий 404 остаётся для несуществующего PR
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    assert "already_merged" in header and "onApplyIncoming();" in header.split("already_merged")[1][:400]
+    api = _read("src/services/api.ts")
+    assert "already_merged?: boolean;" in api and "note?: string;" in api

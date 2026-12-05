@@ -134,6 +134,10 @@ export default function UpdateHeader({
     let msg: string;
     if (!res?.success) {
       msg = `✗ ${res?.error || t('shell.mergeFailed')}`;
+    } else if (res.already_merged) {
+      // повторный залив: PR уже в main — сразу уходим на применение обновления, без ручного клика
+      msg = `ℹ ${res.note || `PR #${res.number} уже залит`}`;
+      onApplyIncoming();
     } else {
       const parts = [`✓ ${t('shell.mergedOk')} #${res.number} (${String(res.head || '').slice(0, 7)})`];
       if (res.frontend_rebuilt === true) parts.push(t('shell.mergedUiRebuilt'));
@@ -142,7 +146,7 @@ export default function UpdateHeader({
       msg = parts.join(' · ');
     }
     setMergeMsg(m => ({ ...m, [number]: msg }));
-    if (res?.success) onApplyIncoming();
+    if (res?.success && !res.already_merged) onApplyIncoming();
   };
 
   const attention: string[] = [];
@@ -302,7 +306,7 @@ export default function UpdateHeader({
                         >
                           {mergeBusy === pr.number ? '…' : `🔀 ${t('shell.mergePrUpdate')}`}
                         </button>
-                        {mergeMsg[pr.number] ? <span className={`text-[10px] font-mono ${mergeMsg[pr.number].startsWith('✓') ? 'text-emerald-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</span> : null}
+                        {mergeMsg[pr.number] ? <span className={`text-[10px] font-mono ${mergeMsg[pr.number].startsWith('✓') ? 'text-emerald-300' : mergeMsg[pr.number].startsWith('ℹ') ? 'text-cyan-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</span> : null}
                       </div>
                     )}
                   </div>
