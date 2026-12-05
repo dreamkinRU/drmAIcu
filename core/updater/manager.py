@@ -1513,6 +1513,17 @@ class UpdateManager:
                             journal["restart_health"] = _restart_health(journal)
                         except UpdateError as exc:
                             journal["error"] = str(exc)
+                            journal["error_code"] = exc.code
+                            journal.pop("restart_health", None)
+                            readable = bool(_git_ok(["rev-parse", "HEAD"]))
+                            if readable:
+                                # Детерминированная причина (HEAD/версия/frontend/env): повторный
+                                # перезапуск её не изменит, поэтому операция должна стать
+                                # завершаемой — иначе check()/incoming() навсегда отдают 423.
+                                journal["restart_health_error"] = exc.code
+                                journal["restart_health_checked_at"] = _now()
+                                if exc.code == "restart_frontend_mismatch":
+                                    journal["frontend_rebuild_required"] = True
                             _save_journal(journal)
                             return {"success": True, "journal": journal, "lock_holder": _lock_holder()}
                         journal.pop("error", None)
@@ -1698,11 +1709,21 @@ class UpdateManager:
     def check(self):
         with _LOCK, _process_lock(), _repo_lock():
             journal = _load_journal()
-            if journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RESTART_REQUIRED", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR"):
+            # RESTART_REQUIRED перестаёт блокировать новую проверку, если проверка
+            # после перезапуска уже провалилась: иначе панель навсегда получает 423,
+            # а повторный перезапуск воспроизводит ту же ошибку.
+            stuck_restart = (journal.get("state") == "RESTART_REQUIRED"
+                             and journal.get("restart_health_error"))
+            if journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RESTART_REQUIRED", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and not stuck_restart:
                 raise UpdateError(
                     "Есть незавершённая операция (%s). Сначала завершите восстановление." % journal.get("state"),
                     "operation_incomplete", 423,
                 )
+            if stuck_restart:
+                journal["state"] = "FAILED"
+                journal["error_code"] = journal["restart_health_error"]
+                journal["error"] = journal.get("error") or "Проверка после перезапуска не прошла (%s)." % journal["restart_health_error"]
+                _save_journal(journal)
             branch, upstream, remote, remote_branch = _branch_and_upstream()
             _validate_official_remote(remote)
             before_status = _status()
@@ -1788,13 +1809,16 @@ class UpdateManager:
     def incoming(self):
         """Explicit one-click import; each existing stage retains its own guards."""
         with _LOCK:
+            # Флаг переживает замену journal планом: провалившаяся проверка frontend
+            # после перезапуска должна лечиться пересборкой, а не требовать apply.
+            pending_rebuild = bool(_load_journal().get("frontend_rebuild_required"))
             plan = self.check()["plan"]
             if plan.get("blockers"):
                 raise UpdateError("Обновление заблокировано: " + " ".join(plan["blockers"]), "update_blocked")
             if plan["behind"] == 0:
                 # Код уже применён, но dist мог остаться старым (сбой сборки при prepare) —
                 # принудительное обновление обязано пересобрать фронт, иначе stale-уведомление висит.
-                stale = _frontend_stale()
+                stale = _frontend_stale() or pending_rebuild
                 rebuilt = None
                 if stale:
                     rebuilt = self.rebuild_frontend()["rebuilt"]
@@ -2032,7 +2056,8 @@ class UpdateManager:
         with _LOCK, _process_lock(), _repo_lock():
             journal = _load_journal()
             if journal.get("id") != operation_id or journal.get("state") not in (
-                "APPLYING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR", "RESTORING", "PREPARING"
+                "APPLYING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR", "RESTORING", "PREPARING",
+                "RESTART_REQUIRED",
             ):
                 raise UpdateError("Нет операции, требующей восстановления.", "invalid_state")
             current_head = _git_ok(["rev-parse", "HEAD"])
