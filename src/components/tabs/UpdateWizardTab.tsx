@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useUpdateWizard } from '../updates/useUpdateWizard';
 import UpdateHeader from '../updates/UpdateHeader';
 import UpdateJournalPanel from '../updates/UpdateJournalPanel';
@@ -40,8 +41,21 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         <UpdateReport item={wiz.latestReport} />
       </section>}
       {wiz.error && (
-        <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200 whitespace-pre-wrap">
-          <b>Операция не завершена:</b> {wiz.error}<div className="mt-2">Путь исправления: установите указанную правку. Проверьте journal.json и journal.json.tmp для диагностики; не удаляйте резервные refs.</div>
+        <div role="alert" data-testid="updates-error" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200 whitespace-pre-wrap">
+          <b>{t('updates.errorTitle')}</b> {wiz.networkError ? t('updates.errorNetwork') : wiz.error}
+          {wiz.networkError && wiz.error && <div className="mt-1 text-xs text-red-300/70">{wiz.error}</div>}
+          <div className="mt-2">Путь исправления: установите указанную правку. Проверьте journal.json и journal.json.tmp для диагностики; не удаляйте резервные refs.</div>
+          {wiz.canRetry && (
+            <button
+              type="button"
+              data-testid="updates-retry"
+              disabled={wiz.busy || wiz.restarting}
+              onClick={() => void wiz.retry()}
+              className="mt-2 rounded-lg border border-red-400/40 bg-red-500/10 px-3 py-1 text-xs font-semibold text-red-100 hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {t('updates.retry')}
+            </button>
+          )}
         </div>
       )}
 
