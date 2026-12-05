@@ -396,14 +396,16 @@ export default function UpdateHeader({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-emerald-300 hover:underline font-bold"
-                      >#{m.number}</a>{' '}
-                      <span className="text-gray-500">{m.sha}</span> {m.subject}
+                      >#{m.number}</a> {m.subject}
                     </span>
-                    <span className={`text-[9px] px-1.5 py-px rounded-full border whitespace-nowrap ${
-                      m.applied === true ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
-                      : m.applied === false ? 'border-gray-700 text-gray-500 bg-gray-800'
-                      : 'border-amber-500/50 text-amber-300 bg-amber-500/10'
-                    }`}>{m.applied === true ? t('shell.appliedYes') : m.applied === false ? t('shell.appliedNo') : t('shell.appliedUnknown')}</span>
+                    <span
+                      title={m.applied === true ? t('shell.appliedYes') : m.applied === false ? t('shell.appliedNo') : t('shell.appliedUnknown')}
+                      className={`inline-flex items-center justify-center w-4 h-4 rounded-full border text-[9px] font-bold ${
+                        m.applied === true ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
+                        : m.applied === false ? 'border-gray-700 text-gray-500 bg-gray-800'
+                        : 'border-amber-500/50 text-amber-300 bg-amber-500/10'
+                      }`}
+                    >{m.applied === true ? '✓' : ''}</span>
                   </div>
                 ))}
               </div>
