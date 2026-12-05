@@ -359,9 +359,9 @@ export default function UpdateHeader({
                         >
                           {mergeBusy === pr.number ? '…' : `🔀 ${t('shell.mergePrUpdate')}`}
                         </button>
-                        {mergeMsg[pr.number] ? <span className={`text-[10px] font-mono ${mergeMsg[pr.number].startsWith('✓') ? 'text-emerald-300' : mergeMsg[pr.number].startsWith('ℹ') ? 'text-cyan-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</span> : null}
                       </div>
                     )}
+                    {mergeMsg[pr.number] ? <div className={`text-[10px] font-mono break-all ${mergeMsg[pr.number].startsWith('✓') ? 'text-emerald-300' : mergeMsg[pr.number].startsWith('ℹ') ? 'text-cyan-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</div> : null}
                     {(pr.checks === 'red' || pr.checks === 'none') && (
                       <div className="flex items-center gap-1">
                         <button
@@ -374,9 +374,9 @@ export default function UpdateHeader({
                         >
                           {retestBusy === pr.number ? '…' : `↻ ${t('shell.retestCi')}`}
                         </button>
-                        {retestMsg[pr.number] ? <span className={`text-[10px] font-mono ${retestMsg[pr.number].startsWith('↻') ? 'text-cyan-300' : retestMsg[pr.number].startsWith('ℹ') ? 'text-gray-400' : 'text-red-300'}`}>{retestMsg[pr.number]}</span> : null}
                       </div>
                     )}
+                    {retestMsg[pr.number] ? <div className={`text-[10px] font-mono break-all ${retestMsg[pr.number].startsWith('↻') ? 'text-cyan-300' : retestMsg[pr.number].startsWith('ℹ') ? 'text-gray-400' : 'text-red-300'}`}>{retestMsg[pr.number]}</div> : null}
                   </div>
                 ))}
               </div>
