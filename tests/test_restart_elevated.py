@@ -99,7 +99,7 @@ def test_supervisor_and_bat_sources():
     assert "--takeover" in src and "ELEVATED_FLAG" in src and "restart-elevated.flag" in src
     assert "flags_pending()" in src
     assert "TAKEOVER_LOCK" in src and "takeover.lock" in src and "except OSError" in src
-    assert "def _start_children_with_retry" in src and "range(3)" in src
+    assert "def _start_children_with_retry" in src and "STARTUP_ATTEMPTS" in src
     assert "not first and ELEVATED_FLAG.exists()" in src
     with open(os.path.join(root, "launcher.bat"), encoding="utf-8") as fh:
         bat = fh.read()

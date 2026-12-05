@@ -13,6 +13,7 @@
 
 - Основной запуск: `launcher.bat` — watchdog (Python Core на :8080 + Vite dev на :5173 + браузер). Окно launcher должно оставаться открытым, пока работаете.
 - Только бэкенд: `python main.py`. Версия UI берётся из `GET /api/version` (единый источник — `version.py`).
+- Строки `[watchdog HH:MM:SS]` в окне launcher — тайминг рестарта: `started Core/UI (attempt 1/3)`, `Core/UI ready in X.Xs {'8080': True, '5173': True}`, `restart requested by flag`, `Core/UI stopped in X.Xs`. Строка `still starting Ns` повторяется каждые 5 s, поэтому медленный старт (антивирус, MEGA) виден и не считается падением: повторный запуск бывает только после реального выхода процесса, а потолок `hang` = 90 s расходуется один раз.
 
 ## 3. Smoke-проверка машины (OPS-01, R-030)
 
