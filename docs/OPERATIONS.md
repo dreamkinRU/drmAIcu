@@ -21,7 +21,11 @@
 - Dry-режим (по умолчанию, ничего не меняет): `pwsh -NoProfile -File scripts\smoke_windows.ps1`
 - Свой путь: `pwsh -NoProfile -File scripts\smoke_windows.ps1 -RepoPath 'G:\Mega\git\drmAIcu'`
 - Применить обновление (только когда машина IDLE, см. §4): `pwsh -NoProfile -File scripts\smoke_windows.ps1 -Apply`
-- CI проверяет скрипт только парсингом (`Parser::ParseFile` + проверка ASCII/no-BOM) и никогда его не запускает — job `OPS-01 smoke script parse (no run)` в `.github/workflows/ci.yml`.
+- CI проверяет скрипт только парсингом (`Parser::ParseFile` + проверка ASCII/no-BOM) и никогда его не запускает — job `OPS-01 smoke script parse (no run)` в `.github/workflows/ci.yml` (проверяет все `scripts/*.ps1`).
+
+### 3.1 Разблокировка Update Manager (`scripts/unblock_updater.ps1`)
+
+- Когда journal (`data/updater/journal.json`) застрял в `RESTART_REQUIRED` с мертвым PID, а порты :8080/:5173 заняты старыми процессами: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\unblock_updater.ps1` (`-DryRun` — только диагностика; `-Yes` — без prompt; `-NoIncoming`/`-NoBuild` — пропустить update/build; `-NoFetch` — не ходить в сеть за fetch, считать по кэшированному `origin/main`). Шаги: диагностика (сначала локальные проверки в доли секунды — HEAD, изменения, journal, PID на :8080/:5173; fetch — только при отсутствии `-DryRun`/`-NoFetch`, это единственный медленный шаг) → остановка только своих процессов (проверка CommandLine/имени процесса через `Win32_Process`; если cmdline недоступен — fallback по имени python/node на портах :8080/:5173; чужие PID не трогает, в WARN печатает name/cmd) → journal в `data\updater\backup\journal-<ts>.json` → ff-only merge и `npm run build` при необходимости → запуск `launcher.bat` и ожидание готовности → `POST /api/updates/incoming` и polling `GET /api/updates/state` с `POST /api/updates/restart` при `RESTART_REQUIRED`. Лог: `logs\unblock-<ts>.log` — в каждой строке прошедшее время с начала скрипта `[+N.Ns]`, команды дольше 1 с помечаются `SLOW <cmd> took Ns`, ход диагностики — маркерами `diag: ...`. ASCII-only, без BOM; git только через `& git $args`; результаты команд логируются только как скаляры (`code=`/`out=` через `Format-Run`), чтобы исключить рекурсию при форматировании.
 
 ## 4. Обновление (update) — только в IDLE
 

@@ -156,30 +156,34 @@ jobs:
       - name: ASCII-only + no BOM check
         shell: pwsh
         run: |
-          $path = Join-Path $env:GITHUB_WORKSPACE 'scripts\smoke_windows.ps1'
-          $bytes = [System.IO.File]::ReadAllBytes($path)
-          if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
-            Write-Error 'smoke_windows.ps1 must not have a BOM'
-            exit 1
+          $paths = Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'scripts') -Filter '*.ps1'
+          foreach ($path in $paths) {
+            $bytes = [System.IO.File]::ReadAllBytes($path.FullName)
+            if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+              Write-Error "$($path.Name) must not have a BOM"
+              exit 1
+            }
+            $bad = @($bytes | Where-Object { $_ -gt 0x7F })
+            if ($bad.Count -gt 0) {
+              Write-Error ("$($path.Name) must be ASCII-only, found {0} non-ASCII bytes" -f $bad.Count)
+              exit 1
+            }
+            Write-Host ("ASCII-only, no BOM: OK ({0} bytes) - {1}" -f $bytes.Length, $path.Name)
           }
-          $bad = @($bytes | Where-Object { $_ -gt 0x7F })
-          if ($bad.Count -gt 0) {
-            Write-Error ("smoke_windows.ps1 must be ASCII-only, found {0} non-ASCII bytes" -f $bad.Count)
-            exit 1
-          }
-          Write-Host ("ASCII-only, no BOM: OK ({0} bytes)" -f $bytes.Length)
       - name: Dry parse only (Parser::ParseFile, no execution)
         shell: pwsh
         run: |
-          $path = Join-Path $env:GITHUB_WORKSPACE 'scripts\smoke_windows.ps1'
-          $tokens = $null
-          $errors = $null
-          $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
-          if ($errors -and $errors.Count -gt 0) {
-            $errors | ForEach-Object { Write-Error ("line {0}: {1}" -f $_.Extent.StartLineNumber, $_.Message) }
-            exit 1
+          $paths = Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'scripts') -Filter '*.ps1'
+          foreach ($path in $paths) {
+            $tokens = $null
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($path.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors -and $errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error ("{0} line {1}: {2}" -f $path.Name, $_.Extent.StartLineNumber, $_.Message) }
+              exit 1
+            }
+            Write-Host ("Parsed OK: {0} top-level statements - {1}" -f $ast.EndBlock.Statements.Count, $path.Name)
           }
-          Write-Host ("Parsed OK: {0} top-level statements" -f $ast.EndBlock.Statements.Count)
 
   frontend:
     name: Frontend (typecheck + build)

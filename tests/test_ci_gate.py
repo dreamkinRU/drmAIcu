@@ -76,9 +76,9 @@ def test_ops_smoke_job_parses_script_without_running_it():
     text = _ci_text()
     block = _job_block(text, 'ops-smoke-parse')
     assert 'windows-latest' in block
-    assert 'smoke_windows.ps1' in block
-    assert 'Parser::ParseFile' in block, 'CI должен только парсить скрипт (dry parse)'
-    assert not re.search(r'-File\s+[^\n]*smoke_windows\.ps1', block), 'CI не должен запускать smoke_windows.ps1'
+    assert "'*.ps1'" in block, 'CI должен проверять все scripts/*.ps1 (ASCII/no-BOM + dry parse)'
+    assert 'Parser::ParseFile' in block, 'CI должен только парсить скрипты (dry parse)'
+    assert not re.search(r'-File\s+[^\n]*\.ps1', block), 'CI не должен запускать .ps1-скрипты'
 
 
 def test_ci_constraints_pin_known_good_api_stack():
