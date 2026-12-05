@@ -1637,38 +1637,39 @@ class UpdateManager:
             "environment_steps": [],
             "frontend": _frontend_facts(),
         }
-        with _LOCK:
-            diagnostics["journal"] = {
-                "path": os.path.relpath(_JOURNAL_PATH, BASE).replace(os.sep, "/"),
-                "orphan_tmp": os.path.exists(_JOURNAL_PATH + ".tmp"),
+        # Read-only: journal заменяется атомарно (tmp + os.replace), поэтому snapshot валиден
+        # и без _LOCK — иначе diagnostics/overview ждут lock во время долгих check/incoming (fetch/merge до 30с).
+        diagnostics["journal"] = {
+            "path": os.path.relpath(_JOURNAL_PATH, BASE).replace(os.sep, "/"),
+            "orphan_tmp": os.path.exists(_JOURNAL_PATH + ".tmp"),
+        }
+        try:
+            # Read-only diagnostics не чистит orphan tmp — авто-снос только в mutating-путях под process lock (R-162).
+            journal = _load_journal(auto_clean_orphan_tmp=False, )
+            diagnostics["journal"].update({
+                "id": journal.get("id"),
+                "state": journal.get("state"),
+                "active_step": journal.get("active_step"),
+                "created_at": journal.get("created_at"),
+                "updated_at": journal.get("updated_at"),
+                "ahead": journal.get("ahead"),
+                "behind": journal.get("behind"),
+                "error_code": journal.get("error_code"),
+            })
+            diagnostics["environment_steps"] = [
+                {key: step.get(key) for key in ("step", "ok", "code", "at", "diagnostic")}
+                for step in journal.get("environment_steps", [])
+            ]
+            pid = journal.get("process_pid")
+            diagnostics["restart"] = {
+                "pending": journal.get("state") == "RESTART_REQUIRED",
+                "pid": pid,
+                "pid_alive": _pid_alive(pid) if journal.get("state") == "RESTART_REQUIRED" else None,
+                "verified": bool(journal.get("restart_verified_at")),
+                "verified_at": journal.get("restart_verified_at"),
             }
-            try:
-                # Read-only diagnostics не чистит orphan tmp — авто-снос только в mutating-путях под process lock (R-162).
-                journal = _load_journal(auto_clean_orphan_tmp=False, )
-                diagnostics["journal"].update({
-                    "id": journal.get("id"),
-                    "state": journal.get("state"),
-                    "active_step": journal.get("active_step"),
-                    "created_at": journal.get("created_at"),
-                    "updated_at": journal.get("updated_at"),
-                    "ahead": journal.get("ahead"),
-                    "behind": journal.get("behind"),
-                    "error_code": journal.get("error_code"),
-                })
-                diagnostics["environment_steps"] = [
-                    {key: step.get(key) for key in ("step", "ok", "code", "at", "diagnostic")}
-                    for step in journal.get("environment_steps", [])
-                ]
-                pid = journal.get("process_pid")
-                diagnostics["restart"] = {
-                    "pending": journal.get("state") == "RESTART_REQUIRED",
-                    "pid": pid,
-                    "pid_alive": _pid_alive(pid) if journal.get("state") == "RESTART_REQUIRED" else None,
-                    "verified": bool(journal.get("restart_verified_at")),
-                    "verified_at": journal.get("restart_verified_at"),
-                }
-            except UpdateError as exc:
-                diagnostics["journal"].update({"blocked": True, "error_code": exc.code, "error": str(exc)[:200]})
+        except UpdateError as exc:
+            diagnostics["journal"].update({"blocked": True, "error_code": exc.code, "error": str(exc)[:200]})
         lock_path = os.path.join(_JOURNAL_DIR, "operation.lock")
         diagnostics["lock"] = {
             "path": os.path.relpath(lock_path, BASE).replace(os.sep, "/"),
