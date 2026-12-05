@@ -675,3 +675,17 @@ def s_models_advisor_recommend(request: Request, payload: dict):
                        context_tokens=body.get('context_tokens') or va.DEFAULT_CONTEXT_TOKENS,
                        reserve_gb=body.get('reserve_gb'))
     return JSONResponse({'success': True, 'recommendation': res})
+
+
+@router.get('/api/providers/local-scan')
+def s_local_scan():
+    """Read-only: scan well-known local model dirs + probe local provider ports.
+
+    Диагностика «модели на диске есть, а панель их не видит»: панель опрашивает
+    только запущенные серверы, диск не сканировался. Этот эндпоинт возвращает
+    размеры/имена моделей по каталогам, env-переменные и статусы портов."""
+    try:
+        from core.providers.local_scan import diagnose
+        return JSONResponse(diagnose())
+    except Exception as e:
+        return JSONResponse({'success': False, 'error': str(e)[:300]})

@@ -299,6 +299,20 @@ def test_providers_tab_diagnostics_collapsed_into_cards():
     assert "useState(false)" in tab.split("function LocalCorePanel()")[1].split("function ")[0]  # diagAll по умолчанию ВЫКЛ
 
 
+def test_providers_local_disk_scan_button_and_results_panel():
+    i18n = _read("src/i18n.ts")
+    for key in ("providers.scanBtn", "providers.scanTitle", "providers.scanServers", "providers.scanDirs"):
+        assert i18n.count(f"'{key}':") == 2  # ru + en
+    tab = _read("src/components/tabs/ProvidersTab.tsx")
+    assert 'data-testid="providers-local-scan"' in tab and "runScan" in tab
+    assert 'data-testid="providers-local-scan-results"' in tab and "scanBusy" in tab
+    assert "/api/providers/local-scan" in tab
+    routes = _read("api/routes_providers.py")
+    assert "@router.get('/api/providers/local-scan')" in routes or '@router.get("/api/providers/local-scan")' in routes
+    scanner = _read("core/providers/local_scan.py")
+    assert "def scan_local_models" in scanner and "def diagnose" in scanner and "def probe_local_servers" in scanner
+
+
 def test_otp_exp_countdown_in_bell_popover_only():
     i18n = _read("src/i18n.ts")
     assert i18n.count("'otp.expLeft':") == 2  # ru + en
