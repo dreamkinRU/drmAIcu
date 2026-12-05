@@ -45,14 +45,19 @@ function Run {
     param([string]$Exe, [string[]]$Arguments, [string]$WorkDir = $Repo)
     $saved = (Get-Location).Path
     $t0 = [System.Diagnostics.Stopwatch]::StartNew()
+    # resolve to the native .exe: a script function named like $Exe (e.g. 'Git' vs 'git' -
+    # PowerShell names are case-insensitive and functions shadow native commands) would
+    # otherwise call itself recursively until call-depth overflow
+    $exePath = $Exe
+    try { $exePath = (Get-Command -Name $Exe -CommandType Application -ErrorAction Stop).Source } catch { }
     try {
         Set-Location -LiteralPath $WorkDir
-        $out = & $Exe @Arguments 2>&1
+        $out = & $exePath @Arguments 2>&1
         $flat = ((@($out) | ForEach-Object { [string]$_ }) -join "`n")
         # hard guard: if the captured output somehow contains a nested result object
         # (@{Code=...; Out=...}), never let it reach a log line - suppress and report
         if ($flat -match '@\{') {
-            Say 'WARN' ('Run ' + $Exe + ' ' + ($Arguments -join ' ') + ': output contained a nested object (raw length ' + $flat.Length + '), suppressed. first 200 chars: ' + (Short $flat 200))
+            Say 'WARN' ('Run ' + $exePath + ' ' + ($Arguments -join ' ') + ': output contained a nested object (raw length ' + $flat.Length + '), suppressed. first 200 chars: ' + (Short $flat 200))
             $flat = '<nested-object output suppressed, raw length ' + $flat.Length + '>'
         }
         if ($flat.Length -gt 4000) { $flat = $flat.Substring(0, 4000) + '...<truncated>' }
@@ -63,12 +68,13 @@ function Run {
         Set-Location -LiteralPath $saved
         $t0.Stop()
         if ($t0.Elapsed.TotalSeconds -ge 1) {
-            Say 'SLOW' ($Exe + ' ' + ($Arguments -join ' ') + ' took ' + [Math]::Round($t0.Elapsed.TotalSeconds, 1) + 's code=' + $res[0].Code)
+            Say 'SLOW' ($exePath + ' ' + ($Arguments -join ' ') + ' took ' + [Math]::Round($t0.Elapsed.TotalSeconds, 1) + 's code=' + $res[0].Code)
         }
     }
     return $res
 }
-function Git { param([string[]]$Arguments) Run -Exe 'git' -Arguments (@('-C', $Repo) + $Arguments) | Select-Object -First 1 }
+# NB: deliberately NOT named 'Git' - a function named like the exe would shadow the native git and recurse
+function Run-Git { param([string[]]$Arguments) Run -Exe 'git' -Arguments (@('-C', $Repo) + $Arguments) | Select-Object -First 1 }
 function Format-Run {
     # Render ONLY scalar fields of a Run result; never interpolate the object itself.
     param($Result)
@@ -149,11 +155,11 @@ if ($DryRun) { Say 'INFO' 'DRY RUN: nothing is changed' }
 Say 'STEP' 'diagnostics'
 # local checks first: HEAD prints immediately, then tracked-only status (fast even on a Mega-synced drive)
 Say 'INFO' 'diag: git rev-parse HEAD (local)'
-$headR = Git @('rev-parse', 'HEAD')
+$headR = Run-Git @('rev-parse', 'HEAD')
 $head = ([string]$headR.Out).Trim()
 Say 'INFO' ('HEAD ' + (Short $head 12) + '  [' + (Format-Run $headR) + ']')
 Say 'INFO' 'diag: git status --porcelain --untracked-files=no (local, tracked changes only)'
-$dirtyR = Git @('status', '--porcelain', '--untracked-files=no')
+$dirtyR = Run-Git @('status', '--porcelain', '--untracked-files=no')
 $dirty = @(([string]$dirtyR.Out) -split "`n" | Where-Object { $_.Trim() })
 Say 'INFO' ('git changes (tracked): ' + $dirty.Count)
 if ($DryRun -or $NoFetch) {
@@ -161,13 +167,13 @@ if ($DryRun -or $NoFetch) {
 }
 else {
     Say 'INFO' 'diag: git fetch --no-tags origin (network - the only slow step)...'
-    $fetchR = Git @('fetch', '--no-tags', 'origin')
+    $fetchR = Run-Git @('fetch', '--no-tags', 'origin')
     if ($fetchR.Code -ne 0) { Say 'WARN' ('fetch failed: ' + (Format-Run $fetchR) + ' - falling back to cached origin/main') }
 }
 Say 'INFO' 'diag: origin/main + ahead/behind (local)'
-$originR = Git @('rev-parse', '--verify', 'origin/main')
+$originR = Run-Git @('rev-parse', '--verify', 'origin/main')
 $origin = ([string]$originR.Out).Trim()
-$countsR = Git @('rev-list', '--left-right', '--count', 'HEAD...origin/main')
+$countsR = Run-Git @('rev-list', '--left-right', '--count', 'HEAD...origin/main')
 $counts = ([string]$countsR.Out).Trim()
 Say 'INFO' ('origin/main ' + (Short $origin 12) + ' | diff(ahead/behind) ' + $counts + '  [' + (Format-Run $countsR) + ']')
 Say 'INFO' 'diag: journal'
@@ -258,7 +264,7 @@ else {
         Say 'WARN' ('manual git state (ahead=' + $ahead + ', changes=' + $dirty.Count + '): ff-only merge skipped, the panel will keep its backup flow')
     }
     elseif ($behind -gt 0) {
-        $merge = Git @('merge', '--ff-only', 'origin/main')
+        $merge = Run-Git @('merge', '--ff-only', 'origin/main')
         if ($merge.Code -eq 0) { Say 'OK' ('main fast-forwarded, ' + $behind + ' commit(s)') } else { Say 'WARN' ('merge failed: ' + (Format-Run $merge)) }
     }
     else { Say 'OK' 'code is up to date' }
