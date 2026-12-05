@@ -888,6 +888,8 @@ function LocalCorePanel() {
   const [msg, setMsg] = useState('');
   const [diagAll, setDiagAll] = useState(false);
   const [diagOpen, setDiagOpen] = useState<Record<string, boolean>>({});
+  const [scan, setScan] = useState<any>(null);
+  const [scanBusy, setScanBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -951,6 +953,19 @@ function LocalCorePanel() {
       setTimeout(() => setMsg(''), 6000);
     }
   };
+  const runScan = async () => {
+    if (scanBusy) return;
+    setScanBusy(true);
+    try {
+      const r = await fetch('/api/providers/local-scan', { cache: 'no-store' });
+      const j = await r.json();
+      setScan(j?.success ? j : { success: false, error: j?.error || 'HTTP ' + r.status });
+    } catch (e: any) {
+      setScan({ success: false, error: String(e?.message || e) });
+    } finally {
+      setScanBusy(false);
+    }
+  };
 
   const localRows = (snap?.providers || []).filter(p => p.kind === 'local');
   const cloudRows = (snap?.providers || []).filter(p => p.kind === 'cloud');
@@ -979,6 +994,11 @@ function LocalCorePanel() {
             title="Диагностические строки (endpoint/timeout/TTFT) в карточках провайдеров"
             className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${diagAll ? 'bg-cyan-600/30 border-cyan-500/60 text-cyan-200 hover:bg-cyan-600/50' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'}`}>
             {t('providers.diagToggle')}: {diagAll ? t('providers.diagOn') : t('providers.diagOff')}
+          </button>
+          <button type="button" data-testid="providers-local-scan" onClick={() => void runScan()} disabled={scanBusy}
+            title="Скан известных каталогов моделей на диске + проба локальных серверов"
+            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
+            {scanBusy ? '…' : `🔎 ${t('providers.scanBtn')}`}
           </button>
           <button type="button" onClick={probeNow} disabled={busy}
             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
@@ -1070,6 +1090,40 @@ function LocalCorePanel() {
             </div>
           </div>
         )}
+      {scan && (
+        <div data-testid="providers-local-scan-results" className="px-4 pb-4">
+          <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3 space-y-2">
+            <div className="text-xs font-bold text-gray-200">
+              🔎 {t('providers.scanTitle')}: {scan.success ? `${scan.scan?.total_models ?? 0} · ~${scan.scan?.total_size_gb ?? 0} ГБ` : `⚠ ${scan.error || 'error'}`}
+            </div>
+            {scan.success && (
+              <>
+                <div className="text-[11px] text-gray-500 font-bold">{t('providers.scanServers')}:</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(scan.servers || []).map((s: any) => (
+                    <span key={s.id} className={`px-2 py-0.5 rounded border text-[11px] font-mono ${s.online ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10' : 'border-red-500/40 text-red-300 bg-red-500/10'}`}>
+                      {s.id} {s.online ? '●' : '○'} {s.url}
+                    </span>
+                  ))}
+                </div>
+                <div className="text-[11px] text-gray-500 font-bold">{t('providers.scanDirs')}:</div>
+                <div className="space-y-0.5">
+                  {(scan.scan?.dirs || []).filter((d: any) => d.exists).map((d: any) => (
+                    <div key={d.kind + d.path} className="text-[11px] font-mono text-gray-400 truncate" title={d.path}>
+                      {d.kind} · {d.models?.length ?? 0} мод. · ~{d.size_gb} ГБ · {d.path}
+                    </div>
+                  ))}
+                </div>
+                <div className="space-y-0.5">
+                  {(scan.hints || []).map((h: string, i: number) => (
+                    <div key={i} className="text-[11px] text-amber-300/90">💡 {h}</div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
       </div>
     </div>
   );
