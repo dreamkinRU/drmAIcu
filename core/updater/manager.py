@@ -1426,9 +1426,12 @@ class UpdateManager:
         # Версия может совпадать (PR без релиз-бампа), поэтому учитываем и коммиты origin/main,
         # которых нет в локальном HEAD (behind > 0) — иначе «обновления нет» при свежих коммитах.
         behind_count = (versions.get("behind") or {}).get("count") or 0
+        # семвер-сравнение: апдейт только когда remote строго новее installed;
+        # локально впереди (stale origin/main после ручного merge) — не «даунгрейд»
+        installed_t = _version_tuple(versions.get("installed"))
+        remote_t = _version_tuple(versions.get("cached_remote"))
         update_available = bool(
-            versions.get("installed") and versions.get("cached_remote")
-            and versions.get("installed") != versions.get("cached_remote")
+            installed_t and remote_t and remote_t > installed_t
         ) or behind_count > 0
         return {"success": True, "overview": {
             "versions": versions,
@@ -1619,6 +1622,22 @@ class UpdateManager:
                     raise UpdateError("HEAD после fast-forward не совпал с целевой версией", "head_mismatch")
                 journal["new_head"] = new_head
                 journal["change_summary"] = journal.get("change_summary") or _read_update_diff(journal["old_head"], new_head)
+                # post-merge smoke: до долгих prepare/build проверяем, что код хотя бы компилируется;
+                # при падении — RECOVERY_REQUIRED, пока зависимости не тронуты
+                smoke_files = [f for f in (journal.get("change_summary") or {}).get("files", []) if f.endswith(".py")]
+                if smoke_files:
+                    journal["active_step"] = "smoke:py_compile"
+                    _save_journal(journal)
+                    smoke = subprocess.run(
+                        [sys.executable, "-m", "py_compile"] + smoke_files[:50],
+                        cwd=BASE, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                        timeout=120, shell=False, env={**os.environ, "CI": "1", "GIT_TERMINAL_PROMPT": "0"},
+                    )
+                    if smoke.returncode != 0:
+                        raise UpdateError(
+                            "post-merge smoke (py_compile): " + ((smoke.stderr or "") + (smoke.stdout or ""))[-800:],
+                            "post_merge_smoke_failed",
+                        )
                 journal["state"] = "CODE_UPDATED"
                 journal.pop("active_step", None)
                 _save_journal(journal)
