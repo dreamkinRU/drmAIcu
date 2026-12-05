@@ -18,6 +18,7 @@ import Footer from './components/layout/Footer';
 import TabLayout from './components/layout/TabLayout';
 import { usePrefs } from './utils/prefs';
 import { footerHeightPx } from './utils/layout';
+import { canMergePr } from './components/tabs/updatePresentation';
 import { useVersionWatch } from './hooks/useVersionWatch';
 import { t } from './i18n';
 import ConsoleTab from './components/tabs/ConsoleTab';
@@ -140,6 +141,7 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
   const checkFrac = versionWatch.lastCheckAt ? Math.min(1, Math.max(0, (now - versionWatch.lastCheckAt) / POLL_INTERVALS.UPDATE_CHECK)) : 0;
+  const prMergeFailed = !!(versionWatch.mergeResult && !versionWatch.mergeResult.success);
   const prefs = usePrefs();
   const footerH = footerHeightPx(prefs.blocks);
   const activeAgentsCount = agents.filter(a => a.enabled).length;
@@ -594,9 +596,15 @@ export default function App() {
             <button type="button" onClick={versionWatch.openUpdates} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
               {t('toast.details')}
             </button>
-            <button type="button" onClick={() => void versionWatch.doMergePr(versionWatch.prToast!.number)} disabled={versionWatch.merging} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50">
-              {versionWatch.merging ? '…' : `🔀 ${t('toast.mergePr')}`}
-            </button>
+            {prMergeFailed ? (
+              <button type="button" data-testid="pr-merge-retry" onClick={() => void versionWatch.doMergePr(versionWatch.prToast!.number)} disabled={versionWatch.merging} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30 disabled:opacity-50">
+                {versionWatch.merging ? '…' : t('updates.retry')}
+              </button>
+            ) : (
+              <button type="button" data-testid="pr-merge-btn" onClick={() => void versionWatch.doMergePr(versionWatch.prToast!.number)} disabled={versionWatch.merging || !canMergePr(versionWatch.prToast!.checks)} title={canMergePr(versionWatch.prToast!.checks) ? undefined : t('shell.prRed')} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50">
+                {versionWatch.merging ? '…' : `🔀 ${t('toast.mergePr')}`}
+              </button>
+            )}
           </div>
         </div>
       )}
