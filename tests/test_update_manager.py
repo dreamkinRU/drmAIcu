@@ -427,6 +427,67 @@ def test_restart_rejects_wrong_version(git_fixture, monkeypatch):
     journal = updater.manager.state()["journal"]
     assert journal["state"] == "RESTART_REQUIRED"
     assert journal["error"]
+    assert journal["error_code"] == "restart_version_mismatch"
+    assert journal["restart_health_error"] == "restart_version_mismatch"
+
+
+def test_failed_restart_verification_does_not_block_next_check(git_fixture):
+    """Провал проверки после перезапуска не должен запирать панель в 423 навсегда."""
+    updater._save_journal({"schema": 1, "id": "c" * 32, "state": "RESTART_REQUIRED",
+                           "process_pid": -1, "remote_head": _git(git_fixture, "rev-parse", "HEAD"),
+                           "target_version": "999.0.0"})
+    stuck = updater.manager.state()["journal"]
+    assert stuck["state"] == "RESTART_REQUIRED"
+    plan = updater.manager.check()["plan"]
+    assert plan["state"] == "CHECKED"
+    assert plan["id"] != "c" * 32
+    assert any(item["id"] == "c" * 32 and item["state"] == "FAILED"
+               for item in updater.manager.history()["history"])
+
+
+def test_restart_verification_keeps_waiting_when_git_is_unreadable(git_fixture, monkeypatch):
+    """MEGA/антивирус: нечитаемый HEAD — это транзиент, а не провал проверки."""
+    updater._save_journal({"schema": 1, "id": "d" * 32, "state": "RESTART_REQUIRED",
+                           "process_pid": -1, "remote_head": "0" * 40,
+                           "target_version": updater.RUNNING_VERSION})
+    original = updater._git_ok
+    monkeypatch.setattr(updater, "_git_ok", lambda args, timeout=30: "")
+    journal = updater.manager.state()["journal"]
+    assert journal["state"] == "RESTART_REQUIRED"
+    assert journal["error_code"] == "restart_head_mismatch"
+    assert "restart_health_error" not in journal
+    monkeypatch.setattr(updater, "_git_ok", original)
+    with pytest.raises(updater.UpdateError) as error:
+        updater.manager.check()
+    assert error.value.code == "operation_incomplete"
+
+
+def test_recover_closes_restart_required_operation(git_fixture):
+    head = _git(git_fixture, "rev-parse", "HEAD")
+    updater._save_journal({"schema": 1, "id": "e" * 32, "state": "RESTART_REQUIRED",
+                           "process_pid": -1, "old_head": head, "remote_head": head,
+                           "status_fingerprint": updater._status_fingerprint()})
+    journal = updater.manager.recover("e" * 32)["journal"]
+    assert journal["state"] in ("CODE_UPDATED", "FAILED")
+
+
+def test_incoming_rebuilds_frontend_after_failed_restart_verification(git_fixture):
+    subprocess.run(["git", "-C", str(git_fixture), "-c", "protocol.file.allow=always", "fetch", "origin"],
+                   check=True, capture_output=True)
+    _git(git_fixture, "merge", "--ff-only", "origin/main")
+    updater._save_journal({"schema": 1, "id": "f" * 32, "state": "RESTART_REQUIRED",
+                           "process_pid": -1, "restart_health_error": "restart_frontend_mismatch",
+                           "frontend_rebuild_required": True,
+                           "remote_head": _git(git_fixture, "rev-parse", "HEAD")})
+    calls = []
+    original = updater.manager.rebuild_frontend
+    updater.manager.rebuild_frontend = lambda: calls.append(1) or {"success": True, "rebuilt": True}
+    try:
+        result = updater.manager.incoming()
+    finally:
+        updater.manager.rebuild_frontend = original
+    assert calls, "провал проверки frontend после перезапуска должен лечиться пересборкой"
+    assert result["frontend_stale"] is True and result["frontend_rebuilt"] is True
 
 
 def test_journal_rejects_invalid_backup_ref(git_fixture):

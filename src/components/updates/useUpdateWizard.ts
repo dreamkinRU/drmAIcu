@@ -271,7 +271,8 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
 
   const live = busy ? (progress?.id ? progress : null) : restarting ? (progress?.id ? progress : journal) : journal;
   const state = live?.state || 'IDLE';
-  const canCheck = loaded && ['IDLE', 'CHECKED', 'COMPLETED', 'FAILED'].includes(state);
+  const restartStuck = state === 'RESTART_REQUIRED' && !!live?.error;
+  const canCheck = loaded && (['IDLE', 'CHECKED', 'COMPLETED', 'FAILED'].includes(state) || restartStuck);
   const restart = async () => {
     if (running.current || restarting) return;
     restartId.current = journal?.id || null;
@@ -325,7 +326,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
   const canApply = state === 'CHECKED' && (journal?.behind ?? 0) > 0 && !(journal?.blockers || []).length;
   const environmentRepair = state === 'UPDATE_NEEDS_REPAIR' && journal?.local_changes_restored === true;
   const canPrepare = state === 'CODE_UPDATED' || environmentRepair;
-  const canRecover = !environmentRepair && ['APPLYING', 'RECOVERY_REQUIRED', 'UPDATE_NEEDS_REPAIR', 'RESTORING', 'PREPARING'].includes(state);
+  const canRecover = !environmentRepair && (['APPLYING', 'RECOVERY_REQUIRED', 'UPDATE_NEEDS_REPAIR', 'RESTORING', 'PREPARING'].includes(state) || restartStuck);
   const recover = async () => {
     if (!journal?.id) return;
     await run('/api/updates/recover', journal.id);
