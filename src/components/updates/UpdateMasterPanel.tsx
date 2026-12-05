@@ -1,15 +1,13 @@
 import { useState } from 'react';
-import type { UpdateDiagnostics, UpdateVersions } from '../../types';
+import type { UpdateVersions } from '../../types';
 import type { UpdateStepView } from '../tabs/updatePresentation';
 
-type Accordion = 'commits' | 'prs' | null;
+interface AccordionState { commits: boolean; prs: boolean }
 
 const shortSha = (sha?: string | null) => (sha ? sha.slice(0, 7) : '—');
 
 export default function UpdateMasterPanel({
   versions,
-  diagnostics,
-  appVersion,
   busy,
   restarting,
   activity,
@@ -23,8 +21,6 @@ export default function UpdateMasterPanel({
   onRestart,
 }: {
   versions: UpdateVersions | null;
-  diagnostics: UpdateDiagnostics | null;
-  appVersion: string | null;
   busy: boolean;
   restarting: boolean;
   activity: string;
@@ -37,38 +33,35 @@ export default function UpdateMasterPanel({
   onRecover: () => void;
   onRestart: () => void;
 }) {
-  const [open, setOpen] = useState<Accordion>(null);
+  const [open, setOpen] = useState<AccordionState>({ commits: true, prs: true });
   const commits = versions?.behind?.commits ?? [];
   const commitCount = versions?.behind?.count ?? commits.length;
   const prs = versions?.merged_prs ?? [];
-  const localHead = diagnostics?.git?.head ?? null;
-  const installed = versions?.installed ?? appVersion;
-  const remote = versions?.cached_remote ?? null;
   const disabled = busy || restarting;
   const doneSteps = steps.filter(s => s.state === 'done').length;
   const percent = busy && steps.length > 0 ? Math.round((doneSteps / steps.length) * 100) : upToDate ? 100 : 0;
   const barLabel = busy ? (activity || 'Применение обновлений…') : upToDate ? 'Синхронизировано' : 'Нет активной операции';
 
-  const toggle = (key: Exclude<Accordion, null>) => setOpen(prev => (prev === key ? null : key));
+  const toggle = (key: keyof AccordionState) => setOpen(prev => ({ ...prev, [key]: !prev[key] }));
 
   return (
     <section data-testid="update-master-panel" className="rounded-2xl border border-gray-800 bg-gray-900/60 p-4 space-y-4">
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-start">
         <button
           type="button"
           data-testid="um-card-commits"
           onClick={() => toggle('commits')}
-          aria-expanded={open === 'commits'}
+          aria-expanded={open.commits}
           className={`rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
-            open === 'commits' ? 'border-amber-400/70' : 'border-gray-800 hover:border-amber-400/40'
+            open.commits ? 'border-amber-400/70' : 'border-gray-800 hover:border-amber-400/40'
           }`}
         >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Коммиты на GitHub</span>
-            <span className={`text-amber-300 text-[10px] transition-transform ${open === 'commits' ? 'rotate-90' : ''}`}>▸</span>
+            <span className={`text-amber-300 text-[10px] transition-transform ${open.commits ? 'rotate-90' : ''}`}>▸</span>
           </div>
           <div className="mt-1 text-2xl font-bold text-amber-300">{commitCount}</div>
-          {open === 'commits' && (
+          {open.commits && (
             <div className="mt-2 space-y-1 max-h-48 overflow-y-auto" data-testid="um-commits-list">
               {commits.length === 0 && <div className="text-[11px] text-gray-500">Нет входящих коммитов</div>}
               {commits.map(c => (
@@ -96,17 +89,17 @@ export default function UpdateMasterPanel({
           type="button"
           data-testid="um-card-prs"
           onClick={() => toggle('prs')}
-          aria-expanded={open === 'prs'}
+          aria-expanded={open.prs}
           className={`rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
-            open === 'prs' ? 'border-sky-400/70' : 'border-gray-800 hover:border-sky-400/40'
+            open.prs ? 'border-sky-400/70' : 'border-gray-800 hover:border-sky-400/40'
           }`}
         >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">PR смержено</span>
-            <span className={`text-sky-300 text-[10px] transition-transform ${open === 'prs' ? 'rotate-90' : ''}`}>▸</span>
+            <span className={`text-sky-300 text-[10px] transition-transform ${open.prs ? 'rotate-90' : ''}`}>▸</span>
           </div>
           <div className="mt-1 text-2xl font-bold text-sky-300">{prs.length}</div>
-          {open === 'prs' && (
+          {open.prs && (
             <div className="mt-2 space-y-1 max-h-48 overflow-y-auto" data-testid="um-prs-list">
               {prs.length === 0 && <div className="text-[11px] text-gray-500">Нет смерженных PR</div>}
               {prs.map(m => (
@@ -134,20 +127,6 @@ export default function UpdateMasterPanel({
           )}
         </button>
 
-        <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3" data-testid="um-card-local">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Локальный коммит</div>
-          <div className="mt-1 font-mono text-sm text-gray-200 truncate" title={localHead ?? undefined}>#{shortSha(localHead)}</div>
-        </div>
-
-        <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3" data-testid="um-card-version">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Версия</span>
-            {upToDate && <span className="rounded border border-emerald-400/50 bg-emerald-400/10 px-1.5 py-px text-[9px] font-bold text-emerald-300">Завершено</span>}
-          </div>
-          <div className="mt-1 font-mono text-sm text-gray-200 truncate">
-            v{installed ?? '…'}{remote && remote !== installed ? ` → v${remote}` : ''}
-          </div>
-        </div>
       </div>
 
       <div data-testid="um-progress">
