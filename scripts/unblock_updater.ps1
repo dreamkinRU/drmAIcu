@@ -178,10 +178,11 @@ if ($DryRun) { Say 'INFO' 'DRY RUN: nothing is changed' }
 # self-check: is the local script the same as the tracked remote copy?
 Say 'INFO' 'diag: self-check scripts\unblock_updater.ps1 vs remote'
 try {
-    $localHash = ([string](Run-Git @('hash-object', 'scripts\unblock_updater.ps1')).Out).Trim()
+    $localHash = ([string](Run-Git @('hash-object', 'scripts/unblock_updater.ps1')).Out).Trim()
     $remoteRef = $null; $remoteHash = ''
     foreach ($ref in @('origin/main', 'origin/vibe/unblock-updater-fix-a382d4')) {
-        $r = Run-Git @('rev-parse', '--verify', '--quiet', ($ref + ':scripts\unblock_updater.ps1'))
+        # NB: 'ref:path' in git always uses forward slashes, even on Windows
+        $r = Run-Git @('rev-parse', '--verify', '--quiet', ($ref + ':scripts/unblock_updater.ps1'))
         if ($r.Code -eq 0 -and ([string]$r.Out).Trim()) { $remoteRef = $ref; $remoteHash = ([string]$r.Out).Trim(); break }
     }
     if ($remoteRef) {
