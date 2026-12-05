@@ -27,6 +27,7 @@ from urllib.parse import urlparse
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _LOCK = threading.RLock()
+_PROCESS_LOCK_HELD = {"held": False}
 _REMOTE_REFRESH_LOCK = threading.Lock()
 _REMOTE_REFRESH = {"ts": 0.0, "busy": False}
 _ALLOWED_REMOTE_HOST = "github.com"
@@ -190,17 +191,19 @@ def _process_lock():
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             raise UpdateError("Другая операция обновления или блокировка файла. Путь исправления: завершите другую операцию и повторите запрос.", "update_locked", 423) from exc
+        # Stamp the holder (pid) so the panel can show which agent/process owns the update lock.
+        holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
+        holder_tmp = holder_path + ".tmp"
+        with open(holder_tmp, "w", encoding="utf-8", newline="\n") as holder:
+            holder.write(json.dumps({"pid": os.getpid(), "acquired_at": _now()}, ensure_ascii=False))
+            holder.flush()
+            os.fsync(holder.fileno())
+        os.replace(holder_tmp, holder_path)
+        _PROCESS_LOCK_HELD["held"] = True
         try:
-            # Stamp the holder (pid) so the panel can show which agent/process owns the update lock.
-            holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
-            holder_tmp = holder_path + ".tmp"
-            with open(holder_tmp, "w", encoding="utf-8", newline="\n") as holder:
-                holder.write(json.dumps({"pid": os.getpid(), "acquired_at": _now()}, ensure_ascii=False))
-                holder.flush()
-                os.fsync(holder.fileno())
-            os.replace(holder_tmp, holder_path)
             yield
         finally:
+            _PROCESS_LOCK_HELD["held"] = False
             stream.seek(0)
             if os.name == "nt":
                 msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
@@ -208,8 +211,25 @@ def _process_lock():
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
+def _read_lock_holder_file():
+    holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
+    try:
+        with open(holder_path, "r", encoding="utf-8") as holder:
+            data = json.load(holder)
+    except (OSError, ValueError):
+        return None
+    pid = data.get("pid") if isinstance(data, dict) else None
+    if not isinstance(pid, int) or isinstance(pid, bool):
+        return None
+    return {"pid": pid, "acquired_at": data.get("acquired_at")}
+
+
 def _lock_holder():
     """Read-only: which process currently holds the update operation lock, or None."""
+    holder = _read_lock_holder_file()
+    if holder and holder["pid"] == os.getpid() and _PROCESS_LOCK_HELD["held"]:
+        # Same process (e.g. Windows re-lock quirk): we know we hold the lock.
+        return holder
     lock_path = os.path.join(_JOURNAL_DIR, "operation.lock")
     try:
         stream = open(lock_path, "a+b")
@@ -230,16 +250,7 @@ def _lock_holder():
             pass
     finally:
         stream.close()
-    holder_path = os.path.join(_JOURNAL_DIR, "operation.lock.holder")
-    try:
-        with open(holder_path, "r", encoding="utf-8") as holder:
-            data = json.load(holder)
-    except (OSError, ValueError):
-        return None
-    pid = data.get("pid") if isinstance(data, dict) else None
-    if not isinstance(pid, int) or isinstance(pid, bool):
-        return None
-    return {"pid": pid, "acquired_at": data.get("acquired_at")}
+    return holder
 
 
 def _replace_journal(temp, destination):
@@ -1367,24 +1378,34 @@ class UpdateManager:
         }}
 
     def state(self):
-        with _LOCK, _process_lock():
-            journal = _load_journal()
-            if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
-                try:
-                    journal["restart_health"] = _restart_health(journal)
-                except UpdateError as exc:
-                    journal["error"] = str(exc)
-                    _save_journal(journal)
-                    return {"success": True, "journal": journal}
-                journal.pop("error", None)
-                journal.pop("error_code", None)
-                journal["state"] = "COMPLETED"
-                journal["running_version"] = RUNNING_VERSION
-                journal["restart_verified_pid"] = os.getpid()
-                journal["restart_verified_at"] = _now()
-                _save_journal(journal)
-                _archive_terminal(journal)
-            return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
+        # Read path не ждёт process lock: панель должна отвечать даже пока другой
+        # агент выполняет долгий check/apply (fetch/merge при большом числе обновлений).
+        # Journal заменяется атомарно (tmp + os.replace), поэтому snapshot всегда валиден.
+        journal = _load_journal()
+        if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
+            try:
+                with _LOCK, _process_lock():
+                    journal = _load_journal()
+                    if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
+                        try:
+                            journal["restart_health"] = _restart_health(journal)
+                        except UpdateError as exc:
+                            journal["error"] = str(exc)
+                            _save_journal(journal)
+                            return {"success": True, "journal": journal, "lock_holder": _lock_holder()}
+                        journal.pop("error", None)
+                        journal.pop("error_code", None)
+                        journal["state"] = "COMPLETED"
+                        journal["running_version"] = RUNNING_VERSION
+                        journal["restart_verified_pid"] = os.getpid()
+                        journal["restart_verified_at"] = _now()
+                        _save_journal(journal)
+                        _archive_terminal(journal)
+            except UpdateError as exc:
+                if exc.code != "update_locked":
+                    raise
+                # Lock занят другим процессом — отдаём read-only snapshot без ожидания.
+        return {"success": True, "journal": {**journal, "running_version": RUNNING_VERSION, "installed_version": _version_or_none(_git_ok(["rev-parse", "HEAD"])) }, "frontend": _frontend_facts(), "lock_holder": _lock_holder()}
 
     def diagnostics(self):
         """Структурированная диагностика: только безопасные поля, без сырого вывода команд и секретов.
