@@ -224,7 +224,7 @@ export default function UpdateHeader({
           accent="text-cyan-400"
           chip={updateAvailable ? { text: `⇪ v${remoteLabel} · behind ${behind?.count ?? 0}`, tone: 'warn' } : { text: `v${remoteLabel}`, tone: 'ok' }}
         >
-          <Kv k={t('shell.version')} v={`v${remoteLabel} · ${formatMsk(dates?.cached_remote)} МСК`} warn={updateAvailable === true} />
+          <Kv k={t('shell.version')} v={`v${remoteLabel} · ${formatMsk(dates?.cached_remote)}`} warn={updateAvailable === true} />
           {skippedVersions.includes(remoteLabel) && (
             <div className="pt-1 flex items-center gap-2 flex-wrap" data-testid="updates-skipped-note">
               <span className="text-[11px] text-gray-500">{t('shell.skippedVersions').replace('{list}', skippedVersions.join(', '))}</span>
@@ -383,7 +383,7 @@ export default function UpdateHeader({
           accent="text-emerald-400"
           chip={{ text: `v${installedLabel}`, tone: 'ok' }}
         >
-          <Kv k={t('shell.version')} v={`v${installedLabel} · ${formatMsk(dates?.installed)} МСК`} />
+          <Kv k={t('shell.version')} v={`v${installedLabel} · ${formatMsk(dates?.installed)}`} />
           <Kv k={t('shell.head')} v={diagnostics?.git?.head ? String(diagnostics.git.head).slice(0, 12) : '—'} />
           <Kv k={t('shell.branch')} v={diagnostics?.git?.branch || '—'} />
           <Kv k={t('shell.remote')} v={diagnostics?.git?.upstream || '—'} />
@@ -418,7 +418,7 @@ export default function UpdateHeader({
           accent="text-cyan-400"
           chip={{ text: `v${runningLabel}`, tone: 'ok' }}
         >
-          <Kv k={t('shell.version')} v={`v${runningLabel} · ${formatMsk(dates?.running)} МСК`} />
+          <Kv k={t('shell.version')} v={`v${runningLabel} · ${formatMsk(dates?.running)}`} />
           <Kv k={t('shell.pid')} v={versions?.process?.pid ? String(versions.process.pid) : '—'} />
           <Kv k="dist/" v={frontendFactsLabel(versions?.frontend)} />
           <Kv k="Отпечаток" v={formatFingerprint(versions?.frontend?.fingerprint)} />

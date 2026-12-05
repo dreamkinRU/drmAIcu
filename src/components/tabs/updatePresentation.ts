@@ -51,7 +51,7 @@ export function frontendFactsLabel(frontend: unknown): string {
   if (!frontend || typeof frontend !== 'object') return '—';
   const facts = frontend as FrontendFacts;
   if (!facts.built) return 'не собран';
-  return `${facts.assets ?? 0} ассетов · отпечаток ${formatFingerprint(facts.fingerprint)} · сборка ${formatMsk(facts.updated_at)} МСК`;
+  return `${facts.assets ?? 0} ассетов · отпечаток ${formatFingerprint(facts.fingerprint)} · сборка ${formatMsk(facts.updated_at)}`;
 }
 
 export interface PatchesOverview {
