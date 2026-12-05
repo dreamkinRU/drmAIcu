@@ -71,6 +71,8 @@ export default function UpdateHeader({
   localOnly,
   canRecover,
   canApply,
+  skippedVersions,
+  onUnskipVersion,
   steps,
   onOpenRepositories,
   onApplyIncoming,
