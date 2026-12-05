@@ -99,7 +99,12 @@ export default function UpdateJournalPanel({
     (patchLog || []).slice(-50).forEach((entry, i) => {
       out.push({ key: `p-${i}`, time: 0, tone: 'patch', text: `[patch] ${cleanCommandOutput(entry)}` });
     });
-    out.sort((a, b) => a.time - b.time);
+    // Новые записи сверху (обратная сортировка); patch-строки без метки времени — всегда первые, это живой хвост мастера.
+    out.sort((a, b) => {
+      const ta = a.tone === 'patch' ? Number.MAX_SAFE_INTEGER : a.time;
+      const tb = b.tone === 'patch' ? Number.MAX_SAFE_INTEGER : b.time;
+      return tb - ta;
+    });
     return out;
   }, [live, patchLog, history, mergedPrs]);
 
