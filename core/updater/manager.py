@@ -201,14 +201,12 @@ def _remove_orphan_tmp(tmp_path, state):
         pass
 
 
-def _load_journal(auto_clean_orphan_tmp=True, tolerate_orphan=False):
+def _load_journal(auto_clean_orphan_tmp=True):
     tmp_path = _JOURNAL_PATH + ".tmp"
     if os.path.exists(tmp_path):
         orphan_state = _orphan_tmp_state()
         if auto_clean_orphan_tmp and orphan_state in _TERMINAL_STATES:
             _remove_orphan_tmp(tmp_path, orphan_state)
-        elif tolerate_orphan:
-            pass  # read-путь: orphan tmp не блокирует чтение; чистим только при write
         else:
             raise UpdateError(
                 "Обнаружен незавершённый временный журнал обновления. Файл сохранён для диагностики; продолжение возможно после ручной проверки.",
@@ -1501,11 +1499,11 @@ class UpdateManager:
         # Read path не ждёт process lock: панель должна отвечать даже когда другой
         # агент выполняет долгий check/apply (fetch/merge при большом числе обновлений).
         # Journal заменяется атомарно (tmp + os.replace), поэтому snapshot всегда валиден.
-        journal = _load_journal(tolerate_orphan=True)
+        journal = _load_journal()
         if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
             try:
                 with _LOCK, _process_lock():
-                    journal = _load_journal(tolerate_orphan=True)
+                    journal = _load_journal()
                     if journal.get("state") == "RESTART_REQUIRED" and journal.get("process_pid") != os.getpid():
                         try:
                             journal["restart_health"] = _restart_health(journal)
@@ -1530,7 +1528,7 @@ class UpdateManager:
         elif journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and journal.get("process_pid") != os.getpid():
             try:
                 with _LOCK, _process_lock():
-                    journal = _load_journal(tolerate_orphan=True)
+                    journal = _load_journal()
                     pid = journal.get("process_pid")
                     if journal.get("state") in ("APPLYING", "CODE_UPDATED", "RESTORING", "PREPARING", "RECOVERY_REQUIRED", "UPDATE_NEEDS_REPAIR") and pid != os.getpid() and (pid is None or not _pid_alive(pid)):
                         journal["state"] = "RECOVERY_REQUIRED"
@@ -1564,7 +1562,7 @@ class UpdateManager:
             }
             try:
                 # Read-only diagnostics не чистит orphan tmp — авто-снос только в mutating-путях под process lock (R-162).
-                journal = _load_journal(auto_clean_orphan_tmp=False, tolerate_orphan=True)
+                journal = _load_journal(auto_clean_orphan_tmp=False, )
                 diagnostics["journal"].update({
                     "id": journal.get("id"),
                     "state": journal.get("state"),
@@ -1675,7 +1673,7 @@ class UpdateManager:
 
     def request_restart(self, operation_id):
         with _LOCK, _process_lock():
-            journal = _load_journal(tolerate_orphan=True)
+            journal = _load_journal()
             if journal.get("id") != operation_id or journal.get("state") != "RESTART_REQUIRED":
                 raise UpdateError("Перезапуск обновления сейчас недоступен.", "invalid_state")
             from core import win_elev
