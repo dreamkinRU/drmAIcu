@@ -3,7 +3,7 @@ import { useUpdateWizard } from '../updates/useUpdateWizard';
 import UpdateHeader from '../updates/UpdateHeader';
 import UpdateJournalPanel from '../updates/UpdateJournalPanel';
 import UpdateHistorySection from '../updates/UpdateHistorySection';
-import UpdateReport from '../updates/UpdateReport';
+import UpdateMasterPanel from '../updates/UpdateMasterPanel';
 import { cleanCommandOutput } from './updatePresentation';
 
 export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog, skippedVersions, onUnskipVersion }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[]; skippedVersions: string[]; onUnskipVersion: (v: string) => void }) {
@@ -41,10 +41,22 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
       <UpdateJournalPanel busy={wiz.busy} restarting={wiz.restarting} activity={wiz.activity} live={wiz.live} patchLog={patchLog} history={wiz.history} mergedPrs={wiz.versions?.merged_prs ?? null} />
       </div>
 
-      {wiz.latestReport && <section className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 space-y-2">
-        <h3 className="text-lg font-bold text-emerald-300">{wiz.state === 'COMPLETED' ? 'Обновление успешно завершено' : 'Последнее успешное обновление'}</h3>
-        <UpdateReport item={wiz.latestReport} />
-      </section>}
+      <UpdateMasterPanel
+        versions={wiz.versions}
+        diagnostics={wiz.diagnostics}
+        appVersion={appVersion}
+        busy={wiz.busy}
+        restarting={wiz.restarting}
+        activity={wiz.activity}
+        steps={wiz.steps}
+        upToDate={wiz.upToDate}
+        canApply={wiz.canApply}
+        canRecover={wiz.canRecover}
+        onApply={() => void wiz.run('/api/updates/incoming')}
+        onCheck={() => void wiz.run('/api/updates/check')}
+        onRecover={() => void wiz.recover()}
+        onRestart={() => void wiz.restart()}
+      />
       {wiz.error && (
         <div role="alert" data-testid="updates-error" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200 whitespace-pre-wrap">
           <b>{t('updates.errorTitle')}</b> {wiz.networkError ? t('updates.errorNetwork') : wiz.error}
