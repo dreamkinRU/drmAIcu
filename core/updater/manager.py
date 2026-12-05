@@ -1344,6 +1344,47 @@ class UpdateManager:
                 post["postmerge_error"] = str(exc)[:300]
             return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title, "auto_version": auto_version, **post}
 
+    def retest_pr(self, number):
+        """Rerun failed CI workflow runs on the PR head branch (gh run rerun --failed). Local repo untouched."""
+        if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
+            raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
+        view = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "headRefName,state"], timeout=20)
+        if not view:
+            raise UpdateError("PR #%d не найден через gh." % number, "pr_not_found", 404)
+        try:
+            pr = json.loads(view)
+        except ValueError:
+            raise UpdateError("gh вернул не JSON для PR #%d." % number, "gh_bad_json", 502)
+        if str(pr.get("state") or "").upper() != "OPEN":
+            raise UpdateError("PR #%d не open (state=%s) — ретест недоступен." % (number, pr.get("state")), "pr_not_open", 409)
+        branch = str(pr.get("headRefName") or "").strip()
+        if not branch:
+            raise UpdateError("У PR #%d нет head-ветки." % number, "pr_no_branch", 409)
+        runs_raw = _gh_run(["run", "list", "--repo", _REPO_SLUG, "--branch", branch, "--limit", "10",
+                            "--json", "databaseId,status,conclusion,event,name"], timeout=20)
+        runs = []
+        if runs_raw:
+            try:
+                runs = json.loads(runs_raw)
+            except ValueError:
+                runs = []
+        bad = {"failure", "cancelled", "timed_out", "action_required", "stale", "startup_failure"}
+        targets = [r for r in runs if str(r.get("conclusion") or "").lower() in bad]
+        rerun = 0
+        for r in targets[:5]:
+            rid = r.get("databaseId")
+            if not rid:
+                continue
+            if _gh_run(["run", "rerun", str(rid), "--repo", _REPO_SLUG, "--failed"], timeout=30) is not None:
+                rerun += 1
+        if rerun:
+            note = "Перезапущено CI-run'ов: %d (ветка %s)" % (rerun, branch)
+        elif runs:
+            note = "Нет упавших CI-run'ов на ветке %s — ретестить нечего." % branch
+        else:
+            note = "На ветке %s нет запусков CI (возможно, draft-PR без CI) — ретестить нечего." % branch
+        return {"success": True, "number": number, "branch": branch, "rerun": rerun, "runs_found": len(runs), "note": note}
+
     def versions(self, refresh_remote=False):
         """Read local version facts without waiting for the update operation lock.
         origin/main is a cached Git ref, not a fresh network query.

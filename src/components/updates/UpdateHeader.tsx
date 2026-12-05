@@ -13,7 +13,7 @@ import {
 } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
-import { pushMain, mergePr } from '../../services/api';
+import { pushMain, mergePr, retestPr } from '../../services/api';
 import { canMergePr } from '../tabs/updatePresentation';
 
 interface GroupRowProps {
@@ -149,6 +149,22 @@ export default function UpdateHeader({
     }
     setMergeMsg(m => ({ ...m, [number]: msg }));
     if (res?.success && !res.already_merged) onApplyIncoming();
+  };
+
+  const [retestBusy, setRetestBusy] = useState<number | null>(null);
+  const [retestMsg, setRetestMsg] = useState<Record<number, string>>({});
+  const onRetestPr = async (number: number) => {
+    if (retestBusy !== null) return;
+    setRetestBusy(number);
+    setRetestMsg(m => ({ ...m, [number]: '' }));
+    const res = await retestPr(number);
+    setRetestBusy(null);
+    const msg = !res?.success
+      ? `✗ ${res?.error || t('shell.retestFailed')}`
+      : res.rerun
+        ? `↻ ${t('shell.retestDone').replace('{n}', String(res.rerun))}`
+        : `ℹ ${res.note || t('shell.retestNone')}`;
+    setRetestMsg(m => ({ ...m, [number]: msg }));
   };
 
   const attention: string[] = [];
@@ -309,6 +325,21 @@ export default function UpdateHeader({
                           {mergeBusy === pr.number ? '…' : `🔀 ${t('shell.mergePrUpdate')}`}
                         </button>
                         {mergeMsg[pr.number] ? <span className={`text-[10px] font-mono ${mergeMsg[pr.number].startsWith('✓') ? 'text-emerald-300' : mergeMsg[pr.number].startsWith('ℹ') ? 'text-cyan-300' : 'text-red-300'}`}>{mergeMsg[pr.number]}</span> : null}
+                      </div>
+                    )}
+                    {(pr.checks === 'red' || pr.checks === 'none') && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          data-testid={`pr-retest-${pr.number}`}
+                          onClick={() => void onRetestPr(pr.number)}
+                          disabled={retestBusy !== null}
+                          title={t('shell.retestCiTip')}
+                          className="px-2 py-0.5 rounded-md text-[10px] font-bold border border-cyan-500/60 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40 whitespace-nowrap"
+                        >
+                          {retestBusy === pr.number ? '…' : `↻ ${t('shell.retestCi')}`}
+                        </button>
+                        {retestMsg[pr.number] ? <span className={`text-[10px] font-mono ${retestMsg[pr.number].startsWith('↻') ? 'text-cyan-300' : retestMsg[pr.number].startsWith('ℹ') ? 'text-gray-400' : 'text-red-300'}`}>{retestMsg[pr.number]}</span> : null}
                       </div>
                     )}
                   </div>

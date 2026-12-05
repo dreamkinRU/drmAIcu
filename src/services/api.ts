@@ -777,6 +777,26 @@ export async function mergePr(number: number): Promise<MergePrResult | null> {
   }
 }
 
+export interface RetestPrResult {
+  success: boolean;
+  number?: number;
+  branch?: string;
+  rerun?: number;
+  runs_found?: number;
+  note?: string;
+  error?: string;
+  code?: string;
+}
+
+export async function retestPr(number: number): Promise<RetestPrResult | null> {
+  try {
+    const res = await fetch('/api/updates/retest-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export interface MicPowerState {
   success: boolean;
   supported?: boolean;
