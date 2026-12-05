@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TabId } from '../../types';
+import type { OpenPr, TabId } from '../../types';
 import Tooltip from '../ui/Tooltip';
 import PrivacyBadge from './PrivacyBadge';
 import OtpBadge from './OtpBadge';
@@ -7,7 +7,7 @@ import MicBadge from './MicBadge';
 import OtpRequestsPopover from './OtpRequestsPopover';
 import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
-import { fetchOtpPending, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
+import { fetchOtpPending, fetchUpdateVersions, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
 import { usePrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
 
@@ -123,20 +123,26 @@ export default function Header(props: HeaderProps) {
   }, []);
   const [otpPending, setOtpPending] = useState<OtpPendingEntry[]>([]);
   const [otpDiag, setOtpDiag] = useState<OtpPendingDiag | null>(null);
+  const [openPrs, setOpenPrs] = useState<OpenPr[]>([]);
   const otpPendingCount = otpPending.filter(p => !p.expired && !p.merged).length;
   const loadOtpPending = useCallback(async () => {
     const { entries, diag } = await fetchOtpPending();
     // Не очищаем список при ошибке опроса (diag null или listed=false): иначе запросы «исчезают» при rate-limit gh.
     setOtpPending(prev => (entries.length > 0 || diag?.listed ? entries : prev));
     setOtpDiag(diag);
+    // Открытые PR для секции в колокольчике; при ошибке опроса не сбрасываем.
+    const versions = await fetchUpdateVersions();
+    if (versions) setOpenPrs(versions.open_prs ?? []);
   }, []);
   useEffect(() => {
     let alive = true;
     const load = async () => {
       const { entries, diag } = await fetchOtpPending();
+      const versions = await fetchUpdateVersions();
       if (alive) {
         setOtpPending(prev => (entries.length > 0 || diag?.listed ? entries : prev));
         setOtpDiag(diag);
+        if (versions) setOpenPrs(versions.open_prs ?? []);
       }
     };
     void load();
@@ -170,6 +176,7 @@ export default function Header(props: HeaderProps) {
             <OtpRequestsPopover
               pending={otpPending}
               diag={otpDiag}
+              prs={openPrs}
               badgeCount={otpPendingCount}
               actionsCount={actionsCount}
               onRefresh={() => void loadOtpPending()}

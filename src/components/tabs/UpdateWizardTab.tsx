@@ -62,7 +62,7 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         </div>
       )}
 
-      {wiz.journal?.error && (
+      {wiz.journal?.error && !['COMPLETED', 'FAILED', 'IDLE'].includes(wiz.journal?.state || '') && (
         <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-200 whitespace-pre-wrap">
           <b>Последняя ошибка из журнала:</b> {cleanCommandOutput(wiz.journal.error)}
         </div>
