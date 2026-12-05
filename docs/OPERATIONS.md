@@ -21,7 +21,11 @@
 - Dry-режим (по умолчанию, ничего не меняет): `pwsh -NoProfile -File scripts\smoke_windows.ps1`
 - Свой путь: `pwsh -NoProfile -File scripts\smoke_windows.ps1 -RepoPath 'G:\Mega\git\drmAIcu'`
 - Применить обновление (только когда машина IDLE, см. §4): `pwsh -NoProfile -File scripts\smoke_windows.ps1 -Apply`
-- CI проверяет скрипт только парсингом (`Parser::ParseFile` + проверка ASCII/no-BOM) и никогда его не запускает — job `OPS-01 smoke script parse (no run)` в `.github/workflows/ci.yml`.
+- CI проверяет скрипт только парсингом (`Parser::ParseFile` + проверка ASCII/no-BOM) и никогда его не запускает — job `OPS-01 smoke script parse (no run)` в `.github/workflows/ci.yml` (проверяет все `scripts/*.ps1`).
+
+### 3.1 Разблокировка Update Manager (`scripts/unblock_updater.ps1`)
+
+- Когда journal (`data/updater/journal.json`) застрял в `RESTART_REQUIRED` с мертвым PID, а порты :8080/:5173 заняты старыми процессами: `pwsh -NoProfile -File scripts\unblock_updater.ps1` — сначала диагностика (HEAD vs origin/main, ahead/behind, число изменений, state journal, PID на :8080/:5173, лог в `logs\unblock-<ts>.log`), затем по подтверждению `[Y/n]` (или `-Yes`) останавливает процессы на :8080/:5173 и уводит journal в сторону (`journal.json.unblock-<ts>.bak`), чтобы updater считал установку IDLE. Далее — перезапуск `launcher.bat` и update через UI (check → incoming → apply). ASCII-only, без BOM; git только через `& git $args`; результаты git логируются только как скаляры (`code=`/`out=`), чтобы исключить рекурсию при форматировании.
 
 ## 4. Обновление (update) — только в IDLE
 
