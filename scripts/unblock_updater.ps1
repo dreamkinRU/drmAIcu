@@ -175,6 +175,23 @@ Say 'INFO' ('repo: ' + $Repo + '  (log: ' + $Log + ')')
 if (-not (Test-Admin)) { Say 'WARN' 'not running elevated - processes of elevated/other-user sessions cannot be stopped here (access denied); consider Run as administrator' }
 if ($DryRun) { Say 'INFO' 'DRY RUN: nothing is changed' }
 
+# self-check: is the local script the same as the tracked remote copy?
+Say 'INFO' 'diag: self-check scripts\unblock_updater.ps1 vs remote'
+try {
+    $localHash = ([string](Run-Git @('hash-object', 'scripts\unblock_updater.ps1')).Out).Trim()
+    $remoteRef = $null; $remoteHash = ''
+    foreach ($ref in @('origin/main', 'origin/vibe/unblock-updater-fix-a382d4')) {
+        $r = Run-Git @('rev-parse', '--verify', '--quiet', ($ref + ':scripts\unblock_updater.ps1'))
+        if ($r.Code -eq 0 -and ([string]$r.Out).Trim()) { $remoteRef = $ref; $remoteHash = ([string]$r.Out).Trim(); break }
+    }
+    if ($remoteRef) {
+        if ($localHash -eq $remoteHash) { Say 'OK' ('script matches ' + $remoteRef + ' (' + (Short $localHash 12) + ')') }
+        else { Say 'WARN' ('local scripts\unblock_updater.ps1 differs from ' + $remoteRef + ' (local ' + (Short $localHash 12) + ' vs remote ' + (Short $remoteHash 12) + ') - update: git fetch origin; git checkout ' + $remoteRef + ' -- scripts\unblock_updater.ps1') }
+    }
+    else { Say 'INFO' 'remote copy of the script not found - self-check skipped' }
+}
+catch { Say 'INFO' ('self-check skipped: ' + $_.Exception.Message) }
+
 Say 'STEP' 'diagnostics'
 # local checks first: HEAD prints immediately, then tracked-only status (fast even on a Mega-synced drive)
 Say 'INFO' 'diag: git rev-parse HEAD (local)'
