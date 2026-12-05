@@ -90,3 +90,18 @@ def test_ci_constraints_pin_known_good_api_stack():
     text = io.open(path, encoding='utf-8').read()
     for pin in ('httpx2==2.17.1', 'fastapi==0.165.1', 'starlette==1.10.0', 'httpx==0.29.0', 'pytest==9.2.0'):
         assert pin in text, 'ci-constraints.txt: нет пина %s' % pin
+
+
+def test_auto_rebase_workflow_keeps_pr_branches_on_main():
+    """PR-ветки заливаются в main вручную через панель (single-writer + OTP), поэтому
+    отстают от main и ловят конфликты. auto-rebase.yml должен перебазировать головы
+    открытых PR на main при push в main, не трогая main, с force-with-lease."""
+    path = os.path.join(ROOT, '.github', 'workflows', 'auto-rebase.yml')
+    assert os.path.isfile(path), 'auto-rebase.yml missing'
+    text = io.open(path, encoding='utf-8', newline='').read().replace('\r\n', '\n')
+    assert 'contents: write' in text, 'нужен write для push в PR-ветки'
+    assert re.search(r'(?m)^\s*branches:\s*\[main\]', text), 'триггер push в main'
+    assert 'git rebase origin/main' in text
+    assert 'git push --force-with-lease origin' in text, 'force-with-lease обязателен'
+    assert 'git rebase --abort' in text, 'при конфликте — abort и skip'
+    assert '--base main' in text, 'только PR в main'
