@@ -28,6 +28,7 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         upToDate={wiz.upToDate}
         localOnly={wiz.localOnly}
         canRecover={wiz.canRecover}
+        onRecover={() => void wiz.recover()}
         canApply={wiz.canApply}
         steps={wiz.steps}
         skippedVersions={skippedVersions}
