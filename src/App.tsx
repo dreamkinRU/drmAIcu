@@ -485,7 +485,7 @@ export default function App() {
         )}
 
         <div hidden={activeTab !== 'updates'}>
-          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} />
+          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} skippedVersions={versionWatch.skippedVersions} onUnskipVersion={versionWatch.unskipVersion} />
         </div>
 
         {activeTab === 'tasks' && (

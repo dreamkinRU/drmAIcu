@@ -6,7 +6,7 @@ import UpdateHistorySection from '../updates/UpdateHistorySection';
 import UpdateReport from '../updates/UpdateReport';
 import { cleanCommandOutput } from './updatePresentation';
 
-export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[] }) {
+export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog, skippedVersions, onUnskipVersion }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[]; skippedVersions: string[]; onUnskipVersion: (v: string) => void }) {
   const wiz = useUpdateWizard({ visible, incomingRequest, onBusyChange });
 
   return (
@@ -29,8 +29,8 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         canRecover={wiz.canRecover}
         canApply={wiz.canApply}
         steps={wiz.steps}
-        skippedVersions={wiz.skippedVersions}
-        onUnskipVersion={wiz.unskipVersion}
+        skippedVersions={skippedVersions}
+        onUnskipVersion={onUnskipVersion}
         onOpenRepositories={onOpenRepositories}
         onApplyIncoming={() => void wiz.run('/api/updates/incoming')}
       />
