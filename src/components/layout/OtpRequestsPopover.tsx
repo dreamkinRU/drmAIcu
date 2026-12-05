@@ -160,7 +160,7 @@ export default function OtpRequestsPopover({ pending, diag, prs, badgeCount, act
           )}
           {prs.length > 0 && (
             <div data-testid="bell-open-prs">
-              <div className="text-xs font-bold text-gray-200">\ud83d\udcc2 {t('shell.prs')} · {prs.length}</div>
+              <div className="text-xs font-bold text-gray-200">📂 {t('shell.prs')} · {prs.length}</div>
               <div className="mt-1 space-y-1 max-h-40 overflow-y-auto">
                 {prs.map(pr => (
                   <div key={pr.number} className="rounded-lg border border-gray-800 bg-gray-800/50 p-1.5">
