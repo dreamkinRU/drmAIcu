@@ -1000,7 +1000,6 @@ function LocalCorePanel() {
             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
             {scanBusy ? '…' : `🔎 ${t('providers.scanBtn')}`}
           </button>
-          </button>
           <button type="button" onClick={probeNow} disabled={busy}
             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
             🔍 Probe локальных
