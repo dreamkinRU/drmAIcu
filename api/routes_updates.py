@@ -116,6 +116,19 @@ async def update_merge_pr(request: Request):
         return _error(exc)
 
 
+@router.post("/api/updates/retest-pr")
+async def update_retest_pr(request: Request):
+    try:
+        _check_local_browser_request(request)
+        body = await request.json()
+        number = body.get("number") if isinstance(body, dict) else None
+        if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
+            raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
+        return JSONResponse(await run_in_threadpool(manager.retest_pr, number))
+    except Exception as exc:
+        return _error(exc)
+
+
 @router.post("/api/updates/incoming")
 async def update_incoming(request: Request):
     try:
