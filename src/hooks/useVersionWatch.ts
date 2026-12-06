@@ -111,7 +111,7 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void, activeTab: T
   };
   // Single shared versions poll: fast while the updates tab is active, slow otherwise.
   const pollSec = activeTab === 'updates' ? prefs.updatesPollActiveSec : prefs.updatesPollIdleSec;
-  usePoll(() => pollRef.current(), pollSec * 1000);
+  usePoll(() => pollRef.current(), pollSec * 1000, true, 'versions');
 
   return {
     remoteVersion,

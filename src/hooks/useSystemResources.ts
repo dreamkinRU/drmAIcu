@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { fetchSystemResources, SystemResources } from '../services/api';
 import { getPrefs } from '../utils/prefs';
+import { registerTimer, reportTick, setTimerPaused, unregisterTimer } from '../utils/timerRegistry';
 
 export interface ResourceSample {
   t: number;
@@ -19,11 +20,15 @@ let prevNet: { recv: number; sent: number; t: number } | null = null;
 let lastCpu: number | null = null;
 let lastNetMbps: number | null = null;
 let timer: number | null = null;
+let visHandler: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
 async function poll(): Promise<void> {
   if (typeof document !== 'undefined' && document.hidden) return; // pause when tab hidden
+  const intervalMs = getPrefs().resourcesPollSec * 1000;
+  const started = performance.now();
   const next = await fetchSystemResources();
+  reportTick('resources', performance.now() - started, intervalMs, false);
   if (!next) return;
   const now = Date.now();
   const ramPct = next.ram_total_gb > 0 ? (next.ram_used_gb / next.ram_total_gb) * 100 : 0;
@@ -55,6 +60,9 @@ async function poll(): Promise<void> {
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   if (timer === null) {
+    registerTimer('resources', getPrefs().resourcesPollSec);
+    visHandler = () => setTimerPaused('resources', document.hidden);
+    document.addEventListener('visibilitychange', visHandler);
     void poll();
     timer = window.setInterval(() => void poll(), getPrefs().resourcesPollSec * 1000);
   }
@@ -63,6 +71,9 @@ function subscribe(listener: () => void): () => void {
     if (listeners.size === 0 && timer !== null) {
       window.clearInterval(timer);
       timer = null;
+      if (visHandler) document.removeEventListener('visibilitychange', visHandler);
+      visHandler = null;
+      unregisterTimer('resources');
     }
   };
 }
