@@ -1,0 +1,2 @@
+# Legacy-нарушения images-inline (md-app-served-images).
+# Формат: <check> <file>. При первичном скане нарушений не найдено.
