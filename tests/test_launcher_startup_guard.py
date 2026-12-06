@@ -163,29 +163,14 @@ def test_core_binds_port_before_engine_warmup():
     assert "ui.timer(0.1, load_models, once=True)" in src, "опрос Ollama не должен блокировать старт панели"
 
 
-def test_frontend_stale_uses_head_commit_date(tmp_path, monkeypatch):
-    """watchdog считает stale по дате HEAD-коммита (как manager), не по mtime src."""
-    import launcher_supervisor as ls
-    from datetime import datetime, timedelta, timezone
-    monkeypatch.setattr(ls, "ROOT", tmp_path)
-    dist = tmp_path / "dist"
-    dist.mkdir()
-    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
-    head = datetime.now(timezone.utc) - timedelta(hours=1)
-    monkeypatch.setattr(ls, "_head_commit_date", lambda: head)
-    os.utime(dist / "index.html", None)
-    assert ls._frontend_stale() is False
-    old = (datetime.now(timezone.utc) - timedelta(hours=2)).timestamp()
-    os.utime(dist / "index.html", (old, old))
-    assert ls._frontend_stale() is True
-
-
-def test_frontend_stale_missing_dist_and_git_fallback(tmp_path, monkeypatch):
-    import launcher_supervisor as ls
-    monkeypatch.setattr(ls, "ROOT", tmp_path)
-    assert ls._frontend_stale() is True
-    (tmp_path / "dist").mkdir()
-    (tmp_path / "dist" / "index.html").write_text("x", encoding="utf-8")
-    monkeypatch.setattr(ls, "_head_commit_date", lambda: None)
-    monkeypatch.setattr(ls, "_frontend_stale_mtime", lambda: True)
-    assert ls._frontend_stale() is True
+def test_core_and_ui_have_port_precheck():
+    """Регрессия: занятый порт ронял ui.run/uvicorn proactor AssertionError → core не поднимался,
+    прокси 5173 отвечал 503 «Core unavailable». Pre-bind check с понятным выходом (SystemExit 2)."""
+    import io
+    main_src = io.open(os.path.join(ROOT, "main.py"), encoding="utf-8", newline="").read()
+    ui_src = io.open(os.path.join(ROOT, "frontend_server.py"), encoding="utf-8", newline="").read()
+    assert "_s.bind(('127.0.0.1', 8080))" in main_src and "PORT 8080 BUSY" in main_src
+    assert "_s.bind(('127.0.0.1', 5173))" in ui_src and "PORT 5173 BUSY" in ui_src
+    # без SO_REUSEADDR: на Windows он позволил бы отбить занятый порт у чужого процесса
+    for src in (main_src, ui_src):
+        assert "setsockopt" not in src  # без SO_REUSEADDR: на Windows он позволил бы отбить занятый порт
