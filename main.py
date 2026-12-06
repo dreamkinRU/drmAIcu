@@ -5,6 +5,7 @@
 from version import VERSION as _VER
 from nicegui import ui, app
 import json
+import os
 import threading
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -136,7 +137,15 @@ def create_ui():
             prompt_input.on('keydown.enter', send_task)
 
 
-if __name__ in {'__main__', '__mp_main__'}:
+# NiceGUI 404-обработчик перезапускает main.py в ТОМ ЖЕ процессе через
+# runpy.run_path(sys.argv[0], run_name='__main__'). Без guard повторный запуск
+# падал на pre-bind (порт держит сам живой сервер) с SystemExit(2) внутри ASGI-задачи,
+# что валило весь core после рестарта. Sentinel процессный: реальный рестарт —
+# новый процесс, env там чистый.
+_reexec_guard = os.environ.get('DRMAICU_CORE_MAIN_ENTERED') == '1' and __name__ == '__main__'
+if __name__ in {'__main__', '__mp_main__'} and not _reexec_guard:
+    if __name__ == '__main__':
+        os.environ['DRMAICU_CORE_MAIN_ENTERED'] = '1'
     log('Starting drmAIcu Core v' + _VER + ' HARDENED...')
     # B51 FIX (P1-04): crash-восстановление незавершённой транзакции после перезапуска
     rec_j = _pe.recover_journal()
