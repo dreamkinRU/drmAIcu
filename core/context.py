@@ -40,7 +40,7 @@ SKIP_DIRS = {'.git', '.hg', '.svn', 'node_modules', '__pycache__', '.venv', 'ven
 
 PRODUCT_DOCS = {
     'README.md',
-    'docs/ROADMAP.md', 'docs/ROADMAP_CONSOLIDATED.md', 'docs/ROADMAP_ARCHIVE.md',
+    'docs/ROADMAP.md', 'docs/ROADMAP_CONSOLIDATED.md', 'docs/ROADMAP_ARCHIVE.md', 'docs/ROADMAP_JOURNAL.md',
     'docs/HANDOFF.md', 'docs/ARCHITECTURE.md', 'docs/USER_GUIDE.md',
     'docs/CHANGELOG.md', 'docs/NEW_FEATURES.md',
 }
@@ -65,7 +65,7 @@ PROFILES = {
         'description': 'Работа по roadmap: продуктовые доки (ROADMAP/HANDOFF/ARCHITECTURE/CHANGELOG) — как AI-04 bootstrap, но кураторски.',
         'max_tokens': 8000,
         'patterns': ['README.md', 'docs/ROADMAP_CONSOLIDATED.md', 'docs/ROADMAP_ARCHIVE.md',
-                     'docs/HANDOFF.md', 'docs/ARCHITECTURE.md', 'docs/CHANGELOG.md', 'docs/NEW_FEATURES.md'],
+                     'docs/ROADMAP_JOURNAL.md', 'docs/HANDOFF.md', 'docs/ARCHITECTURE.md', 'docs/CHANGELOG.md', 'docs/NEW_FEATURES.md'],
     },
     'debug': {
         'description': 'Отладка: вся документация + код (core/, api/, tests/, корневые *.py).',

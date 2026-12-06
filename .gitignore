@@ -78,6 +78,12 @@ data/skills/.backups/
 # === Skills marketplace runtime (lane8 MKT, R-062/R-063, issue #119): index/revoked/audit/keys/.staging — только README.md в git ===
 data/skills/marketplace/index.json
 data/skills/marketplace/revoked.json
+
+# === Roadmap journal runtime (P0): journal.jsonl + config — только README.md в git ===
+data/roadmap/journal.jsonl
+data/roadmap/journal.jsonl.tmp*
+data/roadmap/config.json
+data/roadmap/*.tmp
 data/skills/marketplace/audit.jsonl
 data/skills/marketplace/keys/
 data/skills/marketplace/.staging/

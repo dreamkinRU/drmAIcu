@@ -27,6 +27,7 @@ from urllib.parse import urlparse
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _LOCK = threading.RLock()
+_REBUILD_LOCK = threading.Lock()  # non-blocking: повторный rebuild сразу получает 409, а не висит в очереди
 _PROCESS_LOCK_HELD = {"held": False}
 _REMOTE_REFRESH_LOCK = threading.Lock()
 _REMOTE_REFRESH = {"ts": 0.0, "busy": False}
@@ -1742,6 +1743,14 @@ class UpdateManager:
 
     def rebuild_frontend(self):
         """Принудительная пересборка dist/ (npm run build) без git-операций; возвращает свежие frontend facts."""
+        if not _REBUILD_LOCK.acquire(blocking=False):
+            raise UpdateError("Пересборка фронта уже выполняется — дождитесь завершения.", "rebuild_in_progress", 409)
+        try:
+            return self._rebuild_frontend_locked()
+        finally:
+            _REBUILD_LOCK.release()
+
+    def _rebuild_frontend_locked(self):
         with _LOCK, _process_lock(), _repo_lock():
             npm = "npm.cmd" if os.name == "nt" else "npm"
             proc = _run_environment_step("frontend_build", [npm, "run", "build"])
