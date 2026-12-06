@@ -34,7 +34,7 @@ function GroupRow({ icon, title, accent, chip, testId, children }: GroupRowProps
           <span className={`text-xs font-bold uppercase tracking-wider ${accent}`}>{title}</span>
         </div>
         {chip && (
-          <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border whitespace-nowrap ${
+          <span className={`ml-auto text-[10px] font-mono px-2 py-0.5 rounded-full border whitespace-nowrap ${
             chip.tone === 'warn' ? 'border-amber-500/50 text-amber-300 bg-amber-500/10'
             : chip.tone === 'ok' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
             : 'border-gray-700 text-gray-400 bg-gray-800'
