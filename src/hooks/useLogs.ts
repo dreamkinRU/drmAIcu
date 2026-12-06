@@ -37,7 +37,7 @@ export function useLogs() {
     refreshLogs();
   }, [refreshLogs]);
   const logPrefs = usePrefs();
-  usePoll(() => { void refreshLogs(); }, logPrefs.logsPollSec * 1000);
+  usePoll(() => { void refreshLogs(); }, logPrefs.logsPollSec * 1000, true, 'logs');
 
   // Кнопка «Очистить ошибки»: убирает из локального журнала (и с бэкенда через
   // DELETE /api/logs/issues) все записи error/warn — старые уже исправленные ошибки

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import type { TabId, LogEntry } from '../../types';
 import { fetchElevation } from '../../services/api';
 import Tooltip from '../ui/Tooltip';
@@ -6,6 +6,8 @@ import { t } from '../../i18n';
 import { usePrefs, updatePrefs } from '../../utils/prefs';
 import type { UiPrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
+import { useTimerStats } from '../../utils/timerRegistry';
+import type { TimerStats } from '../../utils/timerRegistry';
 import { FOOTER_ROW_H } from '../../utils/layout';
 
 interface FooterProps {
@@ -72,41 +74,128 @@ function fmtUptime(sec: number | null | undefined): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-const TIMER_ROWS: { key: keyof UiPrefs; labelKey: string; options: number[] }[] = [
-  { key: 'updatesPollActiveSec', labelKey: 'settings.updatesPollActiveSec', options: [3, 5, 10, 15, 30, 60] },
-  { key: 'updatesPollIdleSec', labelKey: 'settings.updatesPollIdleSec', options: [10, 15, 30, 60, 120, 300] },
+const TIMER_ROWS: { key: keyof UiPrefs; labelKey: string; options: number[]; liveKey?: string }[] = [
+  { key: 'updatesPollActiveSec', labelKey: 'settings.updatesPollActiveSec', options: [3, 5, 10, 15, 30, 60], liveKey: 'versions' },
+  { key: 'updatesPollIdleSec', labelKey: 'settings.updatesPollIdleSec', options: [10, 15, 30, 60, 120, 300], liveKey: 'versions' },
   { key: 'updatesLocalPollSec', labelKey: 'settings.updatesLocalPollSec', options: [0, 10, 30, 60, 120, 300] },
-  { key: 'resourcesPollSec', labelKey: 'settings.resourcesPollSec', options: [5, 10, 15, 30, 60] },
-  { key: 'logsPollSec', labelKey: 'settings.logsPollSec', options: [5, 10, 15, 30, 60] },
-  { key: 'logsTailLines', labelKey: 'settings.logsTailLines', options: [50, 100, 200, 500, 1000, 2000] },
+  { key: 'resourcesPollSec', labelKey: 'settings.resourcesPollSec', options: [5, 10, 15, 30, 60], liveKey: 'resources' },
+  { key: 'logsPollSec', labelKey: 'settings.logsPollSec', options: [5, 10, 15, 30, 60], liveKey: 'logs' },
+  { key: 'logsTailLines', labelKey: 'settings.logsTailLines', options: [50, 100, 200, 500, 1000, 2000], liveKey: 'logs' },
 ];
 
-function TimersPult({ prefs }: { prefs: UiPrefs }) {
+function fmtClock(ts: number | null): string {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function RingIcon({ frac, color, label }: { frac: number; color: string; label: string }) {
+  const size = 18;
+  const r = 7;
+  const c = 2 * Math.PI * r;
+  const f = Math.max(0, Math.min(1, frac));
   return (
-    <details className="relative" data-testid="footer-timers">
-      <summary
-        className="cursor-pointer list-none text-[10px] font-mono text-gray-500 hover:text-emerald-300 whitespace-nowrap select-none"
+    <span className="relative inline-flex items-center justify-center shrink-0" style={{ width: size, height: size }} aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 18 18" className="-rotate-90 absolute inset-0">
+        <circle cx="9" cy="9" r={r} fill="none" strokeWidth="2" className="stroke-gray-700" />
+        <circle cx="9" cy="9" r={r} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"
+          strokeDasharray={`${f * c} ${c}`} />
+      </svg>
+      <span className="text-[8px] leading-none">{label}</span>
+    </span>
+  );
+}
+
+function ringFrac(s: TimerStats | undefined, now: number): number {
+  if (!s || !s.nextAt || s.intervalSec <= 0) return 0;
+  return 1 - Math.max(0, Math.min(1, (s.nextAt - now) / (s.intervalSec * 1000)));
+}
+
+function TimersPult({ prefs }: { prefs: UiPrefs }) {
+  const stats = useTimerStats();
+  const [open, setOpen] = useState(false);
+  const [, force] = useReducer((x: number) => x + 1, 0);
+  useEffect(() => {
+    const id = window.setInterval(force, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const now = Date.now();
+  const v = stats['versions'];
+  const res = stats['resources'];
+  const logs = stats['logs'];
+  const vState = !v ? '—' : v.paused ? t('footer.paused') : (v.intervalSec === prefs.updatesPollActiveSec ? t('footer.activeTab') : t('footer.background'));
+
+  const chip = (s: TimerStats | undefined, icon: string, ring: React.ReactNode, title: string) => (
+    <Tooltip text={title} position="top">
+      <span className="flex items-center gap-1 px-1.5 h-7 rounded-md bg-gray-800/40 select-none">
+        {ring ?? <span className="text-[11px]" aria-hidden="true">{icon}</span>}
+        <span className="text-xs font-mono font-bold text-gray-200 whitespace-nowrap">{fmtClock(s?.nextAt ?? null)}</span>
+      </span>
+    </Tooltip>
+  );
+
+  return (
+    <div className="relative flex items-center" data-testid="footer-timers">
+      <button
+        type="button"
+        data-testid="footer-timers-toggle"
+        onClick={() => setOpen(o => !o)}
+        className="flex items-center gap-1 px-1.5 h-7 rounded-md bg-gray-800/40 hover:bg-gray-800/70 border border-transparent hover:border-emerald-400/40"
         title={t('footer.timersHint')}
       >
-        ⏱ v{prefs.updatesPollActiveSec}/{prefs.updatesPollIdleSec}с · res{prefs.resourcesPollSec}с · log{prefs.logsPollSec}с/{prefs.logsTailLines}
-      </summary>
-      <div className="absolute bottom-8 right-0 z-50 w-72 rounded-xl border border-gray-700 bg-gray-900/95 backdrop-blur-md p-3 shadow-2xl space-y-2">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{t('footer.timers')}</div>
-        {TIMER_ROWS.map(row => (
-          <label key={row.key} className="flex items-center justify-between gap-2 text-[11px] text-gray-300">
-            <span className="truncate">{t(row.labelKey)}</span>
-            <select
-              data-testid={`footer-timer-${row.key}`}
-              value={Number(prefs[row.key])}
-              onChange={e => updatePrefs({ [row.key]: Number(e.target.value) } as Partial<UiPrefs>)}
-              className="bg-gray-800 border border-gray-700 rounded px-1 py-0.5 text-[11px] font-mono text-gray-200"
-            >
-              {row.options.map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </label>
-        ))}
-      </div>
-    </details>
+        <RingIcon frac={ringFrac(v, now)} color="#34d399" label="⏱" />
+        <span className="text-[10px] font-bold text-gray-400">{t('footer.versions')}</span>
+        <span className="text-xs font-mono font-bold text-gray-200 whitespace-nowrap">{fmtClock(v?.nextAt ?? null)}</span>
+        <span className="text-[9px] font-mono text-gray-500 whitespace-nowrap">{vState} · {v ? `${v.intervalSec}с` : ''}{v?.paused ? ' ⏸' : ''}</span>
+      </button>
+      <span className="w-px h-4 bg-gray-700/70 mx-0.5" aria-hidden="true" />
+      {chip(res, '⟳', null, `${t('settings.resourcesPollSec')}: ${prefs.resourcesPollSec}с · ${t('footer.next')} ${fmtClock(res?.nextAt ?? null)}`)}
+      <span className="w-px h-4 bg-gray-700/70 mx-0.5" aria-hidden="true" />
+      {chip(logs, '📜', null, `${t('settings.logsPollSec')}: ${prefs.logsPollSec}с · ${t('footer.next')} ${fmtClock(logs?.nextAt ?? null)}`)}
+
+      {open && (
+        <div className="absolute bottom-8 right-0 z-50 w-[26rem] rounded-xl border border-gray-700 bg-gray-900/95 backdrop-blur-md p-3 shadow-2xl" data-testid="footer-timers-popover">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-2">{t('footer.timers')}</div>
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="text-gray-500 text-left">
+                <th className="font-bold pr-2"></th>
+                <th className="font-bold pr-2"></th>
+                <th className="font-bold pr-2">{t('footer.last')}</th>
+                <th className="font-bold pr-2">{t('footer.next')}</th>
+                <th className="font-bold pr-2">{t('footer.dur')}</th>
+                <th className="font-bold"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {TIMER_ROWS.map(row => {
+                const s = row.liveKey ? stats[row.liveKey] : undefined;
+                return (
+                  <tr key={row.key} className="border-t border-gray-800/70">
+                    <td className="py-1 pr-2 text-gray-300 whitespace-nowrap">{t(row.labelKey)}</td>
+                    <td className="py-1 pr-2">
+                      <select
+                        data-testid={`footer-timer-${row.key}`}
+                        value={Number(prefs[row.key])}
+                        onChange={e => updatePrefs({ [row.key]: Number(e.target.value) } as Partial<UiPrefs>)}
+                        className="bg-gray-800 border border-gray-700 rounded px-1 py-0.5 text-[11px] font-mono text-gray-200"
+                      >
+                        {row.options.map(o => <option key={o} value={o}>{o}</option>)}
+                      </select>
+                    </td>
+                    <td className="py-1 pr-2 font-mono text-gray-400 whitespace-nowrap">{fmtClock(s?.lastAt ?? null)}</td>
+                    <td className="py-1 pr-2 font-mono text-gray-200 whitespace-nowrap">{fmtClock(s?.nextAt ?? null)}</td>
+                    <td className="py-1 pr-2 font-mono text-gray-400 whitespace-nowrap">{s?.durationMs != null ? `${s.durationMs}мс` : '—'}</td>
+                    <td className="py-1 text-amber-300">{s?.paused ? '⏸' : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 
