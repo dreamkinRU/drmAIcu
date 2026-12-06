@@ -859,6 +859,30 @@ export async function setMicPowerMuted(muted: boolean): Promise<MicPowerState | 
   }
 }
 
+export async function fetchMicLevel(): Promise<number | null> {
+  try {
+    const res = await fetch('/api/system/mic-level', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data?.level === 'number' ? data.level : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setMicLevel(level: number): Promise<boolean> {
+  try {
+    const res = await fetch('/api/system/mic-level', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level: Math.max(0, Math.min(100, Math.round(level))) }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export interface UpdateVersionsPayload {
   success: boolean;
   versions?: UpdateVersions;

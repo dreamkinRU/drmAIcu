@@ -650,6 +650,134 @@ async def s_mic_mute(request: Request):
         return JSONResponse({'success': False, 'code': 'internal_error', 'error': str(e)}, status_code=500)
 
 
+_MIC_LEVEL_PATH = os.path.join(BASE, 'data', 'mic_level.json')
+
+
+def _mic_level_load():
+    """Сохранённый уровень микрофона 0..100 (data/mic_level.json); по умолчанию 100."""
+    try:
+        with open(_MIC_LEVEL_PATH, encoding='utf-8') as fh:
+            raw = json.load(fh)
+        if isinstance(raw, dict) and isinstance(raw.get('level'), (int, float)) and not isinstance(raw.get('level'), bool):
+            return max(0, min(100, int(raw['level'])))
+    except (OSError, ValueError):
+        pass
+    return 100
+
+
+def _mic_level_save(level):
+    try:
+        os.makedirs(os.path.dirname(_MIC_LEVEL_PATH), exist_ok=True)
+        tmp = _MIC_LEVEL_PATH + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump({'level': level}, fh)
+        os.replace(tmp, _MIC_LEVEL_PATH)
+    except OSError:
+        pass
+
+
+_MIC_VOLUME_CS = r'''
+using System;
+using System.Runtime.InteropServices;
+public class MicVol {
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
+  static readonly Guid IID_MMDeviceEnumerator = new Guid("A95664D2-9614-4F35-A746-DE8DB63617E6");
+  static readonly Guid IID_IAudioEndpointVolume = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+  [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioEndpointVolume { int RegisterControlChangeNotify(IntPtr p); int UnregisterControlChangeNotify(IntPtr p); int GetChannelCount(out uint c); int SetMasterVolumeLevelScalar(float f, Guid g); int GetMasterVolumeLevelScalar(out float f); }
+  [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceEnumerator { int EnumAudioEndpoints(int t, int m, out IMMDeviceCollection c); }
+  [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceCollection { int GetCount(out int c); int Item(int i, out IMMDevice d); }
+  [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDevice { int Activate(ref Guid id, int clsCtx, IntPtr act, out IntPtr ep); }
+  public static float Get() {
+    var en = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+    en.EnumAudioEndpoints(1, 1, out IMMDeviceCollection col);
+    col.GetCount(out int n);
+    for (int i = 0; i < n; i++) {
+      col.Item(i, out IMMDevice dev);
+      Guid g = IID_IAudioEndpointVolume;
+      dev.Activate(ref g, 23, IntPtr.Zero, out IntPtr p);
+      var vol = (IAudioEndpointVolume)Marshal.GetObjectForIUnknown(p);
+      vol.GetMasterVolumeLevelScalar(out float f);
+      return f;
+    }
+    return -1f;
+  }
+  public static void Set(float v) {
+    var en = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+    en.EnumAudioEndpoints(1, 1, out IMMDeviceCollection col);
+    col.GetCount(out int n);
+    for (int i = 0; i < n; i++) {
+      col.Item(i, out IMMDevice dev);
+      Guid g = IID_IAudioEndpointVolume;
+      dev.Activate(ref g, 23, IntPtr.Zero, out IntPtr p);
+      var vol = (IAudioEndpointVolume)Marshal.GetObjectForIUnknown(p);
+      vol.SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, v)), Guid.Empty);
+    }
+  }
+}
+'''
+
+
+def _mic_level_apply(level):
+    """Best-effort: применить уровень к capture- endpoint (Windows CoreAudio COM через PowerShell Add-Type).
+
+    Не критично: при любой ошибке возвращаем applied=False, уровень всё равно сохранён.
+    """
+    if sys.platform != 'win32':
+        return False
+    script = (
+        "try { Add-Type -TypeDefinition @'\n" + _MIC_VOLUME_CS + "\n'@ -ErrorAction Stop; "
+        "[MicVol]::Set([float](%d/100.0)) | Out-Null; 'OK' } catch { 'ERR: ' + $_.Exception.Message }"
+        % max(0, min(100, int(level)))
+    )
+    try:
+        out = _run_powershell(script, timeout=20)
+        if not out:
+            return False
+        text, _code = out
+        return 'OK' in (text or '')
+    except Exception:
+        return False
+
+
+@router.get('/api/system/mic-level')
+def s_mic_level(request: Request):
+    try:
+        check_local_browser_request(request, require_origin=False)
+    except GuardRejected as e:
+        return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    return JSONResponse({'success': True, 'level': _mic_level_load()})
+
+
+@router.post('/api/system/mic-level')
+async def s_mic_level_set(request: Request):
+    """Уровень микрофона 0..100 (сохраняется + best-effort применяется к capture endpoint).
+
+    Это НЕ системный mute: устройство не отключается, меняется только громкость записи.
+    """
+    try:
+        check_local_browser_request(request, require_origin=True)
+        payload = await request.json()
+        level = payload.get('level') if isinstance(payload, dict) else None
+        if not isinstance(level, (int, float)) or isinstance(level, bool):
+            return JSONResponse({'success': False, 'code': 'invalid_level', 'error': 'level должен быть числом 0..100.'}, status_code=422)
+        level = max(0, min(100, int(level)))
+        _mic_level_save(level)
+        applied = _mic_level_apply(level)
+        cid = _obs.correlation_from_request(request)
+        _obs.bind_correlation_id(cid)
+        _obs.emit('api.system.mic_level', 'mic level -> %d%%' % level, level='info', correlation_id=cid,
+                  path='/api/system/mic-level', success=True, applied=applied)
+        return JSONResponse({'success': True, 'level': level, 'applied': applied})
+    except GuardRejected as e:
+        return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    except Exception as e:
+        return JSONResponse({'success': False, 'code': 'internal_error', 'error': str(e)}, status_code=500)
+
+
 @router.get('/api/system/resources')
 def s_sys_resources():
     now = time.time()
