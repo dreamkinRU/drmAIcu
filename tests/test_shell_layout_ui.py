@@ -335,11 +335,10 @@ def test_otp_exp_countdown_in_bell_popover_only():
 
 
 def test_update_check_poll_interval_reduced_3x():
-    constants = _read("src/utils/constants.ts")
-    assert "UPDATE_CHECK: 3333," in constants  # было 10000, /3
-    assert "UPDATE_CHECK: 10000," not in constants
     watch = _read("src/hooks/useVersionWatch.ts")
-    assert "POLL_INTERVALS.UPDATE_CHECK" in watch
+    assert "usePoll" in watch  # единый опрос через usePoll
+    assert "updatesPollActiveSec" in watch and "updatesPollIdleSec" in watch  # 5с активная / 30с фон из настроек
+    assert "setInterval" not in watch  # дубль убран
 
 
 def test_update_version_compare_is_semver_not_string():
@@ -417,7 +416,8 @@ def test_repeat_merge_of_already_merged_pr_is_friendly_noop_and_autoapply():
 
 def test_updates_wizard_poll_intervals_are_fast():
     wiz = _read("src/components/updates/useUpdateWizard.ts")
-    assert "setTimeout(poll, 2000)" in wiz and "setTimeout(poll, 5000)" not in wiz  # overview
+    assert "refreshOverview" in wiz  # overview только по событию (видимость + после run)
+    assert "setTimeout(poll, 2000)" not in wiz  # 2с-цикл overview убран
     assert "setInterval(poll, 800)" in wiz and "setInterval(poll, 1200)" not in wiz  # progress
     assert "setTimeout(poll, 1000)" in wiz and "setTimeout(poll, 1500)" not in wiz  # restart
     mgr = _read("core/updater/manager.py")

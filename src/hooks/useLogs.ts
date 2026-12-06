@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { LogEntry } from '../types';
-import { initialLogs, POLL_INTERVALS } from '../utils/constants';
+import { initialLogs } from '../utils/constants';
+import { usePoll } from '../utils/poll';
+import { usePrefs } from '../utils/prefs';
 import { clearBackendLogIssues, fetchBackendLogs, postBackendLog } from '../services/api';
 
 export function useLogs() {
@@ -33,9 +35,9 @@ export function useLogs() {
 
   useEffect(() => {
     refreshLogs();
-    const interval = setInterval(refreshLogs, POLL_INTERVALS.LOGS);
-    return () => clearInterval(interval);
-  }, []);
+  }, [refreshLogs]);
+  const logPrefs = usePrefs();
+  usePoll(() => { void refreshLogs(); }, logPrefs.logsPollSec * 1000);
 
   // Кнопка «Очистить ошибки»: убирает из локального журнала (и с бэкенда через
   // DELETE /api/logs/issues) все записи error/warn — старые уже исправленные ошибки

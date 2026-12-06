@@ -41,12 +41,13 @@ import {
   verifySkill,
 } from '../services/skills';
 import { POLL_INTERVALS } from '../utils/constants';
+import { usePanelsSnapshot } from './usePanelsSnapshot';
 
 function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-export function useSkills() {
+export function useSkills(enabled = true) {
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [capabilities, setCapabilities] = useState<SkillCapabilityInfo[]>([]);
   const [metrics, setMetrics] = useState<SkillMetrics | null>(null);
@@ -80,9 +81,13 @@ export function useSkills() {
 
   useEffect(() => {
     void refresh();
-    const t = setInterval(refresh, POLL_INTERVALS.SKILLS);
-    return () => clearInterval(t);
   }, [refresh]);
+  const panels = usePanelsSnapshot(enabled);
+  useEffect(() => {
+    const s = panels.skills;
+    if (s?.skills) setSkills(prev => (sameJson(prev, s.skills) ? prev : s.skills as SkillInfo[]));
+    if (s?.metrics) setMetrics(prev => (sameJson(prev, s.metrics) ? prev : s.metrics as SkillMetrics | null));
+  }, [panels]);
 
   const notify = useCallback((ok: boolean, okText: string, errText: string) => {
     setNotice(ok ? { kind: 'ok', text: okText } : { kind: 'err', text: errText });

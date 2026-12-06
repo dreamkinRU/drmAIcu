@@ -67,11 +67,11 @@ def s_version():
 
 
 @router.get('/api/logs')
-def s_logs():
+def s_logs(lines: int = 100):
     # Вкладка «Логи»: ядро (LOG) + ошибки/предупреждения плагинов из журналов
     # активности (manager.recent_issues) — раньше ошибки плагинов туда не попадали.
     from core.plugins.routes import get_manager
-    merged = list(LOG[-100:])
+    merged = list(LOG[-max(1, min(lines, 2000))])
     try:
         mgr = get_manager()
         if mgr is not None:
@@ -890,3 +890,36 @@ def s_restart(request: Request = None):
         os._exit(0)
     threading.Thread(target=bye, daemon=True).start()
     return JSONResponse({'success': True, 'elevated': elevated, 'message': 'Перезапуск инициирован' + (' с правами администратора' if elevated else '')})
+
+
+def _resp_json(resp):
+    try:
+        body = getattr(resp, "body", b"")
+        return json.loads(body.decode("utf-8") if isinstance(body, (bytes, bytearray)) else body)
+    except Exception:
+        return {"success": False}
+
+
+@router.get('/api/panels-snapshot')
+def s_panels_snapshot():
+    """One batched read for the disk-scanning panels (plugins + patches + skills),
+    so the UI polls a single endpoint instead of several per-tab requests."""
+    out = {}
+    try:
+        from core.plugins.routes import list_plugins
+        out["plugins"] = _resp_json(list_plugins())
+    except Exception as exc:
+        out["plugins"] = {"success": False, "error": str(exc)[:200]}
+    try:
+        from api.routes_patches import s_plist, s_pstats
+        out["patches"] = _resp_json(s_plist())
+        out["patch_stats"] = _resp_json(s_pstats())
+    except Exception as exc:
+        out["patches"] = {"success": False, "error": str(exc)[:200]}
+        out["patch_stats"] = {"success": False}
+    try:
+        from api.routes_skills import skills_list
+        out["skills"] = _resp_json(skills_list())
+    except Exception as exc:
+        out["skills"] = {"success": False, "error": str(exc)[:200]}
+    return JSONResponse({"success": True, "panels": out})

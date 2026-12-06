@@ -441,7 +441,8 @@ export async function runAiTaskStream(
 
 export async function fetchBackendLogs(): Promise<LogEntry[]> {
   try {
-    const res = await fetch('/api/logs');
+    const { getPrefs } = await import('../utils/prefs');
+    const res = await fetch('/api/logs?lines=' + getPrefs().logsTailLines);
     if (!res.ok) return [];
     const data = await res.json();
     if (!data.logs) return [];
@@ -840,7 +841,8 @@ export interface UpdateVersionsPayload {
 
 export async function fetchUpdateVersions(): Promise<UpdateVersions | null> {
   try {
-    const res = await fetch('/api/updates/versions', { cache: 'no-store' });
+    const { getPrefs } = await import('../utils/prefs');
+    const res = await fetch('/api/updates/versions', { cache: 'no-store', signal: AbortSignal.timeout(getPrefs().versionsFetchTimeoutSec * 1000) });
     if (!res.ok) return null;
     const data = (await res.json()) as UpdateVersionsPayload;
     return data.versions ?? null;

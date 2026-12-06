@@ -34,6 +34,7 @@ export interface UseUpdateWizardProps {
   visible: boolean;
   incomingRequest: number;
   onBusyChange: (busy: boolean) => void;
+  externalVersions?: UpdateVersions | null;
 }
 
 export interface LastRun {
@@ -111,7 +112,7 @@ function readCache<T>(key: string): T | null {
   }
 }
 
-export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseUpdateWizardProps): UseUpdateWizard {
+export function useUpdateWizard({ visible, incomingRequest, onBusyChange, externalVersions }: UseUpdateWizardProps): UseUpdateWizard {
   const [journal, setJournal] = useState<UpdateJournal | null>(() => readCache<UpdateJournal | null>(JOURNAL_CACHE_KEY) ?? null);
   const [versions, setVersions] = useState<UpdateVersions | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.versions ?? null);
   const [updateAvailable, setUpdateAvailable] = useState<boolean | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.updateAvailable ?? null);
@@ -120,50 +121,47 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
   const [versionError, setVersionError] = useState(false);
   const [versionErrorDetail, setVersionErrorDetail] = useState('');
   const versionFailRef = useRef(0);
+  // versions come from the shared version store (useVersionWatch); overview is fetched
+  // only on demand: when the tab becomes visible and after each mutating run().
   useEffect(() => {
-    if (!visible) return;
-    let stopped = false;
-    let timer: number;
-    async function poll() {
-      try {
-        const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(getPrefs().updatesOverviewPollTimeoutSec * 1000) });
-        const data = (await response.json()) as UpdateOverviewResponse;
-        const overview: UpdateOverview | undefined = data?.overview;
-        if (!response.ok || !data.success || !overview?.versions) {
-          const reason = (data as { error?: string })?.error || `HTTP ${response.status}`;
-          throw new Error(reason);
-        }
-        if (!stopped) {
-          const ua = typeof overview.update_available === 'boolean'
-            ? overview.update_available
-            : updateAvailableLabel(overview.versions) === 'да';
-          setVersions(overview.versions);
-          setDiagnostics(overview.diagnostics || null);
-          setPatchesOverview(overview.patches || null);
-          setUpdateAvailable(ua);
-          session.set(OVERVIEW_CACHE_KEY, JSON.stringify({
-            versions: overview.versions,
-            diagnostics: overview.diagnostics || null,
-            patches: overview.patches || null,
-            updateAvailable: ua,
-            savedAt: Date.now(),
-          } satisfies OverviewCache));
-          versionFailRef.current = 0;
-          setVersionError(false);
-          setVersionErrorDetail('');
-        }
-      } catch (err) {
-        versionFailRef.current += 1;
-        if (!stopped && versionFailRef.current >= 2) {
-          setVersionError(true);
-          setVersionErrorDetail(err instanceof Error ? err.message : 'overview unavailable');
-        }
+    if (externalVersions) setVersions(externalVersions);
+  }, [externalVersions]);
+  const refreshOverview = useCallback(async () => {
+    try {
+      const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(getPrefs().updatesOverviewPollTimeoutSec * 1000) });
+      const data = (await response.json()) as UpdateOverviewResponse;
+      const overview: UpdateOverview | undefined = data?.overview;
+      if (!response.ok || !data.success || !overview?.versions) {
+        throw new Error((data as { error?: string })?.error || `HTTP ${response.status}`);
       }
-      if (!stopped) timer = window.setTimeout(poll, 2000);
+      const ua = typeof overview.update_available === 'boolean'
+        ? overview.update_available
+        : updateAvailableLabel(overview.versions) === 'да';
+      setVersions(overview.versions);
+      setDiagnostics(overview.diagnostics || null);
+      setPatchesOverview(overview.patches || null);
+      setUpdateAvailable(ua);
+      session.set(OVERVIEW_CACHE_KEY, JSON.stringify({
+        versions: overview.versions,
+        diagnostics: overview.diagnostics || null,
+        patches: overview.patches || null,
+        updateAvailable: ua,
+        savedAt: Date.now(),
+      } satisfies OverviewCache));
+      versionFailRef.current = 0;
+      setVersionError(false);
+      setVersionErrorDetail('');
+    } catch (err) {
+      versionFailRef.current += 1;
+      if (versionFailRef.current >= 2) {
+        setVersionError(true);
+        setVersionErrorDetail(err instanceof Error ? err.message : 'overview unavailable');
+      }
     }
-    void poll();
-    return () => { stopped = true; window.clearTimeout(timer); };
-  }, [visible]);
+  }, []);
+  useEffect(() => {
+    if (visible) void refreshOverview();
+  }, [visible, refreshOverview]);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<UpdateHistoryRecord[]>(() => {
     const h = readCache<UpdateHistoryRecord[]>(HISTORY_CACHE_KEY);
@@ -254,6 +252,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseU
       running.current = false;
       setBusy(false);
       void refreshHistory();
+      void refreshOverview();
     }
   };
 
