@@ -174,3 +174,16 @@ def test_core_and_ui_have_port_precheck():
     # без SO_REUSEADDR: на Windows он позволил бы отбить занятый порт у чужого процесса
     for src in (main_src, ui_src):
         assert "setsockopt" not in src  # без SO_REUSEADDR: на Windows он позволил бы отбить занятый порт
+
+
+def test_main_py_rerun_guard_blocks_nicegui_404_reexec():
+    """NiceGUI 404-обработчик перезапускает main.py в том же процессе через
+    runpy.run_path(sys.argv[0], run_name='__main__'). Повторный pre-bind падает
+    (порт держит сам живой сервер) и SystemExit(2) валит весь core после рестарта.
+    Sentinel DRMAICU_CORE_MAIN_ENTERED должен отсекать такой re-exec до pre-bind."""
+    main_src = io.open(os.path.join(ROOT, "main.py"), encoding="utf-8", newline="").read()
+    assert "DRMAICU_CORE_MAIN_ENTERED" in main_src
+    assert "not _reexec_guard" in main_src
+    guard_pos = main_src.index("_reexec_guard =")
+    bind_pos = main_src.index("_s.bind(('127.0.0.1', 8080))")
+    assert guard_pos < bind_pos, "sentinel-guard должен стоять раньше pre-bind порта 8080"
