@@ -14,18 +14,20 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def test_bootstrap_allowlist_is_roadmap_plus_handoff_only():
+    # P7: ROADMAP теперь живой план (CONSOLIDATED), JOURNAL — виртуальный (рендер из journal)
     assert set(AE.BOOTSTRAP_DOCS) == {'ROADMAP', 'HANDOFF'}
-    assert AE.BOOTSTRAP_DOCS['ROADMAP'] == 'docs/ROADMAP.md'
+    assert AE.BOOTSTRAP_DOCS['ROADMAP'] == 'docs/ROADMAP_CONSOLIDATED.md'
     assert AE.BOOTSTRAP_DOCS['HANDOFF'] == 'docs/HANDOFF.md'
+    assert set(AE.BOOTSTRAP_VIRTUAL) == {'JOURNAL'}
     for rel in AE.BOOTSTRAP_DOCS.values():
         assert os.path.isfile(os.path.join(BASE, rel)), rel
 
 
 def test_read_bootstrap_doc_read_only_allowlist():
     r = AE.read_bootstrap_doc('ROADMAP', max_chars=2000)
-    assert r['doc'] == 'ROADMAP' and r['path'] == 'docs/ROADMAP.md'
+    assert r['doc'] == 'ROADMAP' and r['path'] == 'docs/ROADMAP_CONSOLIDATED.md'
     assert r['chars'] <= 2000 and r['truncated'] is True
-    raw = io.open(os.path.join(BASE, 'docs', 'ROADMAP.md'), encoding='utf-8', newline='').read()
+    raw = io.open(os.path.join(BASE, 'docs', 'ROADMAP_CONSOLIDATED.md'), encoding='utf-8', newline='').read()
     norm = lambda s: s.replace('\r\n', '\n')  # Windows checkout CRLF vs read_text LF
     assert norm(raw).startswith(norm(r['content'])[:1900])  # content = raw[:N] + маркер обрезки
 
@@ -87,3 +89,13 @@ def test_bootstrap_route_is_read_only(monkeypatch):
 
     r = client.get('/api/agents/bootstrap-context?max_chars=10')
     assert calls[-1]['max_chars'] == 500  # clamp снизу
+
+
+def test_bootstrap_journal_virtual_renders_summary():
+    # P7: JOURNAL — рендер последних записей журнала (§13 pre-cutover), read-only, не сырой jsonl
+    r = AE.read_bootstrap_doc('JOURNAL', max_chars=3000)
+    assert r['doc'] == 'JOURNAL' and r['path'] == 'data/roadmap/journal.jsonl'
+    assert 'error' not in r
+    assert '| Запись | Дата | Решение |' in r['content']
+    assert 'LANE' in r['content']
+    assert r['chars'] <= 3000

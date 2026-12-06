@@ -203,3 +203,75 @@ def render_markdown(records):
         summary = str(rec.get('summary', '')).replace('|', '\\|').replace('\n', ' ')
         lines.append('| %s | %s | %s |' % (rec.get('id', ''), rec.get('date', ''), summary))
     return '\n'.join(lines) + '\n'
+
+
+# --- §13 markdown parsing (перенесено из scripts/migrate_sec13_to_journal.py, P7) ---
+
+_REF_RE = re.compile(r'issue #\d+|PR #\d+|R-\d{3}|vibe/[A-Za-z0-9._/-]+', re.I)
+_RANGE_DATE_RE = re.compile(r'\d{2}(?:[–-]\d{2})?\.\d{2}\.\d{4}')
+
+
+def sec13_lines(text):
+    assert '## 13.' in text, 'ROADMAP_CONSOLIDATED.md: нет §13'
+    sec = text.split('## 13.', 1)[1]
+    nxt = re.search(r'^## ', sec, re.M)
+    sec = sec[:nxt.start()] if nxt else sec
+    return [ln for ln in sec.split('\n') if ln.startswith('|') and not ln.startswith('|---')]
+
+
+def _norm_date(raw):
+    m = _RANGE_DATE_RE.search(raw or '')
+    if not m:
+        return None
+    return re.sub(r'(\d{2})[–-]\d{2}(\.\d{2}\.\d{4})', r'\1\2', m.group(0))
+
+
+def row_to_record(cells):
+    rid, raw_date, summary = cells[0], cells[1], cells[2]
+    date = _norm_date(raw_date)
+    if not date or not validate_date(date):
+        raise ValueError('row without valid date: %r' % rid)
+    refs = _REF_RE.findall(summary)
+    if rid.startswith('RELEASE-'):
+        rec = {'type': 'release', 'id': rid, 'version': rid[len('RELEASE-'):], 'date': date, 'refs': refs, 'summary': summary}
+    elif rid.startswith('LANE'):
+        rec = {'type': 'lane', 'id': rid, 'date': date, 'refs': refs, 'summary': summary}
+    else:
+        rec = {'type': 'note', 'id': rid, 'date': date, 'refs': refs, 'summary': summary}
+    errors = validate_record(rec)
+    if errors:
+        raise ValueError('invalid record from row %r: %s' % (rid, '; '.join(errors)))
+    return rec
+
+
+def parse_sec13(text):
+    """§13 table → список records. Падает на любой невалидной строке."""
+    records = []
+    for ln in sec13_lines(text):
+        if ln.startswith('| Запись |'):
+            continue
+        cells = [c.strip() for c in ln.split('|')[1:-1]]
+        if len(cells) < 3:
+            raise ValueError('bad row (need 3 cells): %r' % ln[:80])
+        records.append(row_to_record(cells))
+    return records
+
+
+def records_from_roadmap_md(root=None):
+    """Pre-cutover источник: §13 из docs/ROADMAP_CONSOLIDATED.md."""
+    import io
+    path = os.path.join(_root(root), 'docs', 'ROADMAP_CONSOLIDATED.md')
+    with io.open(path, encoding='utf-8', newline='') as f:
+        return parse_sec13(f.read())
+
+
+def recent_records(root=None, limit=30):
+    """Journal.jsonl если есть, иначе §13 md. Для bootstrap/API summary."""
+    path = journal_path(root)
+    if os.path.exists(path) and not is_link_or_reparse(path):
+        return read_records(root)[-int(limit):]
+    return records_from_roadmap_md(root)[-int(limit):]
+
+
+def recent_records_markdown(root=None, limit=30):
+    return render_markdown(recent_records(root, limit))
