@@ -1333,10 +1333,15 @@ class UpdateManager:
             _git_ok(["push", remote, "main:main"], timeout=60)
             return {"success": True, "pushed": True, "head": head, "count": count}
 
-    def merge_pr(self, number):
-        """Merge an open, checks-green PR into local main and push to the official origin/main (origin-guarded at the route)."""
+    def merge_pr(self, number, force=False):
+        """Merge an open PR into local main and push to the official origin/main (origin-guarded at the route).
+
+        По умолчанию разрешён только merge при checks green/none; force=True пропускает проверку CI-статуса
+        (конфликты, dirty worktree и head-mismatch при этом всё равно блокируют merge)."""
         if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
             raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
+        if not isinstance(force, bool):
+            raise UpdateError("Некорректный флаг force (ожидается bool).", "invalid_force_flag", 422)
         with _LOCK, _process_lock(), _repo_lock():
             branch, _upstream, remote, remote_branch = _branch_and_upstream()
             if branch != "main":
@@ -1367,8 +1372,8 @@ class UpdateManager:
                 raise UpdateError("PR #%d не открыт или недоступен." % number, "pr_not_open", 404)
             # Разрешаем merge при green и при none (draft PR без запущенного CI) — red/pending блокируем.
             # Push в origin/main всё равно защищён ruleset на GitHub (merge_gate/owner-bypass).
-            if pr.get("checks") not in ("green", "none"):
-                raise UpdateError("PR #%d: проверки не зелёные (статус: %s) — сливать нельзя." % (number, pr.get("checks")), "pr_checks_not_green", 409)
+            if not force and pr.get("checks") not in ("green", "none"):
+                raise UpdateError("PR #%d: проверки не зелёные (статус: %s) — сливать нельзя. Используйте force для слияния без проверок." % (number, pr.get("checks")), "pr_checks_not_green", 409)
             _git_ok(["fetch", "--no-tags", remote, "pull/%d/head" % number], timeout=60)
             sha = _git_ok(["rev-parse", "FETCH_HEAD"], timeout=10)
             expected = pr.get("sha")
@@ -1437,7 +1442,7 @@ class UpdateManager:
             except Exception as exc:
                 post["frontend_rebuilt"] = None
                 post["postmerge_error"] = str(exc)[:300]
-            return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title, "auto_version": auto_version, **post}
+            return {"success": True, "merged": True, "pushed": True, "forced": bool(force), "number": number, "head": sha, "title": title, "auto_version": auto_version, **post}
 
     def retest_pr(self, number):
         """Rerun failed CI workflow runs on the PR head branch (gh run rerun --failed). Local repo untouched."""

@@ -134,7 +134,10 @@ async def update_merge_pr(request: Request):
         number = body.get("number") if isinstance(body, dict) else None
         if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
             raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
-        return JSONResponse(await run_in_threadpool(manager.merge_pr, number))
+        force = body.get("force", False) if isinstance(body, dict) else False
+        if not isinstance(force, bool):
+            raise UpdateError("Некорректный флаг force (ожидается bool).", "invalid_force_flag", 422)
+        return JSONResponse(await run_in_threadpool(manager.merge_pr, number, force))
     except Exception as exc:
         return _error(exc)
 

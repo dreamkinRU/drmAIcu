@@ -403,6 +403,43 @@ def test_merge_pr_rejects_non_green(monkeypatch):
     assert exc.value.code == "pr_checks_not_green"
 
 
+def test_merge_pr_force_allows_red(monkeypatch):
+    pr = dict(GREEN_PR, checks="red")
+    _merge_pr_stubs(monkeypatch, [pr])
+    res = updater.manager.merge_pr(225, force=True)
+    assert res["success"] is True and res["merged"] is True and res["pushed"] is True
+    assert res["forced"] is True
+
+
+def test_merge_pr_force_allows_pending(monkeypatch):
+    pr = dict(GREEN_PR, checks="pending")
+    _merge_pr_stubs(monkeypatch, [pr])
+    res = updater.manager.merge_pr(225, force=True)
+    assert res["success"] is True and res["forced"] is True
+
+
+def test_merge_pr_force_still_rejects_dirty_tree(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    monkeypatch.setattr(updater, "_git_ok", lambda args, timeout=30: " M file.py" if args[:2] == ["status", "--porcelain"] else "")
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.manager.merge_pr(225, force=True)
+    assert exc.value.code == "dirty_worktree"
+
+
+def test_merge_pr_force_rejects_non_bool_flag():
+    for bad in ("yes", 1, None):
+        with pytest.raises(updater.UpdateError) as exc:
+            updater.manager.merge_pr(225, force=bad)
+        assert exc.value.code == "invalid_force_flag"
+
+
+def test_merge_pr_non_forced_result_not_marked_forced(monkeypatch):
+    _merge_pr_stubs(monkeypatch, [GREEN_PR])
+    res = updater.manager.merge_pr(225)
+    assert res["forced"] is False
+
+
 def test_merge_pr_rejects_unknown(monkeypatch):
     _merge_pr_stubs(monkeypatch, [])
     with pytest.raises(updater.UpdateError) as exc:

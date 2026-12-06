@@ -143,7 +143,8 @@ def test_pr_merge_feature_wired():
     routes = _read("api/routes_updates.py")
     assert '@router.post("/api/updates/merge-pr")' in routes
     manager = _read("core/updater/manager.py")
-    assert "def merge_pr(self, number)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs(force=refreshed)' in manager
+    assert "def merge_pr(self, number, force=False)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs(force=refreshed)' in manager
+    assert "um-force-pr-" in _read("src/components/updates/UpdateMasterPanel.tsx")
     assert "def _merged_prs(" in manager and '"merged_prs": _merged_prs()' in manager
     header = _read("src/components/updates/UpdateHeader.tsx")
     assert "merged_prs" in header and "shell.mergedPrs" in header
@@ -405,7 +406,7 @@ def test_updates_backend_diff_stat_and_restart_verify():
 
 def test_repeat_merge_of_already_merged_pr_is_friendly_noop_and_autoapply():
     mgr = _read("core/updater/manager.py")
-    merge_block = mgr.split("def merge_pr(self, number):")[1]
+    merge_block = mgr.split("def merge_pr(self, number, force=False):")[1]
     assert '"already_merged": True' in merge_block and "_merged_prs(limit=50)" in merge_block
     assert "pr_not_open" in merge_block  # настоящий 404 остаётся для несуществующего PR
     header = _read("src/components/updates/UpdateHeader.tsx")

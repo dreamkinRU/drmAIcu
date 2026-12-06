@@ -771,6 +771,7 @@ export async function pushMain(): Promise<PushMainResult | null> {
 export interface MergePrResult {
   success: boolean;
   merged?: boolean;
+  forced?: boolean;
   already_merged?: boolean;
   applied?: boolean | null;
   note?: string;
@@ -793,9 +794,9 @@ export interface MergePrResult {
   postmerge_error?: string;
 }
 
-export async function mergePr(number: number): Promise<MergePrResult | null> {
+export async function mergePr(number: number, force = false): Promise<MergePrResult | null> {
   try {
-    const res = await fetch('/api/updates/merge-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
+    const res = await fetch('/api/updates/merge-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, force }) });
     return await res.json();
   } catch {
     return null;
