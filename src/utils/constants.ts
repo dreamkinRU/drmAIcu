@@ -166,6 +166,5 @@ export const POLL_INTERVALS = {
   PATCHES: 30000,
   RESOURCES: 30000,
   DOMAIN_STATUS: 30000,
-  UPDATE_CHECK: 3333,  // только масштаб дуги прогресса в шапке, не частота опроса
   OBS_SUMMARY: 30000,
 } as const;

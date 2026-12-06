@@ -1,9 +1,9 @@
 import type { UpdateHistoryRecord } from '../../types';
-import { formatDate, updateStateLabel } from '../tabs/updatePresentation';
+import { fmtVerPr, formatDate, updateStateLabel } from '../tabs/updatePresentation';
 
 const shortSha = (sha?: string | null) => (sha ? `#${sha.slice(0, 8)}` : '—');
 
-export default function UpdateReport({ item }: { item: UpdateHistoryRecord }) {
+export default function UpdateReport({ item, prFor }: { item: UpdateHistoryRecord; prFor?: (head?: string | null) => number | null }) {
   const summary = item.change_summary || {};
   const envTracked = (item.environment_steps?.length ?? 0) > 0
     || 'requirements_changed' in summary || 'npm_lock_changed' in summary || 'frontend_changed' in summary;
@@ -33,7 +33,7 @@ export default function UpdateReport({ item }: { item: UpdateHistoryRecord }) {
   ];
   const bad = (status: string) => status === 'Ошибка' || status === 'Не совпадает с целевым';
   return <div className="space-y-2 text-sm text-gray-300">
-    <div className="font-mono">{item.current_version ? `v${item.current_version}` : '—'} → {item.target_version ? `v${item.target_version}` : '—'} · {updateStateLabel(item.state)}</div>
+    <div className="font-mono">{fmtVerPr(item.current_version, prFor ? prFor(item.old_head) : null)} → {fmtVerPr(item.target_version, prFor ? prFor(item.new_head || item.remote_head) : null)} · {updateStateLabel(item.state)}</div>
     <div className="font-mono text-xs text-gray-400">
       {item.id ? `Операция ${item.id.slice(0, 8)} · ` : ''}{shortSha(item.old_head)} → {shortSha(item.new_head || item.remote_head)}{item.error_code ? ` · код: ${item.error_code}` : ''}
     </div>

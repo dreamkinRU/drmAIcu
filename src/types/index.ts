@@ -752,6 +752,8 @@ export interface UpdateVersions {
   running?: string;
   installed?: string | null;
   cached_remote?: string | null;
+  /** Последний влитый PR по каждому ref (merge/squash); null — ручные коммиты, UI покажет #manual. */
+  last_pr?: { installed?: number | null; remote?: number | null } | null;
   frontend?: UpdateFrontendFacts;
   unpushed?: UnpushedCommits | null;
   /** Коммиты на origin/main, которых нет в локальном HEAD (HEAD..origin/main); null при ошибке. */

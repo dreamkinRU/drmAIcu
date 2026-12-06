@@ -211,6 +211,12 @@ export function formatDurationSec(sec: number | null | undefined): string {
   return m > 0 ? `${m}:${String(s).padStart(2, '0')} мин` : `${s} с`;
 }
 
+/** v4.1.120#353 — версия + последний влитый PR; #manual когда PR-номер не определился (ручные коммиты). */
+export function fmtVerPr(v: string | null | undefined, pr: number | null | undefined): string {
+  if (!v) return '—';
+  return `v${v}#${pr ?? 'manual'}`;
+}
+
 export function checkCountdown(lastCheckAt: number | null, now: number, intervalMs: number): { pct: number; secsLeft: number | null } {
   if (lastCheckAt === null || !Number.isFinite(lastCheckAt) || intervalMs <= 0) return { pct: 0, secsLeft: null };
   const elapsed = Math.max(0, now - lastCheckAt);
