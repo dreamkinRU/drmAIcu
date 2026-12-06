@@ -138,7 +138,7 @@ export default function App() {
   const versionWatch = useVersionWatch(setActiveTab, activeTab);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 200);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);  // было 200ms: 5 перерисовок App/сек ради дуги прогресса
     return () => window.clearInterval(id);
   }, []);
   const checkFrac = versionWatch.lastCheckAt ? Math.min(1, Math.max(0, (now - versionWatch.lastCheckAt) / POLL_INTERVALS.UPDATE_CHECK)) : 0;

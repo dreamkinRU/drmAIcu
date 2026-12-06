@@ -45,8 +45,8 @@ export const DEFAULT_PREFS: UiPrefs = {
   updatesLocalPollSec: 30,
   versionsFetchTimeoutSec: 10,
   restartWaitTimeoutSec: 300,
-  resourcesPollSec: 10,
-  logsPollSec: 10,
+  resourcesPollSec: 30,
+  logsPollSec: 30,
   logsTailLines: 200,
   blocks: {
     rail: true,
