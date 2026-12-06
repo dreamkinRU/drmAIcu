@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from core import roadmap_journal as rj
-from scripts.migrate_sec13_to_journal import parse_sec13, sec13_lines, verify, row_to_record
+from scripts.migrate_sec13_to_journal import parse_sec13, verify, row_to_record
 
 ROOT = Path(__file__).resolve().parent.parent
 

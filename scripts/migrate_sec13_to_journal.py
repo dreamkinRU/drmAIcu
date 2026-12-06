@@ -7,7 +7,6 @@ Abort при любом несовпадении (count/id-set/рендер), jo
 """
 import hashlib
 import io
-import json
 import os
 import re
 import sys
@@ -23,9 +22,9 @@ _REF_RE = re.compile(r'issue #\d+|PR #\d+|R-\d{3}|vibe/[A-Za-z0-9._/-]+', re.I)
 _DATE_RE = re.compile(r'\d{2}\.\d{2}\.\d{4}')
 
 
-from core.roadmap_journal import (  # noqa: F401  (реэкспорт для тестов)
-    parse_sec13, sec13_lines, row_to_record,
-)
+from core.roadmap_journal import parse_sec13, sec13_lines, row_to_record
+
+__all__ = ['parse_sec13', 'sec13_lines', 'row_to_record', 'verify', 'main']
 
 
 def verify(records, text):

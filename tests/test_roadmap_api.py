@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """P6: read-only /api/roadmap/* — journal/status, pre-cutover fallback на §13."""
 import json
-import os
 import sys
 from pathlib import Path
 
