@@ -7,6 +7,7 @@ import type {
 } from '../../types';
 import {
   activeStepLabel,
+  fmtVerPr,
   formatFingerprint,
   formatMsk,
   frontendFactsLabel,
@@ -107,8 +108,10 @@ export default function UpdateHeader({
   const showProgress = busy || ['APPLYING', 'RESTORING', 'PREPARING'].includes(state);
   const dates = versions?.dates;
   const remoteLabel = versions?.cached_remote || '—';
-  const installedLabel = versions?.installed || '—';
-  const runningLabel = versions?.running || appVersion || '…';
+  // vX#N: номер последнего PR считается от своего ref (origin/main / локальный HEAD); #manual при ручных коммитах
+  const remoteTag = fmtVerPr(versions?.cached_remote, versions?.last_pr?.remote);
+  const installedTag = fmtVerPr(versions?.installed, versions?.last_pr?.installed);
+  const runningTag = versions?.running ? fmtVerPr(versions.running, versions?.last_pr?.installed) : (appVersion ? `v${appVersion}` : '…');
 
   const prs = versions?.open_prs ?? [];
   const greenPrsCount = prs.filter(p => p.checks === 'green').length;
@@ -255,9 +258,9 @@ export default function UpdateHeader({
           icon="⇪"
           title={t('shell.colGithub')}
           accent="text-cyan-400"
-          chip={updateAvailable ? { text: `⇪ v${remoteLabel} · behind ${behind?.count ?? 0}`, tone: 'warn' } : { text: `v${remoteLabel}`, tone: 'ok' }}
+          chip={updateAvailable ? { text: `⇪ ${remoteTag} · behind ${behind?.count ?? 0}`, tone: 'warn' } : { text: remoteTag, tone: 'ok' }}
         >
-          <Kv k={t('shell.version')} v={`v${remoteLabel}`} warn={updateAvailable === true} />
+          <Kv k={t('shell.version')} v={remoteTag} warn={updateAvailable === true} />
           <Kv k={t('shell.date')} v={formatMsk(dates?.cached_remote)} />
           {skippedVersions.includes(remoteLabel) && (
             <div className="pt-1 flex items-center gap-2 flex-wrap" data-testid="updates-skipped-note">
@@ -418,9 +421,9 @@ export default function UpdateHeader({
           icon="💾"
           title={t('shell.colInstalled')}
           accent="text-emerald-400"
-          chip={{ text: `v${installedLabel}`, tone: 'ok' }}
+          chip={{ text: installedTag, tone: 'ok' }}
         >
-          <Kv k={t('shell.version')} v={`v${installedLabel}`} />
+          <Kv k={t('shell.version')} v={installedTag} />
           <Kv k={t('shell.date')} v={formatMsk(dates?.installed)} />
           <Kv k={t('shell.head')} v={diagnostics?.git?.head ? String(diagnostics.git.head).slice(0, 12) : '—'} />
           <Kv k={t('shell.branch')} v={diagnostics?.git?.branch || '—'} />
@@ -454,9 +457,9 @@ export default function UpdateHeader({
           icon="▶"
           title={t('shell.colRunning')}
           accent="text-cyan-400"
-          chip={{ text: `v${runningLabel}`, tone: 'ok' }}
+          chip={{ text: runningTag, tone: 'ok' }}
         >
-          <Kv k={t('shell.version')} v={`v${runningLabel}`} />
+          <Kv k={t('shell.version')} v={runningTag} />
           <Kv k={t('shell.date')} v={formatMsk(dates?.running)} />
           <Kv k={t('shell.pid')} v={versions?.process?.pid ? String(versions.process.pid) : '—'} />
           <Kv k="dist/" v={frontendFactsLabel(versions?.frontend)} />

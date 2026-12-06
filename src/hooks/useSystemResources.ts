@@ -64,7 +64,7 @@ function subscribe(listener: () => void): () => void {
     visHandler = () => setTimerPaused('resources', document.hidden);
     document.addEventListener('visibilitychange', visHandler);
     void poll();
-    timer = window.setInterval(() => void poll(), getPrefs().resourcesPollSec * 1000);
+    timer = window.setInterval(() => { if (!document.hidden) void poll(); }, getPrefs().resourcesPollSec * 1000);
   }
   return () => {
     listeners.delete(listener);

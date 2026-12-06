@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel, canMergePr, formatMsk, formatDurationSec, stepTimings, checkCountdown } from '../src/components/tabs/updatePresentation.ts';
+import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel, canMergePr, formatMsk, formatDurationSec, stepTimings, checkCountdown, fmtVerPr } from '../src/components/tabs/updatePresentation.ts';
 
 assert.equal(cleanCommandOutput('\x1b[32mPASS\x1b[0m\r\nnext'), 'PASS\nnext');
 assert.equal(cleanCommandOutput('\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\'), 'link');
@@ -182,3 +182,10 @@ assert.deepEqual(
   [{ number: 42, title: 'from branch', sha: undefined }],
 );
 console.log('journalStepLabel/mergedPrsFromCommits assertions passed');
+
+assert.equal(fmtVerPr('4.1.120', 353), 'v4.1.120#353');
+assert.equal(fmtVerPr('4.1.120', null), 'v4.1.120#manual');
+assert.equal(fmtVerPr('4.1.120', undefined), 'v4.1.120#manual');
+assert.equal(fmtVerPr(null, 353), '—');
+assert.equal(fmtVerPr(undefined, null), '—');
+console.log('fmtVerPr assertions passed');

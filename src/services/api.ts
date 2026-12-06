@@ -15,14 +15,21 @@ export async function loadAgentsApi(): Promise<Agent[] | null> {
   }
 }
 
-export async function loadAppVersionApi(): Promise<string | null> {
+export interface AppVersionInfo {
+  version: string | null;
+  lastPr: number | null;
+}
+
+export async function loadAppVersionApi(): Promise<AppVersionInfo> {
   try {
     const res = await fetch('/api/version');
-    if (!res.ok) return null;
+    if (!res.ok) return { version: null, lastPr: null };
     const data = await res.json();
-    return typeof data.version === 'string' && data.version ? data.version : null;
+    const version = typeof data.version === 'string' && data.version ? data.version : null;
+    const lastPr = typeof data.last_pr === 'number' ? data.last_pr : null;
+    return { version, lastPr };
   } catch {
-    return null;
+    return { version: null, lastPr: null };
   }
 }
 

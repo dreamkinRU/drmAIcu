@@ -27,6 +27,7 @@ export interface VersionWatch {
   unskipVersion: (v: string) => void;
   toastVersion: string | null;
   lastCheckAt: number | null;
+  pollIntervalMs: number;
   unpushedToast: UnpushedToast | null;
   pushResult: PushMainResult | null;
   pushing: boolean;
@@ -111,7 +112,8 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void, activeTab: T
   };
   // Single shared versions poll: fast while the updates tab is active, slow otherwise.
   const pollSec = activeTab === 'updates' ? prefs.updatesPollActiveSec : prefs.updatesPollIdleSec;
-  usePoll(() => pollRef.current(), pollSec * 1000, true, 'versions');
+  const pollIntervalMs = pollSec * 1000;
+  usePoll(() => pollRef.current(), pollIntervalMs);
 
   return {
     remoteVersion,
@@ -124,6 +126,7 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void, activeTab: T
     unskipVersion: (v: string) => { unskipRemoteVersion(v); setSkippedVersions(getSkippedVersions()); },
     toastVersion,
     lastCheckAt,
+    pollIntervalMs,
     unpushedToast,
     pushResult,
     pushing,
