@@ -28,6 +28,23 @@ export interface UpdateSkins {
   processes: SkinProcesses;
 }
 
+export interface FooterVisibility {
+  ram: boolean; vram: boolean; cpu: boolean; net: boolean;
+  logsBtn: boolean; ollama: boolean; patches: boolean; agents: boolean;
+  model: boolean; lastLog: boolean; timers: boolean; uptime: boolean; lang: boolean; restart: boolean;
+}
+
+export interface MasterVisibility {
+  commits: boolean; prs: boolean; merged: boolean;
+  branches: boolean; branchPr: boolean; branchAhead: boolean; branchName: boolean; branchStatus: boolean; branchAction: boolean;
+  processes: boolean; progress: boolean; actions: boolean;
+}
+
+export interface UiVisibility {
+  footer: FooterVisibility;
+  master: MasterVisibility;
+}
+
 export interface UiPrefs {
   language: Lang;
   theme: Theme;
@@ -35,6 +52,7 @@ export interface UiPrefs {
   railCollapsed: boolean;
   railWidth: number;
   skins: UpdateSkins;
+  visibility: UiVisibility;
   updatesOverviewPollTimeoutSec: number;
   updatesPollActiveSec: number;
   updatesPollIdleSec: number;
@@ -55,6 +73,18 @@ export const DEFAULT_PREFS: UiPrefs = {
   railCollapsed: false,
   railWidth: 240,
   skins: { cards: 'row3', branches: 'table', processes: 'accordion' },
+  visibility: {
+    footer: {
+      ram: true, vram: true, cpu: true, net: true,
+      logsBtn: true, ollama: true, patches: true, agents: true,
+      model: true, lastLog: true, timers: true, uptime: true, lang: true, restart: true,
+    },
+    master: {
+      commits: true, prs: true, merged: true,
+      branches: true, branchPr: true, branchAhead: true, branchName: true, branchStatus: true, branchAction: true,
+      processes: true, progress: true, actions: true,
+    },
+  },
   updatesOverviewPollTimeoutSec: 10,
   updatesPollActiveSec: 5,
   updatesPollIdleSec: 30,
@@ -86,7 +116,16 @@ function loadPrefs(): UiPrefs {
       ...parsed,
       blocks: { ...DEFAULT_PREFS.blocks, ...(parsed.blocks || {}) },
       skins: { ...DEFAULT_PREFS.skins, ...(parsed.skins || {}) },
+      visibility: {
+        footer: { ...DEFAULT_PREFS.visibility.footer, ...((parsed.visibility || {}).footer || {}) },
+        master: { ...DEFAULT_PREFS.visibility.master, ...((parsed.visibility || {}).master || {}) },
+      },
     };
+    for (const group of ['footer', 'master'] as const) {
+      for (const k of Object.keys(merged.visibility[group]) as Array<keyof UiVisibility[typeof group]>) {
+        if (typeof merged.visibility[group][k] !== 'boolean') merged.visibility[group][k] = DEFAULT_PREFS.visibility[group][k];
+      }
+    }
     const skinChoices: Array<[keyof UpdateSkins, string[]]> = [
       ['cards', ['row3', 'stats', 'split']],
       ['branches', ['table', 'cards', 'compact']],
@@ -145,12 +184,16 @@ export function subscribePrefs(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function updatePrefs(patch: Partial<Omit<UiPrefs, 'blocks' | 'skins'>> & { blocks?: Partial<UiBlocks>; skins?: Partial<UpdateSkins> }): void {
+export function updatePrefs(patch: Partial<Omit<UiPrefs, 'blocks' | 'skins' | 'visibility'>> & { blocks?: Partial<UiBlocks>; skins?: Partial<UpdateSkins>; visibility?: { footer?: Partial<FooterVisibility>; master?: Partial<MasterVisibility> } }): void {
   current = {
     ...current,
     ...patch,
     blocks: { ...current.blocks, ...(patch.blocks || {}) },
     skins: { ...current.skins, ...(patch.skins || {}) },
+    visibility: {
+      footer: { ...current.visibility.footer, ...(patch.visibility?.footer || {}) },
+      master: { ...current.visibility.master, ...(patch.visibility?.master || {}) },
+    },
   };
   storage.set(STORAGE_KEYS.UI_PREFS, JSON.stringify(current));
   applyToDom(current);
@@ -159,6 +202,10 @@ export function updatePrefs(patch: Partial<Omit<UiPrefs, 'blocks' | 'skins'>> & 
 
 export function usePrefs(): UiPrefs {
   return useSyncExternalStore(subscribePrefs, getPrefs);
+}
+
+export function vis(p: UiPrefs, group: 'footer' | 'master', key: string): boolean {
+  return p.visibility[group][key as keyof UiVisibility[typeof group]] !== false;
 }
 
 export function getSeenRemoteVersions(): string[] {

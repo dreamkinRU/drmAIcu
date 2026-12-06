@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { BranchRow, UpdateVersions } from '../../types';
 import { mergePr } from '../../services/api';
 import { useSystemResources } from '../../hooks/useSystemResources';
-import { usePrefs } from '../../utils/prefs';
+import { usePrefs, vis } from '../../utils/prefs';
 import { t } from '../../i18n';
 
 interface AccordionState { commits: boolean; prs: boolean; merged: boolean; processes: boolean }
@@ -209,38 +209,44 @@ export default function UpdateMasterPanel({
 
   const branchesRow = (b: BranchRow) => (
     <>
-      <td className="py-1.5 pr-2 font-mono text-[11px] text-gray-200 whitespace-nowrap">
-        {b.pr ? (
-          <a href={`https://github.com/dreamkinRU/drmAIcu/pull/${b.pr}`} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:underline font-bold">#{b.pr}</a>
-        ) : '—'}
-      </td>
-      <td className="py-1.5 pr-2 font-mono text-[11px] text-amber-300 whitespace-nowrap">{b.ahead ?? 0}</td>
-      <td className="py-1.5 pr-2 font-mono text-[11px] text-gray-400 max-w-[220px] truncate" title={b.branch}>{b.branch}</td>
-      <td className="py-1.5 pr-2 whitespace-nowrap">
-        <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${STATUS_STYLE[b.status ?? 'none'] ?? STATUS_STYLE.none}`}>{statusLabel(b.status)}</span>
-      </td>
-      <td className="py-1.5 whitespace-nowrap">
-        {b.pr ? (
-          <a
-            href={`https://github.com/dreamkinRU/drmAIcu/pull/${b.pr}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-md border border-sky-400/60 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold text-sky-300 hover:bg-sky-400/20"
-          >
-            {t('um.openPr')}
-          </a>
-        ) : b.status === 'merged' || b.status === 'none' ? (
-          <button
-            type="button"
-            data-testid={`um-del-branch-${b.branch}`}
-            disabled={disabled}
-            onClick={() => void deleteBranch(b.branch)}
-            className="rounded-md border border-red-500/50 bg-red-500/10 px-2 py-0.5 text-[10px] font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-40"
-          >
-            {t('um.delBranch')}
-          </button>
-        ) : null}
-      </td>
+      {vis(prefs, 'master', 'branchPr') && (
+        <td className="py-1.5 pr-2 font-mono text-[11px] text-gray-200 whitespace-nowrap">
+          {b.pr ? (
+            <a href={`https://github.com/dreamkinRU/drmAIcu/pull/${b.pr}`} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:underline font-bold">#{b.pr}</a>
+          ) : '—'}
+        </td>
+      )}
+      {vis(prefs, 'master', 'branchAhead') && <td className="py-1.5 pr-2 font-mono text-[11px] text-amber-300 whitespace-nowrap">{b.ahead ?? 0}</td>}
+      {vis(prefs, 'master', 'branchName') && <td className="py-1.5 pr-2 font-mono text-[11px] text-gray-400 max-w-[220px] truncate" title={b.branch}>{b.branch}</td>}
+      {vis(prefs, 'master', 'branchStatus') && (
+        <td className="py-1.5 pr-2 whitespace-nowrap">
+          <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${STATUS_STYLE[b.status ?? 'none'] ?? STATUS_STYLE.none}`}>{statusLabel(b.status)}</span>
+        </td>
+      )}
+      {vis(prefs, 'master', 'branchAction') && (
+        <td className="py-1.5 whitespace-nowrap">
+          {b.pr ? (
+            <a
+              href={`https://github.com/dreamkinRU/drmAIcu/pull/${b.pr}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-md border border-sky-400/60 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold text-sky-300 hover:bg-sky-400/20"
+            >
+              {t('um.openPr')}
+            </a>
+          ) : b.status === 'merged' || b.status === 'none' ? (
+            <button
+              type="button"
+              data-testid={`um-del-branch-${b.branch}`}
+              disabled={disabled}
+              onClick={() => void deleteBranch(b.branch)}
+              className="rounded-md border border-red-500/50 bg-red-500/10 px-2 py-0.5 text-[10px] font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-40"
+            >
+              {t('um.delBranch')}
+            </button>
+          ) : null}
+        </td>
+      )}
     </>
   );
 
@@ -249,11 +255,11 @@ export default function UpdateMasterPanel({
       <table className="w-full text-left">
         <thead>
           <tr className="text-[10px] uppercase tracking-wider text-gray-500">
-            <th className="pb-1.5 pr-2 font-bold">{t('um.colPr')}</th>
-            <th className="pb-1.5 pr-2 font-bold">{t('um.colAhead')}</th>
-            <th className="pb-1.5 pr-2 font-bold">{t('um.colBranch')}</th>
-            <th className="pb-1.5 pr-2 font-bold">{t('um.colStatus')}</th>
-            <th className="pb-1.5 font-bold">{t('um.colAction')}</th>
+            {vis(prefs, 'master', 'branchPr') && <th className="pb-1.5 pr-2 font-bold">{t('um.colPr')}</th>}
+            {vis(prefs, 'master', 'branchAhead') && <th className="pb-1.5 pr-2 font-bold">{t('um.colAhead')}</th>}
+            {vis(prefs, 'master', 'branchName') && <th className="pb-1.5 pr-2 font-bold">{t('um.colBranch')}</th>}
+            {vis(prefs, 'master', 'branchStatus') && <th className="pb-1.5 pr-2 font-bold">{t('um.colStatus')}</th>}
+            {vis(prefs, 'master', 'branchAction') && <th className="pb-1.5 font-bold">{t('um.colAction')}</th>}
           </tr>
         </thead>
         <tbody>
@@ -378,9 +384,9 @@ export default function UpdateMasterPanel({
 
       {skins.cards === 'row3' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-start">
-          {cardShell('commits', 'um-card-commits', 'Коммиты на GitHub', commitCount, 'text-amber-300', 'border-amber-400/70', commitsList)}
-          {cardShell('prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70', prsList)}
-          {cardShell('merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70', mergedList)}
+          {vis(prefs, 'master', 'commits') && cardShell('commits', 'um-card-commits', 'Коммиты на GitHub', commitCount, 'text-amber-300', 'border-amber-400/70', commitsList)}
+          {vis(prefs, 'master', 'prs') && cardShell('prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70', prsList)}
+          {vis(prefs, 'master', 'merged') && cardShell('merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70', mergedList)}
         </div>
       )}
       {skins.cards === 'stats' && (
@@ -392,7 +398,7 @@ export default function UpdateMasterPanel({
                 ['prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70'],
                 ['merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70'],
               ] as const
-            ).map(([key, testId, title, count, accent, border]) => (
+            ).filter(([key]) => vis(prefs, 'master', key)).map(([key, testId, title, count, accent, border]) => (
               <button
                 key={key}
                 type="button"
@@ -419,7 +425,7 @@ export default function UpdateMasterPanel({
                 ['prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70'],
                 ['merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70'],
               ] as const
-            ).map(([key, testId, title, count, accent, border]) => (
+            ).filter(([key]) => vis(prefs, 'master', key)).map(([key, testId, title, count, accent, border]) => (
               <button
                 key={key}
                 type="button"
@@ -441,12 +447,14 @@ export default function UpdateMasterPanel({
         </div>
       )}
 
-      <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3" data-testid="um-branches">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-300 mb-2">{t('um.branches')} · {branches.length}</div>
-        {branches.length === 0 ? <div className="text-[11px] text-gray-500">{t('um.noBranches')}</div> : branchesBlock}
-      </div>
+      {vis(prefs, 'master', 'branches') && (
+        <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3" data-testid="um-branches">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-300 mb-2">{t('um.branches')} · {branches.length}</div>
+          {branches.length === 0 ? <div className="text-[11px] text-gray-500">{t('um.noBranches')}</div> : branchesBlock}
+        </div>
+      )}
 
-      {skins.processes === 'accordion' ? (
+      {vis(prefs, 'master', 'processes') && (skins.processes === 'accordion' ? (
         <button
           type="button"
           data-testid="um-card-processes"
@@ -468,9 +476,9 @@ export default function UpdateMasterPanel({
           <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 mb-2">{t('um.processes')} · {processes.length}</div>
           {processesBlock}
         </div>
-      )}
+      ))}
 
-      {busy && (
+      {vis(prefs, 'master', 'progress') && busy && (
         <div data-testid="um-progress">
           <div className="mb-1 flex items-center justify-between gap-2">
             <span className="text-[11px] text-gray-400">{activity || 'Применение обновлений…'}</span>
@@ -485,7 +493,7 @@ export default function UpdateMasterPanel({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2" data-testid="um-actions">
+      {vis(prefs, 'master', 'actions') && <div className="flex flex-wrap items-center gap-2" data-testid="um-actions">
         <button
           type="button"
           data-testid="um-apply-all"
@@ -506,7 +514,7 @@ export default function UpdateMasterPanel({
             Восстановить
           </button>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

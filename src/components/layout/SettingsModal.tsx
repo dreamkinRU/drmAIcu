@@ -227,6 +227,71 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
               ))}
             </div>
           </div>
+
+          <div>
+            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">{t('settings.visibility')}</div>
+            <p className="text-[11px] text-gray-600 mb-2">{t('settings.visibilityHint')}</p>
+            <div className="space-y-3">
+              <div>
+                <div className="text-[11px] font-bold text-gray-500 mb-1">{t('vis.group.header')}</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {(
+                    [
+                      ['version', 'headerVersion', 'vis.header.version'],
+                      ['disks', 'headerDisks', 'vis.header.disks'],
+                      ['bell', 'headerBell', 'vis.header.bell'],
+                      ['update', 'headerUpdate', 'vis.header.update'],
+                    ] as const
+                  ).map(([key, blockKey, labelKey]) => (
+                    <label key={key} className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid={`vis-header-${key}`}
+                        checked={prefs.blocks[blockKey]}
+                        onChange={e => updatePrefs({ blocks: { ...prefs.blocks, [blockKey]: e.target.checked } })}
+                        className="accent-cyan-400"
+                      />
+                      <span className="text-xs text-gray-300">{t(labelKey)}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold text-gray-500 mb-1">{t('vis.group.footer')}</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {(Object.keys(prefs.visibility.footer) as Array<keyof typeof prefs.visibility.footer>).map(key => (
+                    <label key={key} className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid={`vis-footer-${key}`}
+                        checked={prefs.visibility.footer[key]}
+                        onChange={e => updatePrefs({ visibility: { footer: { ...prefs.visibility.footer, [key]: e.target.checked } } })}
+                        className="accent-cyan-400"
+                      />
+                      <span className="text-xs text-gray-300">{t(`vis.footer.${key}` as 'vis.footer.ram')}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold text-gray-500 mb-1">{t('vis.group.master')}</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {(Object.keys(prefs.visibility.master) as Array<keyof typeof prefs.visibility.master>).map(key => (
+                    <label key={key} className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid={`vis-master-${key}`}
+                        checked={prefs.visibility.master[key]}
+                        onChange={e => updatePrefs({ visibility: { master: { ...prefs.visibility.master, [key]: e.target.checked } } })}
+                        className="accent-cyan-400"
+                      />
+                      <span className="text-xs text-gray-300">{t(`vis.master.${key}` as 'vis.master.commits')}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </Modal>

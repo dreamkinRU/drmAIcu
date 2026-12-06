@@ -3,7 +3,7 @@ import type { TabId, LogEntry } from '../../types';
 import { fetchElevation } from '../../services/api';
 import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
-import { usePrefs, updatePrefs } from '../../utils/prefs';
+import { usePrefs, updatePrefs, vis } from '../../utils/prefs';
 import type { UiPrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
 import { useTimerStats } from '../../utils/timerRegistry';
@@ -242,7 +242,7 @@ export default function Footer(props: FooterProps) {
     <footer className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-800 bg-gray-900/95 backdrop-blur-sm" style={{ height: rows * FOOTER_ROW_H }}>
       {showMetrics && (
         <div className="h-9 flex items-center gap-1 px-3 border-b border-gray-800/70 overflow-x-auto">
-          <MetricSeg
+          {vis(prefs, 'footer', 'ram') && <MetricSeg
             label={t('metric.ram')}
             value={data ? `${data.ram_used_gb.toFixed(1)}/${data.ram_total_gb.toFixed(0)} ГБ` : '—'}
             sub={ramPct !== null ? `${Math.round(ramPct)}%` : ''}
@@ -250,8 +250,8 @@ export default function Footer(props: FooterProps) {
             color="#34d399"
             samples={ramSamples}
             domain={[0, 100]}
-          />
-          <MetricSeg
+          />}
+          {vis(prefs, 'footer', 'vram') && <MetricSeg
             label={t('metric.vram')}
             value={data && data.vram_total_gb > 0 ? `${data.vram_used_gb.toFixed(1)}/${data.vram_total_gb.toFixed(0)} ГБ` : '—'}
             sub={vramPct !== null ? `${Math.round(vramPct)}%` : ''}
@@ -259,16 +259,16 @@ export default function Footer(props: FooterProps) {
             color="#e879f9"
             samples={vramSamples}
             domain={[0, 100]}
-          />
-          <MetricSeg
+          />}
+          {vis(prefs, 'footer', 'cpu') && <MetricSeg
             label={t('metric.cpu')}
             value={lastCpu !== null ? `${lastCpu.toFixed(0)}%` : '—'}
             tooltip={`CPU: ${lastCpu !== null ? lastCpu.toFixed(1) + '%' : '—'}`}
             color="#38bdf8"
             samples={cpuSamples}
             domain={[0, 100]}
-          />
-          <MetricSeg
+          />}
+          {vis(prefs, 'footer', 'net') && <MetricSeg
             label={t('metric.net')}
             value={lastNet !== null ? `${lastNet.toFixed(1)} МБ/с` : '—'}
             tooltip={`Сеть: всего ${lastNet !== null ? lastNet.toFixed(1) + ' МБ/с' : '—'} · ↓ входящий зелёный · ↑ исходящий красный`}
@@ -280,44 +280,48 @@ export default function Footer(props: FooterProps) {
                 <Sparkline values={netOutSamples.map(x => x.key)} color="#ef4444" />
               </span>
             )}
-          />
+          />}
         </div>
       )}
       {showStatus && (
         <div className="h-9 flex items-center justify-between gap-3 px-3 overflow-hidden">
           <div className="flex items-center gap-3 min-w-0">
-            <button onClick={() => setActiveTab('logs')} className="text-xs text-gray-500 hover:text-emerald-400 transition-colors whitespace-nowrap">
-              ▪ {t('shell.logs')}
-            </button>
+            {vis(prefs, 'footer', 'logsBtn') && (
+              <button onClick={() => setActiveTab('logs')} className="text-xs text-gray-500 hover:text-emerald-400 transition-colors whitespace-nowrap">
+                ▪ {t('shell.logs')}
+              </button>
+            )}
             <div className="flex items-center gap-3">
-              <ServiceDot ok={ollamaStatus === 'online' ? true : ollamaStatus === 'offline' ? false : null} label="Ollama" tooltip={`Ollama: ${ollamaStatus}`} />
-              <ServiceDot ok={(patchStats?.pending ?? 0) === 0} label={`Patches ${patchStats?.pending ?? 0}`} tooltip={`Patches: ${t('shell.actions')} ${patchStats?.pending ?? 0}`} />
-              <ServiceDot ok={agentsActive > 0} label={`${t('tab.agents')} ${agentsActive}/${agentsTotal}`} tooltip={`${t('tab.agents')}: ${agentsActive}/${agentsTotal}`} />
+              {vis(prefs, 'footer', 'ollama') && <ServiceDot ok={ollamaStatus === 'online' ? true : ollamaStatus === 'offline' ? false : null} label="Ollama" tooltip={`Ollama: ${ollamaStatus}`} />}
+              {vis(prefs, 'footer', 'patches') && <ServiceDot ok={(patchStats?.pending ?? 0) === 0} label={`Patches ${patchStats?.pending ?? 0}`} tooltip={`Patches: ${t('shell.actions')} ${patchStats?.pending ?? 0}`} />}
+              {vis(prefs, 'footer', 'agents') && <ServiceDot ok={agentsActive > 0} label={`${t('tab.agents')} ${agentsActive}/${agentsTotal}`} tooltip={`${t('tab.agents')}: ${agentsActive}/${agentsTotal}`} />}
             </div>
-            {selectedModel && (
+            {vis(prefs, 'footer', 'model') && selectedModel && (
               <span className="text-xs font-mono text-gray-500 truncate max-w-[200px]" title={selectedModel}>
                 {t('shell.model')}: {selectedModel}
               </span>
             )}
           </div>
           <div className="flex items-center gap-3 text-xs text-gray-500 whitespace-nowrap">
-            <TimersPult prefs={prefs} />
-            {lastLog && (
+            {vis(prefs, 'footer', 'timers') && <TimersPult prefs={prefs} />}
+            {vis(prefs, 'footer', 'lastLog') && lastLog && (
               <span className="font-mono truncate max-w-[340px]" title={lastLog.message}>
                 {lastLog.time} · {lastLog.message}
               </span>
             )}
-            <span className="font-mono">{t('shell.uptime')} {fmtUptime(data?.uptime_seconds)}</span>
-            <span className="px-1.5 py-px rounded border border-gray-700 text-gray-400 font-bold">{prefs.language.toUpperCase()}</span>
-            <button
-              type="button"
-              onClick={onRestart}
-              disabled={restarting}
-              title={elev?.supported && elev.admin === false ? t('shell.restartAdmin') : t('shell.restart')}
-              className="relative -top-0.5 text-xs px-2 h-6 rounded-md border border-[#b87e4d]/70 text-[#d8935a] hover:bg-[#1e2938] disabled:opacity-50 whitespace-nowrap"
-            >
-              {restarting ? t('shell.restarting') : `⟳ ${t('shell.restart')}`}
-            </button>
+            {vis(prefs, 'footer', 'uptime') && <span className="font-mono">{t('shell.uptime')} {fmtUptime(data?.uptime_seconds)}</span>}
+            {vis(prefs, 'footer', 'lang') && <span className="px-1.5 py-px rounded border border-gray-700 text-gray-400 font-bold">{prefs.language.toUpperCase()}</span>}
+            {vis(prefs, 'footer', 'restart') && (
+              <button
+                type="button"
+                onClick={onRestart}
+                disabled={restarting}
+                title={elev?.supported && elev.admin === false ? t('shell.restartAdmin') : t('shell.restart')}
+                className="relative -top-0.5 text-xs px-2 h-6 rounded-md border border-[#b87e4d]/70 text-[#d8935a] hover:bg-[#1e2938] disabled:opacity-50 whitespace-nowrap"
+              >
+                {restarting ? t('shell.restarting') : `⟳ ${t('shell.restart')}`}
+              </button>
+            )}
           </div>
         </div>
       )}
