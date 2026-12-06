@@ -20,6 +20,8 @@ import type {
   SelfCheckVerdict,
   VibePipelineResponse,
 } from '../../types';
+import { usePoll } from '../../utils/poll';
+import { usePrefs } from '../../utils/prefs';
 
 type VibeCheckpoint = {
   run_id: string;
@@ -129,11 +131,8 @@ export default function VibeTab() {
     if (om && om.success) setObsMetrics(om);
   }, []);
 
-  useEffect(() => {
-    void refresh();
-    const t = window.setInterval(() => void refresh(), 10000);
-    return () => window.clearInterval(t);
-  }, [refresh]);
+  const prefs = usePrefs();
+  usePoll(() => { void refresh(); }, prefs.panelsPollSec * 1000);
 
   const loadSelfcheck = useCallback(async () => {
     const r = await getJson<SelfCheckStatusResponse>('/api/vibe/selfcheck/status');

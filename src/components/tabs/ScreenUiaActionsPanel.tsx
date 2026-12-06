@@ -5,6 +5,8 @@ import type {
   ScreenUiaResolution,
   ScreenUiaResolveResponse,
 } from '../../types';
+import { usePoll } from '../../utils/poll';
+import { usePrefs } from '../../utils/prefs';
 
 async function getJson<T>(url: string): Promise<T | null> {
   try {
@@ -63,11 +65,8 @@ export default function ScreenUiaActionsPanel() {
     if (s) setStatus(s);
   }, []);
 
-  useEffect(() => {
-    void refresh();
-    const t = window.setInterval(() => void refresh(), 5000);
-    return () => window.clearInterval(t);
-  }, [refresh]);
+  const prefs = usePrefs();
+  usePoll(() => { void refresh(); }, prefs.panelsPollSec * 1000);
 
   // dry-run резолв цели без ввода и без confirmation (origin-guard на бэкенде)
   const runResolve = async () => {

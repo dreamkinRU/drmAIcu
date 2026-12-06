@@ -16,7 +16,7 @@ export default function MicDiagPanel() {
       if (!cancelled && st) setPower(st);
     };
     void poll();
-    const iv = window.setInterval(() => { void poll(); }, 5000);
+    const iv = window.setInterval(() => { if (!document.hidden) void poll(); }, 5000);
     const onStorage = (e: StorageEvent) => {
       if (e.key === DIAG_KEY) setDiag(loadMicDiag());
     };

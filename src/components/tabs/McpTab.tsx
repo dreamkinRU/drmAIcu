@@ -37,6 +37,8 @@ import {
   stopMcpServer,
   upsertMcpServer,
 } from '../../services/mcp';
+import { usePoll } from '../../utils/poll';
+import { usePrefs } from '../../utils/prefs';
 
 type Notice = { kind: 'ok' | 'warn' | 'err'; text: string } | null;
 
@@ -103,11 +105,8 @@ export default function McpTab() {
     if (se) setServerExport(se);
   }, []);
 
-  useEffect(() => {
-    refresh();
-    const iv = setInterval(refresh, 15000);
-    return () => clearInterval(iv);
-  }, [refresh]);
+  const prefs = usePrefs();
+  usePoll(() => { void refresh(); }, prefs.panelsPollSec * 1000);
 
   const run = async (fn: () => Promise<{ success: boolean; error?: string }>, okText: string) => {
     setBusy(true);

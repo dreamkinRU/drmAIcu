@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { OllamaModel, TabId, ModelPurpose, RegistryMatrixRow, ResourceView, ManagerView, ManagerJob, BenchView, BenchHistoryEntry, AdvisorOverview, AdvisorRecommendation } from '../../types';
+import { usePoll } from '../../utils/poll';
+import { usePrefs } from '../../utils/prefs';
 
 // AI-02 (R-019): read-only метрики запусков по моделям (/api/providers/protocols -> runs)
 interface ModelRunMetric {
@@ -42,11 +44,8 @@ export default function ModelsTab({
     }
   }, []);
 
-  useEffect(() => {
-    loadRunMetrics();
-    const t = setInterval(loadRunMetrics, 10000);
-    return () => clearInterval(t);
-  }, [loadRunMetrics]);
+  const prefs = usePrefs();
+  usePoll(() => { void loadRunMetrics(); }, prefs.modelsPollSec * 1000);
 
   // агрегация по модели: последний запуск (TTFT/elapsed/tps)
   const perModel = new Map<string, ModelRunMetric>();
@@ -218,11 +217,8 @@ function ResourcesPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 10000);
-    return () => clearInterval(id);
-  }, [load]);
+  const prefs = usePrefs();
+  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
 
   if (!res) return null;
   const prio = Object.entries(res.consumer_priority).sort((a, b) => a[1] - b[1]).map(([k]) => k).join(' > ');
@@ -290,11 +286,8 @@ function RegistryPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 15000);
-    return () => clearInterval(id);
-  }, [load]);
+  const prefs = usePrefs();
+  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
 
   const keyOf = (r: RegistryMatrixRow) => `${r.provider}/${r.model}`;
 
@@ -458,11 +451,8 @@ function ManagerPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 5000);
-    return () => clearInterval(id);
-  }, [load]);
+  const prefs = usePrefs();
+  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
 
   const post = async (path: string, body: Record<string, unknown>) => {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -634,11 +624,8 @@ function BenchPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 10000);
-    return () => clearInterval(id);
-  }, [load]);
+  const prefs = usePrefs();
+  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
 
   const run = async () => {
     setRunning(true);
@@ -730,11 +717,8 @@ function AdvisorPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 10000);
-    return () => clearInterval(id);
-  }, [load]);
+  const prefs = usePrefs();
+  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
 
   const recommend = async () => {
     setBusy(true);
