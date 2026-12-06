@@ -14,6 +14,7 @@ import {
 } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
+import { mergePrError } from './mergeError';
 import { pushMain, mergePr, retestPr } from '../../services/api';
 import { canMergePr } from '../tabs/updatePresentation';
 
@@ -145,7 +146,7 @@ export default function UpdateHeader({
     let msg: string;
     if (!res?.success) {
       msg = res
-        ? `✗ ${res.error || t('shell.mergeFailed')}${res.code ? ` [${res.code}]` : ''}`
+        ? `✗ ${mergePrError(res)}`
         : `✗ ${t('shell.mergeNoResponse')}`;
     } else if (res.already_merged) {
       // повторный залив: PR уже в main — сразу уходим на применение обновления, без ручного клика
