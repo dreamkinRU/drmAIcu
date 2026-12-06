@@ -71,7 +71,11 @@ def s_logs(lines: int = 100):
     # Вкладка «Логи»: ядро (LOG) + ошибки/предупреждения плагинов из журналов
     # активности (manager.recent_issues) — раньше ошибки плагинов туда не попадали.
     from core.plugins.routes import get_manager
-    merged = list(LOG[-max(1, min(lines, 2000))])
+    try:
+        n = max(1, min(int(lines), 2000))
+        merged = list(LOG[-n:])
+    except (TypeError, ValueError, IndexError):
+        merged = list(LOG[-100:])
     try:
         mgr = get_manager()
         if mgr is not None:
