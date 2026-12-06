@@ -687,3 +687,17 @@ def test_state_does_not_block_on_busy_process_lock(git_fixture):
     assert elapsed < 1.0
     assert result["success"] is True
     assert result["lock_holder"] is not None
+
+
+def test_rebuild_frontend_second_call_gets_409_not_hang(tmp_path, monkeypatch):
+    """Регрессия: повторный клик по «пересобрать UI» во время сборки раньше вешал запрос в очередь (_LOCK).
+    Теперь сразу 409 rebuild_in_progress."""
+    monkeypatch.setattr(updater, "_JOURNAL_DIR", str(tmp_path / "journal"))
+    assert updater._REBUILD_LOCK.acquire(blocking=False)
+    try:
+        with pytest.raises(updater.UpdateError) as error:
+            updater.manager.rebuild_frontend()
+        assert error.value.code == "rebuild_in_progress"
+        assert error.value.status == 409
+    finally:
+        updater._REBUILD_LOCK.release()
