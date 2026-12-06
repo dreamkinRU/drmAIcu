@@ -56,7 +56,7 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   if (timer === null) {
     void poll();
-    timer = window.setInterval(() => void poll(), getPrefs().resourcesPollSec * 1000);
+    timer = window.setInterval(() => { if (!document.hidden) void poll(); }, getPrefs().resourcesPollSec * 1000);
   }
   return () => {
     listeners.delete(listener);

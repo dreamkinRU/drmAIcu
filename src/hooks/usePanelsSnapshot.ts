@@ -31,7 +31,7 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   if (timer === null) {
     void load();
-    timer = window.setInterval(() => void load(), POLL_INTERVALS.PLUGINS);
+    timer = window.setInterval(() => { if (!document.hidden) void load(); }, POLL_INTERVALS.PLUGINS);
   }
   return () => {
     listeners.delete(listener);
