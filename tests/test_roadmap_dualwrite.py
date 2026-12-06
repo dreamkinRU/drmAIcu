@@ -64,6 +64,20 @@ def test_journal_broken_does_not_break_release(tmp_path):
     assert 'docs/ROADMAP_CONSOLIDATED.md' in changed
 
 
+def test_cutover_jsonl_skips_md_write(tmp_path):
+    root = _tmp_repo(tmp_path)
+    import json
+    (tmp_path / 'data' / 'roadmap').mkdir(parents=True)
+    (tmp_path / 'data' / 'roadmap' / 'config.json').write_text(
+        json.dumps({'schema_version': 1, 'journal_source': 'jsonl', 'shadow': False}), encoding='utf-8')
+    changed = versioning.apply_version(root, '4.1.19', day='04.12.2026')
+    assert 'docs/ROADMAP_CONSOLIDATED.md' not in changed  # md заморожен
+    md = (tmp_path / 'docs' / 'ROADMAP_CONSOLIDATED.md').read_text(encoding='utf-8')
+    assert 'RELEASE-4.1.19' not in md
+    recs = rj.read_records(root, rtype='release')
+    assert [r['id'] for r in recs] == ['RELEASE-4.1.19']  # journal — единственный источник
+
+
 def test_journal_drift_detected(tmp_path):
     root = _tmp_repo(tmp_path)
     versioning.apply_version(root, '4.1.19', day='04.12.2026')
