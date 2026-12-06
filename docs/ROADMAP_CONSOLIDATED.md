@@ -84,141 +84,27 @@
 
 ## 3. Phase A — операционный backlog — R-001..R-032, R-162 — ЗАВЕРШЕНА (архив)
 
-Статус: 31 DONE + R-006 REVERTED (v3.19.12, PR #79) + R-162 (UPD-07) DONE (v3.19.20) + R-170 (UPD-08) DONE (v3.19.25).
-Все задачи с деталями — в `docs/ROADMAP_ARCHIVE.md` (§3, включая `### 3.1`–`### 3.12`).
-
-| Диапазон | Всего | DONE | Примечание |
-|---|---|---|---|
-| R-001..R-032 | 32 | 31 | R-006 REVERTED по решению владельца |
-| R-162 (UPD-07, §3.12) | 1 | 1 | v3.19.20, PR #130 |
-
-### 3.13 UX wave 2 (v3.19.21) — R-163..R-167
-
-| R-ID | Orig | Задача | P | Статус | Примечание |
-|---|---|---|---|---|---|
-| R-163 | MD-UX-01 | MD-таб: список документов слева + просмотр справа, дефолт README.md, рабочий размер шрифта (A−/A+ + select, inline на .prose), подсказки | P2 | DONE | v3.19.21, `src/components/tabs/MDTab.tsx` |
-| R-164 | SCR-TS-01 | Troubleshoot: кнопка «Решить проблему» для отсутствующих backend'ов захвата (mss/PIL/pyautogui) | P2 | DONE | v3.19.21, `POST /api/screen/fix-backends` (pip install в текущий env + re-probe), кнопка в ScreenTab |
-| R-165 | FILE-CLN-02 | Файлы: интеллектуальный режим очистки v2 — скан runtime-зон (__pycache__, *.tmp, data/**), safe-delete → project_archive/cleanup-<stamp>/ (восстановимо), review для спорного | P1 | DONE | v3.19.21, `POST /api/project/cleanup-v2/{scan,apply}` |
-| R-166 | DOC-02 | Review документации: вынос выполненного в `docs/ROADMAP_ARCHIVE.md`, обновление HANDOFF/ARCHITECTURE/USER_GUIDE | P2 | DONE | v3.19.21 |
-| R-167 | UI-PROP-01 | Proposal редизайна интерфейса изображениями (3 варианта) | P3 | DONE | v3.19.21, `docs/UI_PROPOSALS.md` + `docs/ui-proposals/*.svg` |
-
-### 3.14 Docs UI (v3.19.23) — R-168
-
-|---|---|---|---|---|---|
-| R-168 | DOC-03 | MD-таб: динамический список всех *.md (корень + docs/) через `GET /api/docs/list` (title из первого `# `, описание из первой непустой строки, README.md первым, fallback на статичный `mdFiles`); `docs/ROADMAP.md` — deprecated в UI; ссылки в HANDOFF/README/ARCHITECTURE/OPERATIONS на старый ROADMAP.md → ROADMAP_CONSOLIDATED.md (+ ROADMAP_ARCHIVE.md) | P2 | DONE | v3.19.23, `api/routes_system.py`, `src/services/api.ts`, `src/components/tabs/MDTab.tsx`, `src/utils/constants.ts`, `tests/test_docs_list.py` |
-
-### 3.15 Docs UI fix (v3.19.24) — R-169
-
-|---|---|---|---|---|---|
-| R-169 | DOC-04 | MD-таб: вернуть короткое описание на кнопках (имя файла + описание как было); кураторские описания для всех документов (`_MD_LIST_DESC`), важные первыми (`_MD_LIST_FEATURED`: README, ROADMAP_CONSOLIDATED, ROADMAP_ARCHIVE, HANDOFF, ARCHITECTURE, USER_GUIDE, CHANGELOG, NEW_FEATURES), аудиты `docs/AUDIT_*` — в конец списка | P2 | DONE | v3.19.24, `api/routes_system.py` (`/api/docs/list`), `src/components/tabs/MDTab.tsx` |
-
-### 3.16 Updater UI fix (v3.19.25) — R-170
-
-|---|---|---|---|---|---|
-| R-170 | UPD-08 | Мастер обновлений: при CHECKED + behind=0 (входящих нет, «Входящая синхронизация») шаг 2 больше не зависает на «Выполняется…» — шаги 2/3 pending (`updateSteps(state, nothingToApply)` в `src/components/tabs/updatePresentation.ts`, `useUpdateWizard.ts`) | P2 | DONE | v3.19.25, `tests/update_presentation.test.mjs` |
-
-### 3.17 Roadmap triage (v3.19.27) — решения владельца
-
-| Пункт | Решение (1-делаем/2-позже/3-бэклог/4-не делаем) | Куда |
-|---|---|---|
-| R-082 intent-слой, R-084 диалог/barge-in/wake word, R-092 vibe-loop self-check | 1) точно делаем | **волна 5** (lane24–26) |
-| R-073 llama.cpp-провайдер; R-107/108/109 офлайн-голос; R-095 model manager; R-097/098 бенчмарки+VRAM; R-099/113/115 приватность/RAG; R-134/135/136 UX | 1) точно делаем | **волна 6** (R-099 и R-136 — первыми) |
-| R-065 AUTO-02 | 2) позже | остаётся DEFERRED (ADR-08) |
-| R-111/122/123 агентность, R-117..R-147 остатки §9.2, R-127..R-133 операционка | 2) позже | BACKLOG после волны 5 |
-| §9 уже покрытые: R-100/101/102/103/104/105/106/110/112/114/116 | закрыты | COVERED by R-xxx в статусах §9 |
-| §9.3 календарь R-148..R-161 | убрано из плана | вынесено в `docs/ROADMAP_ARCHIVE.md` |
+> Архив: см. `docs/ROADMAP_ARCHIVE.md` (соотв. раздел фаз).
 
 ## 4. Phase B — Voice + Skills + MCP Foundation — R-033..R-045 — ЗАВЕРШЕНА (архив)
 
-Все 13 задач DONE (v3.19.16, PR #103–#105, lane3). Детали — `docs/ROADMAP_ARCHIVE.md` (§4).
+> Архив: см. `docs/ROADMAP_ARCHIVE.md` (соотв. раздел фаз).
 
 ## 5. Phase C — Computer Use + Vibe Coding Router — R-046..R-056 — ЗАВЕРШЕНА (архив)
 
-Все 11 задач DONE (v3.19.18, PR #111–#115, lane4). Детали — `docs/ROADMAP_ARCHIVE.md` (§5).
+> Архив: см. `docs/ROADMAP_ARCHIVE.md` (соотв. раздел фаз).
 
 ## 6. Phase D — Multi-Agent + OS Sandbox — R-057..R-061 — ЗАВЕРШЕНА (архив)
 
-Все 5 задач DONE (v3.19.19, PR #120–#123, lane5–lane7). Детали — `docs/ROADMAP_ARCHIVE.md` (§6).
+> Архив: см. `docs/ROADMAP_ARCHIVE.md` (соотв. раздел фаз).
 
 ## 7. Phase E — Marketplace + Autonomous Loop — R-062..R-065
 
-R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUTO, PR #131) — детали в `docs/ROADMAP_ARCHIVE.md` (§7).
-Осталось: R-065 — DEFERRED ниже.
-
-#### R-065 · AUTO-02 — Edge deployment & remote agent mode — DEFERRED per ADR-08
-- **Суть:** удалённый режим агента / edge-деплой — отложено: сначала доказать ценность и безопасность локального автономного режима (ADR-08: никаких больших rewrite, миграций БД, удалённого доступа).
-- **Поля:** статус: DEFERRED; revisit после Phase E review.
+> Архив: см. `docs/ROADMAP_ARCHIVE.md` (соотв. раздел фаз).
 
 ## 8. Долгосрочная карта версий (фазы 0–5 из legacy ROADMAP.md §12) — R-066..R-094 (PROPOSED, без дат)
 
-Источник: `docs/ROADMAP.md` §12 (ред. 1.7+). Это альтернативная «вертикальная» декомпозиция Vision 4.x по версиям; она Дополняет фазы B–E из §4–§7 (горизонтальная), а не заменяет их. Матрица версий в конце.
-
-### 8.1 Фаза 0 — аудит и фундамент (первый инкремент разделения)
-
-|---|---|---|---|---|
-| R-066 | LOC-01 | Инвентаризация провайдерного слоя: фактическая матрица провайдеров (транспорт, health, streaming, модели, контекстные лимиты, таймауты, 429/401 → живой статус) | P1 | DONE (аудит v3.19.20, отчёт docs/AUDIT_*.md; реализация v3.19.22) |
-| R-067 | SKILL-01 | Аудит Capability Gateway и Plugin-контрактов под скиллы: схема capability, классификация доступа, single-use токены, журнал | P1 | DONE (аудит v3.19.20, отчёт docs/AUDIT_*.md; реализация v3.19.22) |
-| R-068 | MCP-01 | Исследование MCP: транспорт (stdio первым), модель угроз, как MCP tools → capabilities с обязательной классификацией READ/WRITE/CRITICAL | P2 | DONE (аудит v3.19.20, отчёт docs/AUDIT_*.md; реализация v3.19.22) |
-
-### 8.2 Фаза 1 — локальное ядро local-first (ориентир v3.20.x–3.24.x)
-
-|---|---|---|---|---|
-| R-069 | LOC-02 | Единый профиль локального провайдера (Ollama/LM Studio/BIONIC/STRATA): capabilities, контекстные лимиты, TTFT-метрики, health, деградации в UI; следует unification-план AI-02 | P1 | DONE (lane17 LOCAL-CORE, issue #137) |
-| R-070 | LOC-03 | Политика «локально по умолчанию»: маршрутизация по умолчанию на локальную модель; облачный провайдер — только явный opt-in | P1 | DONE (lane17 LOCAL-CORE, issue #137; ADR-09 ACCEPTED) |
-| R-071 | LOC-04 | VRAM/ресурсный менеджмент: профиль моделей, occupied VRAM, приоритеты между консолью/агентами/голосом/экром через ResourceGovernor; unsupported ≠ 0 (следует OBS-01) | P2 | DONE (lane17 LOCAL-CORE, issue #137) |
-| R-072 | LOC-05 | Модельный реестр: размер, квант, последнее использование, назначение (chat/vision/STT/TTS/код); фундамент для фаз 3–4 | P2 | DONE (lane17 LOCAL-CORE, issue #137) |
-| R-073 | LOC-06 | Опциональный встроенный llama.cpp-провайдер (gguf-загрузка, горячая смена) — только если реестр R-072 покажет потребность; не дублировать Ollama | P3 | DONE — lane32 (волна 6, issue #162 → PR, `vibe/lane32-llamacpp-r073-df2011`): `core/providers/llamacpp.py` + регистрация type=llamacpp (порт 8090) |
-
-### 8.3 Фаза 2 — скиллы и MCP (ориентир v4.0–4.2)
-
-|---|---|---|---|---|
-| R-074 | SKILL-02 | Контракт скилла: ID, версия, класс доступа READ/WRITE/CRITICAL, schema-validated параметры; регистрация в Gateway как capability; скилл = переиспользование существующего механизма, не второе исполнение | P1 | DONE (lane12 SKILL2, issue #127) |
-| R-075 | SKILL-03 | Файловые скиллы: чтение/поиск/организация файлов в границах FILE-01; WRITE — только с подтверждением; удаление/системные области = CRITICAL | P1 | DONE (lane12 SKILL2, issue #127) |
-| R-076 | SKILL-04 | Импорт скилл-пакетов: не доверенный код — diff rev/validate, разрешения по умолчению, подпись/хеш в манифесте; injection-сценарии закрыты | P2 | DONE (lane14 SKILL-IMPORT, issue #134) |
-| R-077 | MCP-02 | MCP-клиент stdio: подключение внешнего MCP-сервера как источника tools; tool → capability с обязательной классификацией; вывод MCP — не доверенные данные | P1 | DONE (lane13, issue #128) |
-| R-078 | MCP-03 | MCP over HTTP/SSE: управление соединениями (launch/stop/health), изоляция секретов, redaction в логах (следует OBS-01) | P2 | DONE (lane13, issue #128) |
-| R-079 | MCP-04 | drmAIcu как MCP-сервер: экспорт capabilities (диагностика, состояние обновлений, repos READ) внешним MCP-клиентам; только READ на первом этапе | P3 | DONE (lane15 MCP-SERVER, issue #135) |
-
-### 8.4 Фаза 3 — голосовой канал (ориентир v4.3–4.6)
-
-|---|---|---|---|---|
-| R-080 | VOICE-01 | Выбор локального STT: русский язык, размер/квант модели, VRAM, задержка; кандидаты из реестра R-072 | P1 | DONE (lane16 VOICE, issue #136) |
-| R-081 | VOICE-02 | Микрофонный канал: VAD, push-to-talk, постоянная индикация записи, полное локальное распознавание; аудио не покидает машину | P1 | DONE (lane16 VOICE, issue #136) |
-| R-082 | VOICE-03 | Intent-слой: речь → структурированное намерение → вызов capability через Gateway; тот же путь, что и текстовый консольный запрос | P2 | DONE (lane24 VOICE-INTENT, issue #154) |
-| R-083 | VOICE-04 | Локальный TTS-ответ: синтез речи локально, настройка голоса/скорости, отключаемый | P2 | DONE (lane16 VOICE, issue #136) |
-| R-084 | VOICE-05 | Диалог и прерывания: контекст диалога, barge-in, wake word — только после стабильности R-081..R-083 | P2 | DONE (lane25 VOICE-DIALOG, issue #155) |
-
-### 8.5 Фаза 4 — действия на экране и с файлами ПК (ориентир v4.6–4.9)
-
-|---|---|---|---|---|
-| R-085 | SCR-01 | Аудит UIA/pywinauto на Windows: какие приложения доступны через UI automation, какие нет; матрица «приложение → доступно» на реальной машине | P1 | DONE (lane18, issue #138) |
-| R-086 | SCR-02 | Vision-контур: скриншот → локальная vision-модель → структурированное описание экрана (элементы, текст, состояние); постоянная индексация экрана | P1 | DONE (lane18, issue #138) |
-| R-088 | SCR-04 | Guardrails: whitelist приложений, запрос илю injection в окно с повышенными правами, горячая клавиша немедленной остановки цепочки, полный журнал действий со скриншотами (следует OBS-01) | P2 | DONE (lane23 SCREEN-GUARD, issue #148) |
-| R-089 | SCR-05 | Наблюдательный READ-режим: экран → контекст для диалоговых запросов («что у меня открыто»), только READ, появляется в UI явно | P2 | DONE (lane23 SCREEN-GUARD, issue #148) |
-| R-087 | SCR-03 | Исполнитель действий: UIA-first, vision-fallback: клик/ввод текста/горячие клавиши; каждое действие = WRITE-подтверждение через AI-01; batch-цепочки не выполняются без подтверждений | P1 | DONE (lane22, issue #147) |
-
-### 8.6 Фаза 5 — вайб-кодинг и роутинг лимитов (параллельно с фазами 2–4)
-
-|---|---|---|---|---|
-| R-090 | VB-01 | Аудит лимитов и ошибок провайдеров: где видны 429/401/квоты, как ведутся, фактическая матрица по провайдерам | P1 | DONE (lane19 QUOTA-AUDIT, issue #144) |
-| R-091 | VB-02 | Политика переключения: автоматическая цепочка fallback — локальная модель → облачный ключ → следующая облачная; каждая смена модели видна в UI и журнале | P1 | DONE (lane20 FALLBACK-CHAIN, issue #145; ADR-09/ADR-12) |
-| R-092 | VB-03 | Vibe-Loop: генерация патча → self-check (тесты по затронутой области) → судья → превью в PATCHMASTER → apply после подтверждения | P1 | DONE — lane26 (волна 5, issue #156 → PR, `vibe/lane26-vibe-selfcheck-r092-df2011`): `core/vibe/selfcheck.py` + REST `/api/vibe/selfcheck/*` + VibeTab |
-| R-093 | VB-04 | Маршрутизация по типу задачи: «модель выбрана» и «код проверен тестами» — разные вещи; для code — отдельный контур (coder-модели из реестра) | P2 | DONE (lane21 ROUTER-TASK, issue #146) |
-| R-094 | VB-05 | Наблюдаемость вайб-циклов: отдельные метрики (успех первой итерации, стоимость, задержки) поверх OBS-01 | P2 | DONE (lane21 ROUTER-TASK, issue #146) |
-
-### 8.7 Матрица версий (ориентиры, не обещания)
-
-| Версия | Содержание |
-|---|---|
-| 3.19.x | Phase A (операционный backlog, R-001..R-032); текущая линия |
-| 3.20.x–3.24.x | Фаза 1: локальное ядро local-first (R-069..R-073) поверх аудита (R-066..R-068) |
-| 4.0–4.2 | Фаза 2: скиллы + MCP (R-074..R-079) |
-| 4.3–4.6 | Фаза 3: голосовой канал (R-080..R-084) |
-| 4.6–4.9 | Фаза 4: действия на экране и файлах ПК (R-085..R-089) |
-| 4.x параллельно | Фаза 5: вайб-кодинг и роутинг лимитов (R-090..R-094) |
-| v4.x | umbrella Vision 4.x (фазы B–E из §4–§7) — долгосрочная цель |
-
-**Что сознательно НЕ входит ни в одну фазу:** PATCHMASTER остаётся единственным путём AI-правок исходников; скиллы/MCP/голос не получают прямой доступ к записи исходников и не вызывают apply_patch в обход PATCHMASTER; READ — автоматически, WRITE — с подтверждением, CRITICAL — с отдельным явным подтверждением; автономного режима нет; force push/reset --hard/удаление recovery refs — запрещены; локальные данные (скриншоты, аудио, история) не покидают машину без явного opt-in; никаких фиктивных метрик качества без реальных измерений; «зелёный» статус без запуска тестов не засчитывается.
+> Архив: см. `docs/ROADMAP_ARCHIVE.md` (соотв. раздел фаз).
 
 ## 9. Альтернативные декомпозиции (другие архитекторы) — R-095..R-161 (triage v3.19.27: PLANNED волна 6 / BACKLOG / COVERED; §9.3 вынесена в ROADMAP_ARCHIVE.md)
 
@@ -226,107 +112,11 @@ R-062/R-063 DONE (v3.19.19, lane8 MKT, PR #120), R-064 DONE (v3.19.20, lane9 AUT
 
 ### 9.1 Горизонты A–E (источник: ROADMAP_kimi.md) — R-095..R-116
 
-Горизонт A — локальный фундамент (после AI-01, параллельно с P2-аудитами):
-
-|---|---|---|---|---|
-| R-095 | LOCAL-01 | Local Model Manager: скачивание/кеш/удаление локальных моделей (GGUF через huggingface_hub, встроенный backend llama.cpp рядом с Ollama/LM Studio/Strata/Bionic), прогресс, проверка хэшей, очередь, отмена, автовыгрузка embed-моделей как в существующем UI | P2 | DONE — lane28 (issue #158, draft PR `vibe/lane28-model-mgmt-r095-r097-r098-df2011`): core/models/manager.py + REST /api/models/manager/* + ModelsTab ManagerPanel; версия НЕ повышена |
-| R-096 | LOCAL-02 | Единый Inference Router: local-first маршрутизация по профилям задач (code/chat/vision/fast/judge), глобальный no-cloud переключатель, политика «облако только с явной пометкой приватности», единый envelope для синхронных и SSE-путей | P1 | DONE — волна 7 (lane34, issue #176, `vibe/lane34-router-unified-r096-df2011`): kinds judge/fast, глобальный no-cloud toggle из settings, route() + envelope sse-v1, REST /api/router/route/default + /envelope, RouterTab чип |
-| R-097 | LOCAL-03 | Реестр локальных моделей + бенчмарки: tok/s, TTFT, качество на детерминированных fixtures, рекомендации по квантованию и контексту с учётом VRAM, честные метрики «подходит/не подходит» | P2 | DONE — lane28 (issue #158, draft PR): core/models/bench.py + REST /api/models/bench* + ModelsTab BenchPanel; версия НЕ повышена |
-| R-098 | LOCAL-04 | GPU/VRAM telemetry + offload-advisor: подбор n_gpu_layers, контекста и bata под свободную VRAM; источник — существующий мониторинг RAM/VRAM; unsupported ≠ 0 (следует OBS-01) | P2 | DONE — lane28 (issue #158, draft PR): core/models/vram_advisor.py + REST /api/models/advisor/* + ModelsTab AdvisorPanel; версия НЕ повышена |
-| R-099 | LOCAL-05 | Приватный режим: глобальный запрос «не уходить наружу», redaction секретов перед любым внешним вызовом (следует SEC-01), журнал «что ушло в облако» с временем, провайдером и промптом | P1 | DONE — lane29 PRIVACY (issue #159, ветка `vibe/lane29-privacy-r099-df2011`, draft PR), волна 6 |
-| R-100 | LIM-01 | Quota Tracker: учёт daily/weekly лимитов облачных провайдеров, значения задаёт владелец вручную + автовосстановление по HTTP 429 и заголовкам ответа; диск остатков в UI; никакого hardcode квот, free-tier условия меняются | P2 | COVERED by R-090 (v3.19.26, quota-аудит) |
-| R-101 | LIM-02 | Circuit breaker и fallback-цепочки: порядок local → cloud-A → cloud-B → local-small, автоматический возврат на local-first после восстановления, видимый журнал переключений и причин | P2 | COVERED by R-091 (v3.19.26, fallback-цепочка) |
-
-Горизонт B — скиллы и MCP («руки и глаза агента»):
-
-|---|---|---|---|---|
-| R-102 | SKILLS-01 | Система скиллов: каталог декларативных скиллов, манифест = заявка на capabilities (формат `<service>.<resource>.<action>`) + JSON-схема параметров + описание; исполнение только через Capability Gateway; регистрация и исполнение tools только через Gateway; песочница путей как в B9 (следует AI-01, не дублирует его) | P1 | COVERED by R-074/R-075 (v3.19.20, скиллы) |
-| R-103 | SKILLS-02 | Desktop Skills (Windows): скриншоты, OCR локальной моделью, перечисление окон, UIA-автоматизация (клики/ввод) с allowlist целевых приложений; чтение/запись буфера обмена как READ/WRITE-capabilities; каждое действие на экране — подтверждаемое capability | P2 | COVERED by R-085..R-089 (v3.19.22/26, screen) |
-| R-104 | SKILLS-03 | File Skills: чтение, поиск, сравнение и организация файлов проекта и пользовательских папок в границах guards.py-песочницы; никакого произвольного shell — только allowlist-операции как capabilities; symlink/reparse отклоняются | P1 | COVERED by R-075 (v3.19.20, file skills) |
-| R-105 | MCP-01 | drmAIcu как MCP-server: внешние IDE получают доступ к диагностике, состоянию обновлений, repos READ; только READ на первом этапе | P2 | COVERED by R-079 (v3.19.22, MCP-server) |
-| R-106 | MCP-02 | MCP-клиент: подключение внешних MCP-servers (fs, screen, browser, git), mapping tools → capabilities с классификацией доступа | P2 | COVERED by R-077/R-078 (v3.19.20, MCP-клиент) |
-
-Горизонт C — голос:
-
-|---|---|---|---|---|
-| R-107 | VOICE-01 | Локальный ASR: faster-whisper (или аналог) локально, выбор модели/языка, VRAM-учёт | P2 | DONE — волна 5 (lane27, issue #157, draft PR `vibe/lane27-offline-voice-r107-r108-df2011`) |
-| R-108 | VOICE-02 | Локальный TTS: Piper (или аналог) для голосовых ответов агента, выбор голоса, регулировка скорости, офлайн | P3 | DONE — волна 5 (lane27, issue #157, draft PR `vibe/lane27-offline-voice-r107-r108-df2011`) |
-| R-109 | VOICE-03 | Активация: push-to-talk в панели как обязательный минимум v1; wake-word (openWakeWord или аналог) — опция, отключаемая владельцем, с индикатором в UI | P3 | DONE — волна 6 (lane25, PR #168, issue #155; закрыт также issue #177) |
-| R-110 | VOICE-04 | Голосовой агентный цикл: речь → ASR → intent → структурированное действие через Gateway (AI-01) → подтверждение WRITE/CRITICAL голосом/на экране → исполнение → TTS-отчёт; полная корреляция в журнале; голос НЕ получает отдельный прямой путь, минуя Gateway | P2 | COVERED by R-082/R-084 (волна 5, triage v3.19.27) |
-
-Горизонт D — вайб-кодинг с роутингом моделей:
-
-|---|---|---|---|---|
-| R-111 | VIBE-01 | Мульти-модельный пайплайн: генерация варианта патча → локальная проверка (tsc/pytest по затронутой области) → судья (следует AI-03, не дублирует) → Применение в PATCHMASTER → превью → apply; смена модели/провайдера на любом шаге прозрачна и логируется | P1 | DONE — волна 7 (lane36, issue #178): pipeline вариантов → self-check (verdict) → judge; REST /api/vibe/pipeline/run; VibeTab режим pipeline |
-| R-112 | VIBE-02 | Роутинг по лимитам: автоматический перебор цепочки провайдеров при исчерпании daily/weekly квот (LIM-01), предпочтение локальным моделям, облако — после последнего локального лимита, с видимой пометкой приватности; роутинг моделей внутри одной задачи не меняет лимит — счётчик ведётся по провайдеру | P2 | COVERED by R-093 (v3.19.26, роутинг по задаче) |
-| R-113 | VIBE-03 | Контекст-сборщик вайб-задачи: только нужные файлы ROADMAP/HANDOFF/продуктовые документы (следует AI-04), чек-лист версионирования в промпт-пакете, защита от утечки секретов и персональных данных в промпт | P2 | DONE — волна 6 (lane30, issue #160, draft PR `vibe/lane30-context-r113-df2011`: core/context.py + api/routes_context.py, см. §13 LANE30-CONTEXT) |
-
-Горизонт E — зрелость экосистемы (только после стабилизации A–D):
-
-|---|---|---|---|---|
-| R-114 | ECOS-01 | OS-песочница для сторонних плагинов и скиллов (Windows AppContainer/restricted token, Linux namespaces/seccomp) с независимыми тестами запрета доступа к файлам и сети; отдельное решение вендора после аудита рисков | P3 | COVERED by core/sandbox (v3.19.19) |
-| R-115 | ECOS-02 | Локальная память агентов: RAG по docs/ и истории задач, embeddings локальной моделью, источник к каждой выборке виден пользователю, недоверенный текст не расширяет полномочия (≈ MEM-домен chatgpt, см. §12) | P3 | DONE (lane31 RAG-DOCS, issue #161, волна 6: core/rag + /api/rag/*, docs/RAG.md) |
-| R-116 | ECOS-03 | Marketplace скиллов — не раньше ECOS-01; по-popытке навязать утверждённому владельцу (ADR-07) | P3 | COVERED by R-062/R-063 (v3.19.19, маркетплейс) |
-
-Приёмка горизонта A (из источника): запрос при включённом no-cloud не покидает loopback (проверяется сетевым стеком, не чтением кода); исчерпание лимита переключает цепочку без ручного вмешательства и фиксируется в журнале; подтверждения WRITE/CRITICAL работают одинаково для любой модели и провайдера; в CI — только fake servers, без реальных сетевых вызовов.
+> Архив: см. `docs/ROADMAP_ARCHIVE.md` §9.
 
 ### 9.2 Домены, этапы и безопасность (источник: ROADMAP_chatgpt.md) — R-117..R-147
-- **Статус на v4.0.0 (30.11.2026):** §9.2 полностью закрыт — волны 6–8 (wave 8 = lane43..47, PR #195): домены R-117..R-126 DONE, этапы R-127/R-131 DONE, R-128..R-133 COVERED (дубли §8), R-134..R-136 + R-147 DONE, DoD R-137..R-146 — аудит DONE (`docs/DOD_AUDIT.md`). Остаток вне активного плана: архив §9.3 (R-148..R-161) + §12 открытые вопросы — решение владельца.
 
-Десять доменов (каждый — самостоятельная ось развития):
-
-|---|---|---|
-| R-117 | LOCAL | DONE — волна 7 (lane37, issue #179) |
-| R-118 | ROUTE | DONE — волна 7 (lane37, issue #179) |
-| R-119 | MEM | DONE — волна 7 (lane38, issue #180) |
-| R-120 | SKILL | DONE — волна 7 (lane37, issue #179) |
-| R-121 | MCP | Стандартизированный инструментальный слой (клиент + сервер) — DONE: волна 8 (lane43, issue #191): `core/mcp/domain.py` + `GET /api/mcp/domain/status` (read-only, без side-effects) + панель домена в McpTab |
-| R-122 | VIBE | DONE — волна 7 (lane38, issue #180) |
-| R-123 | OBS | DONE — волна 7 (lane38, issue #180) |
-| R-124 | VOICE | Голосовой интерфейс (push-to-talk в первую очередь, wake word позже) — DONE: волна 8 (lane44, issue #190): `core/voice/domain.py` + `GET /api/voice/domain/status` (backends/loop/e2e p50-p95/канал PTT/метрики) + панель VoiceTab |
-| R-125 | DESK | Понимание экрана и управление ПК — DONE: волна 8 (lane45, issue #192): `core/screen/domain.py` + `GET /api/screen/domain/status` (backends, VLM-tier, метаданные shot, gate-счётчики) + панель ScreenTab |
-| R-126 | AUTONOMY | BACKLOG — после волны 5 (triage v3.19.27, решение 2) — DONE: волна 8 (lane46, issue #194): `core/vibe/autonomy.py` + `GET /api/vibe/autonomy/status` (runs/лимиты/kill-switch/журнал) |
-
-Десять этапов реализации (последовательность, не фазы с датами):
-
-|---|---|---|
-| R-127 | Этап 0. Стабилизация | DONE — волна 6 (lane33, issue #163): doctor `core/doctor.py` + read-only `GET /api/doctor` (python/node/git/ollama, порты 8080/5173, права data/, размер dist/, версии; статусы ok/warn/error + рекомендации; бюджет ≤15 мин), `tests/test_doctor.py`; см. §13 LANE33-DOCTOR-E2E |
-| R-128 | Этап 1. Local AI Core | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
-| R-129 | Этап 2. Model Router | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
-| R-130 | Этап 3. Memory & Knowledge | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
-| R-131 | Этап 4. Skills | DONE — волна 6 (lane33, issue #163): набор 20 типовых e2e-задач `tests/test_e2e_typical_tasks.py` (REST без моков + fake-git-репо для repos.status; метрика ≥90% = 18/20, skip при отсутствии ollama/git); см. §13 LANE33-DOCTOR-E2E |
-| R-132 | Этап 5. MCP | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
-| R-133 | Этап 6. Vibe Coding | COVERED — дублирует закрытые §8 (R-069..R-115); детали в ROADMAP_ARCHIVE.md |
-| R-134 | Этап 7. Voice | PLANNED — волна 7 (triage v3.19.29, решение владельца) — DONE: волна 8 (lane44, issue #190): доменный статус voice + PTT-индикация в UI |
-| R-135 | Этап 8. Desktop Agent | PLANNED — волна 7 (triage v3.19.29, решение владельца) — DONE: волна 8 (lane45, issue #192): доменный статус computer-use + панель в ScreenTab |
-| R-136 | Этап 9. Автономные сценарии | PLANNED — волна 7 (triage v3.19.29, решение владельца) — DONE: волна 8 (lane46, issue #194): сводка сценариев по mode в `GET /api/vibe/autonomy/status` |
-
-Критерии готовности каждой initiatives (10 полей, из §9 источника):
-
-|---|---|
-| R-137 | Problem — какую проблему решает |
-| R-138 | Scope — что входит в первую версию |
-| R-139 | Dependencies — необходимые компоненты и контракты |
-| R-140 | Security — требуемые права и локальные проверки |
-| R-141 | Acceptance Criteria — наблюдаемые критерии завершения |
-| R-142 | Tests — unit, integration, regression и security-тесты по параметрам |
-| R-143 | Observability — новые события и метрики |
-| R-144 | Failure Modes — поведение при отказе runtime/модели/сети/инструмента |
-| R-145 | Rollback — отключение или откат функции |
-| R-146 | User Approval — действия, требующие участия пользователя |
-
-- **Статус (R-137..R-146):** DONE (аудит) — волна 8 (lane47, issue #193): `docs/DOD_AUDIT.md` (матрица lane × 10 полей DoD) + `tests/test_dod_audit.py`.
-
-Безопасность (модель уровней, из §7 источника) — применяется ко всем доменам:
-
-#### R-147 · Безопасность: READ/WRITE/CRITICAL + обязательные свойства
-
-- **Статус:** DONE — волна 8 (lane46, issue #194): deny-by-default для unknown permissions (`classify_permission` → CRITICAL, `guards.unknown_permission_guard`), `GET /api/security/permissions` (политика + pending confirmations, redacted), аудит в `core/audit`.
-- **Суть:** READ — чтение разрешённых данных/просмотр/поиск (разрешено только в scopes); WRITE — изменение файлов и данных (подтверждение + узкая политика); CRITICAL — удаление, необратимые операции, внешняя отправка, системные изменения (отдельное явное подтверждение). Точная классификация должна соответствовать существующей модели безопасности.
-- **Обязательные свойства:** deny-by-default для новых инструментов; минимальные полноценные разрешения; проверка scopes на стороне Gateway, не только в UI; отдельное подтверждение опасных действий; аудит агента и инструментов; защита от prompt injection в документах, страницах, результатах инструментов; ограничения доступа к файловой системе; изоляция выполнения кода и команд; безопасная обработка секретов; запрет неявного cloud fallback; возможность остановки; тесты разрешённых и повышенных прав.
-
-Критерии успеха продукта (из §11 источника): работа с локальными моделями как с управляемым набором специализаций; автоматический выбор модели по типу задачи; локальные документы и код без облака; создание и запуск Skills; MCP-инструменты через контролируемый шлюз; агент мультиагентную работу на проектом; действия видны онлайн; diff, тесты и артефакты при изменениях; управление системой голосом; работа на экране и контроль пользователя при опасных действиях; переключение облачных моделей только по выбранным правилам и бюджету. Главный критерий — не количество моделей, а надёжность: drmAIcu помогает завершить реальные задачи при сохранении приватности, контроля и предсказуемости.
-
+> Архив: см. `docs/ROADMAP_ARCHIVE.md` §9.
 
 ### 9.4 Дальнейший план v4.1+ (30.11.2026) — по важности (P0..P3) и скорости внедрения
 
@@ -473,6 +263,8 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 - R-073 (LOC-06): встроенный llama.cpp — DEFERRED до доказательства потребности реестром R-072. Обновлено 30.11.2026 (решение владельца): делаем — внешний llama-server (lane32, R-073) + embedded-проба llama-cpp-python (`embedded_available`), видимость в /api/providers/availability.
 
 ## 13. История решений (журнал, append-only)
+
+> **ЗАМОРОЖЕНО (P4):** журнал переехал в `data/roadmap/journal.jsonl` (рендер — `docs/ROADMAP_JOURNAL.md`). Новые записи — только в journal; эта секция больше не редактируется.
 
 | Запись | Дата | Решение |
 |---|---|---|

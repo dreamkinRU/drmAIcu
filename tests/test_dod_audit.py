@@ -61,12 +61,14 @@ def test_dod_audit_covers_all_journal_lanes():
 
 
 def test_roadmap_92_wave8_done():
+    # P4: §9.1/§9.2 вынесены в ROADMAP_ARCHIVE.md — проверяем там (как test_docs_hygiene для §3.3–3.6)
+    arch = io.open(ROOT / 'docs' / 'ROADMAP_ARCHIVE.md', encoding='utf-8', newline='').read()
     text = _roadmap()
     for rid in ('R-121', 'R-124', 'R-125', 'R-126', 'R-134', 'R-135', 'R-136'):
-        row = next((ln for ln in text.split('\n') if ln.startswith('| %s |' % rid)), '')
-        assert row and 'DONE' in row, '§9.2: %s не DONE' % rid
-    assert re.search(r'Статус:\*\* DONE.*R-147|R-147.*DONE', text), '§9.2: R-147 не DONE'
-    assert 'DONE (аудит)' in text, '§9.2: R-137..R-146 не отмечены как аудит'
+        row = next((ln for ln in arch.split('\n') if ln.startswith('| %s |' % rid)), '')
+        assert row and 'DONE' in row, '§9.2 (архив): %s не DONE' % rid
+    assert re.search(r'Статус:\*\* DONE.*R-147|R-147.*DONE', arch), '§9.2 (архив): R-147 не DONE'
+    assert 'DONE (аудит)' in arch, '§9.2 (архив): R-137..R-146 не отмечены как аудит'
 
 
 def test_lane43_47_test_files_exist():

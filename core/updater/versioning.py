@@ -134,6 +134,32 @@ def roadmap_append_release(text, version, day):
     return text.replace(sec, '\n'.join(lines), 1), True
 
 
+def journal_source(root):
+    """Текущий source журнала ('md' по умолчанию; любой сбой → 'md', fail-safe)."""
+    try:
+        from core import roadmap_journal as rj
+        return rj.load_config(root).get('journal_source', 'md')
+    except Exception:
+        return 'md'
+
+
+def journal_append_release_safe(root, version, day):
+    """P2/P5: append RELEASE-<ver> в data/roadmap/journal.jsonl.
+
+    Пишет при journal_source='jsonl' (cutover) или при shadow=true (dual-write).
+    Best-effort: journal никогда не ломает релиз.
+    """
+    try:
+        from core import roadmap_journal as rj
+        cfg = rj.load_config(root)
+        if cfg.get('journal_source') == 'jsonl' or cfg.get('shadow'):
+            rj.append_release(root, version=version, date=day, summary='Релиз v%s' % version)
+            return True
+    except Exception:
+        return False
+    return False
+
+
 def apply_version(root, new_version, day=None):
     """Атомарно обновляет все файлы версии. Возвращает список изменённых файлов."""
     if not re.fullmatch(r'\d+\.\d+\.\d+', new_version):
@@ -151,8 +177,10 @@ def apply_version(root, new_version, day=None):
         if ch:
             _write(root, rel, text)
             changed.append(rel)
-    text, ch = roadmap_append_release(_read(root, ROADMAP), new_version, day)
-    if ch:
-        _write(root, ROADMAP, text)
-        changed.append(ROADMAP)
+    if journal_source(root) != 'jsonl':  # P5 cutover: при jsonl §13 md заморожена и не пишется
+        text, ch = roadmap_append_release(_read(root, ROADMAP), new_version, day)
+        if ch:
+            _write(root, ROADMAP, text)
+            changed.append(ROADMAP)
+    journal_append_release_safe(root, new_version, day)  # P2 dual-write / P5 jsonl-only
     return changed

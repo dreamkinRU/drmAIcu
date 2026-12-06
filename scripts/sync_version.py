@@ -43,6 +43,26 @@ def auto():
     return 0
 
 
+def journal_drift(root, v):
+    """P2 shadow-check: если journal.jsonl существует — RELEASE-<v> обязан быть и в нём,
+    и каждый journal-id обязан существовать в §13 md (pre-cutover инвариант эквивалентности)."""
+    import os as _os
+    from core import roadmap_journal as rj
+    drift = []
+    jpath = _os.path.join(root, rj.JOURNAL_FILE)
+    if not _os.path.exists(jpath):
+        return drift
+    if not rj.has_record(root, 'RELEASE-%s' % v):
+        drift.append(rj.JOURNAL_FILE + ' (shadow: нет RELEASE-%s)' % v)
+    sec13 = versioning.roadmap_sec13(versioning._read(root, versioning.ROADMAP))
+    md_ids = {ln.split('|')[1].strip() for ln in sec13.split('\n') if ln.startswith('|') and len(ln.split('|')) > 1}
+    for rec in rj.read_records(root):
+        if rec.get('id') not in md_ids:
+            drift.append('%s: id %s нет в §13 md' % (rj.JOURNAL_FILE, rec.get('id')))
+            break
+    return drift
+
+
 def check():
     v = versioning.read_base(ROOT)[0]
     drift = []
@@ -55,6 +75,7 @@ def check():
             drift.append(rel)
     if ('| RELEASE-%s |' % v) not in versioning.roadmap_sec13(versioning._read(ROOT, versioning.ROADMAP)):
         drift.append(versioning.ROADMAP + ' §13')
+    drift += journal_drift(ROOT, v)
     if drift:
         print('DRIFT: %s not in sync with version.py=%s; run: python scripts/sync_version.py --auto' % (', '.join(drift), v))
         return 1

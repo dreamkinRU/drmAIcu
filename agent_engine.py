@@ -1633,9 +1633,10 @@ ANSWER (code only):"""
 # --- AI-04 (R-021): bootstrap-документы агента (allowlist, read-only) ---
 
 BOOTSTRAP_DOCS = {
-    'ROADMAP': 'docs/ROADMAP.md',
+    'ROADMAP': 'docs/ROADMAP_CONSOLIDATED.md',  # P7: живой план вместо deprecated ROADMAP.md
     'HANDOFF': 'docs/HANDOFF.md',
 }
+BOOTSTRAP_VIRTUAL = {'JOURNAL': 'data/roadmap/journal.jsonl'}  # P7: рендер из журнала, не сырой файл
 
 BOOTSTRAP_MAX_CHARS = 12000
 
@@ -1644,9 +1645,21 @@ def read_bootstrap_doc(name, max_chars: int = 4000) -> Dict:
     """Read-only чтение bootstrap-документа из allowlist BOOTSTRAP_DOCS (safe_path, внутри BASE)."""
     from patch_engine import safe_path, read_text
     key = str(name or '').strip().upper()
+    if key in BOOTSTRAP_VIRTUAL:  # P7: summary журнала (journal.jsonl или §13), не сырой файл
+        from core import roadmap_journal as rj
+        rel = BOOTSTRAP_VIRTUAL[key]
+        try:
+            txt = rj.recent_records_markdown(None, limit=30)
+        except Exception as exc:
+            return {'doc': key, 'path': rel, 'error': 'journal_unavailable: %s' % str(exc)[:120]}
+        marker = '\n... [обрезано по max_chars]'
+        truncated = len(txt) > max_chars
+        if truncated:
+            txt = txt[:max(0, max_chars - len(marker))] + marker
+        return {'doc': key, 'path': rel, 'chars': len(txt), 'truncated': truncated, 'content': txt}
     rel = BOOTSTRAP_DOCS.get(key)
     if rel is None:
-        return {'doc': key, 'error': 'unknown bootstrap doc (allowlist: %s)' % ', '.join(sorted(BOOTSTRAP_DOCS))}
+        return {'doc': key, 'error': 'unknown bootstrap doc (allowlist: %s)' % ', '.join(sorted(BOOTSTRAP_DOCS) + sorted(BOOTSTRAP_VIRTUAL))}
     fp = safe_path(rel)
     if not fp or not os.path.isfile(fp):
         return {'doc': key, 'error': 'not found: %s' % rel}
