@@ -135,8 +135,10 @@ def test_render_markdown_golden(tmp_path):
     assert 'релиз \\| v' in md  # pipe экранирован
 
 
-def test_module_not_wired_into_runtime():
-    """P0: versioning/sync_version не импортируют roadmap_journal (подключение на P2)."""
-    for name in ('core/updater/versioning.py', 'scripts/sync_version.py'):
-        text = io.open(ROOT / name, encoding='utf-8', newline='').read()
-        assert 'roadmap_journal' not in text, name
+def test_journal_source_default_is_md():
+    """P2: dual-write включён только при shadow=true, а source по умолчанию — md (безопасный дефолт)."""
+    assert rj.DEFAULT_CONFIG['journal_source'] == 'md'
+    assert rj.DEFAULT_CONFIG['shadow'] is True
+    text = io.open(ROOT / 'core' / 'updater' / 'versioning.py', encoding='utf-8', newline='').read()
+    assert 'journal_append_release_safe' in text  # P2 wiring есть...
+    assert 'if cfg.get' in text and "'shadow'" in text  # ...но gated на shadow

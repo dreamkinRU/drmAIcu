@@ -134,6 +134,22 @@ def roadmap_append_release(text, version, day):
     return text.replace(sec, '\n'.join(lines), 1), True
 
 
+def journal_append_release_safe(root, version, day):
+    """P2 dual-write: append RELEASE-<ver> в data/roadmap/journal.jsonl при shadow=true.
+
+    Best-effort: journal никогда не ломает релиз (md остаётся source of truth до P4).
+    """
+    try:
+        from core import roadmap_journal as rj
+        cfg = rj.load_config(root)
+        if cfg.get('shadow'):
+            rj.append_release(root, version=version, date=day, summary='Релиз v%s (dual-write)' % version)
+            return True
+    except Exception:
+        return False
+    return False
+
+
 def apply_version(root, new_version, day=None):
     """Атомарно обновляет все файлы версии. Возвращает список изменённых файлов."""
     if not re.fullmatch(r'\d+\.\d+\.\d+', new_version):
@@ -155,4 +171,5 @@ def apply_version(root, new_version, day=None):
     if ch:
         _write(root, ROADMAP, text)
         changed.append(ROADMAP)
+    journal_append_release_safe(root, new_version, day)  # P2 dual-write, shadow-gated
     return changed
