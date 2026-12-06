@@ -622,6 +622,7 @@ _MD_LIST_DESC = {
     'README.md': 'Обзор проекта',
     'docs/ROADMAP_CONSOLIDATED.md': 'Актуальный план развития — начать здесь',
     'docs/ROADMAP_ARCHIVE.md': 'Выполненные фазы roadmap (архив)',
+    'docs/ROADMAP_JOURNAL.md': 'Журнал релизов и волн (сгенерировано из data/roadmap/journal.jsonl)',
     'docs/HANDOFF.md': 'Правила передачи работы между агентами',
     'docs/ARCHITECTURE.md': 'Архитектура системы, эндпоинты, безопасность',
     'docs/USER_GUIDE.md': 'Руководство пользователя и форматы патчей',
