@@ -31,6 +31,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - id: scope
         shell: bash
         run: |
@@ -63,7 +66,9 @@ jobs:
           if [ "$MODE" = "full" ]; then
             echo "mode=full" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1,2,3,4,5,6,7,8,9,10]}" >> "$GITHUB_OUTPUT"
+            # Шардинг по предвычисленным спискам файлов: каждый шард гоняет только свои
+            # test_*.py и не платит за full collection всего tests/ (было: --splits/--group).
+            python scripts/ci_shard_matrix.py >> "$GITHUB_OUTPUT"
           elif [ "$MODE" = "frontend" ]; then
             echo "mode=frontend" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
@@ -89,20 +94,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          # pip-кэш общий между всеми шардами: wheels скачиваются один раз и переиспользуются
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            ci-constraints.txt
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt -c ci-constraints.txt
-          pip install -c ci-constraints.txt pytest pyflakes pytest-split
+          pip install -c ci-constraints.txt pytest pyflakes
       - name: Docs-only gate (docs/md-only PR, CI-03 path-filter)
         if: needs.change-scope.outputs.mode == 'docs-only'
         run: python -m pytest tests/test_docs_hygiene.py tests/test_docs_api.py -v
       - name: Frontend-only gate (src/-only PR, CI-03 path-filter)
         if: needs.change-scope.outputs.mode == 'frontend'
         run: python -m pytest tests/test_shell_layout_ui.py tests/test_agents_ui.py tests/test_failover_ui.py tests/test_sandbox_ui.py tests/test_docs_hygiene.py tests/test_docs_api.py tests/test_docs_version_sync.py tests/test_dod_audit.py -v
-      - name: Run tests (full suite, shard ${{ matrix.shard }}/10)
+      - name: Run tests (shard ${{ matrix.shard }}/10 — precomputed file list)
         if: needs.change-scope.outputs.mode == 'full'
-        run: python -m pytest tests -v --splits 10 --group ${{ matrix.shard }}
+        run: python -m pytest ${{ matrix.files }} -v
 
   # CI-02 (R-028): интеграционные/e2e API-тесты. Slim-deps без nicegui: сам тест собирает
   # FastAPI-приложение в fixtures и не импортирует main.py (см. tests/test_e2e_api.py).
