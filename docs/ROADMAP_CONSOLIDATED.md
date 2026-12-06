@@ -70,6 +70,7 @@
 | ADR-14 | Hybrid local ASR: faster-whisper medium для потока (low-latency, low-VRAM) + large-v3 для финальной транскрипции сложных запросов + cloud fallback (Groq Whisper) при overload | PROPOSED; VOICE-01 в Phase B |
 | ADR-15 | Append-only ROADMAP: новые редакции добавляют разделы и ID, не переписывая существующие; документ растёт, navigation index обязателен в шапке | PROPOSED; применяется с редакции 3.0 |
 | ADR-16 | Cloud quota tracking & failover chain: трекинг дневных/недельных лимитов free-tier по провайдерам (Groq/OpenRouter/Together/HF/Gemini free) с auto-refresh; цепочка local → cloud free → cloud paid | PROPOSED; LLM-ROUTER-02/03 в Phase C |
+| ADR-17 | Conflict resolution при merge PR: авто для C0/C1 (rebase + гейты), владелец для C2 (одна сущность, разная семантика); ручной резолв — окно в стиле GitHub с выбором варианта hunks и коммита; источник решений — ADR/journal/CHANGELOG; см. `docs/ADR/17-conflict-resolution.md` | PROPOSED; триггер — PR #358 vs #366 (UpdateMasterPanel.tsx) |
 
 ### 2.2. Детализация ADR-09..16 (поля: решение / обоснование / риски / mitigation / статус)
 
