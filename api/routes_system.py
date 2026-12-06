@@ -63,7 +63,9 @@ def s_status():
 @router.get('/api/version')
 def s_version():
     # Оболочка (Header) берёт версию отсюда — единый источник version.py (B68), без хардкода в UI.
-    return JSONResponse({'success': True, 'version': _VER})
+    # last_pr — номер последнего PR, влитого в локальный HEAD (merge/squash); None при ручных коммитах (UI покажет #manual).
+    from core.updater.manager import last_merged_pr
+    return JSONResponse({'success': True, 'version': _VER, 'last_pr': last_merged_pr('HEAD')})
 
 
 @router.get('/api/logs')

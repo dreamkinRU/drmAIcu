@@ -29,6 +29,7 @@ export interface UiPrefs {
   restartWaitTimeoutSec: number;
   resourcesPollSec: number;
   logsPollSec: number;
+  otpPollSec: number;
   logsTailLines: number;
   blocks: UiBlocks;
 }
@@ -47,6 +48,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   restartWaitTimeoutSec: 300,
   resourcesPollSec: 30,
   logsPollSec: 30,
+  otpPollSec: 30,
   logsTailLines: 200,
   blocks: {
     rail: true,
@@ -83,6 +85,7 @@ function loadPrefs(): UiPrefs {
       ['restartWaitTimeoutSec', 60, 900],
       ['resourcesPollSec', 5, 300],
       ['logsPollSec', 5, 300],
+      ['otpPollSec', 5, 300],
       ['logsTailLines', 50, 2000],
     ];
     for (const [key, lo, hi] of ranges) {

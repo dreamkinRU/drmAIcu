@@ -5,7 +5,7 @@ import PrivacyBadge from './PrivacyBadge';
 import OtpBadge from './OtpBadge';
 import MicBadge from './MicBadge';
 import OtpRequestsPopover from './OtpRequestsPopover';
-import { POLL_INTERVALS } from '../../utils/constants';
+import { usePoll } from '../../utils/poll';
 import { t } from '../../i18n';
 import { fetchOtpPending, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
 import { usePrefs } from '../../utils/prefs';
@@ -26,6 +26,7 @@ interface HeaderProps {
   incomingBusy: boolean;
   applyingPatch: boolean;
   lastCheckAt: number | null;
+  checkIntervalMs: number;
   setActiveTab: (tab: TabId) => void;
   onIncomingUpdate: () => void;
 }
@@ -113,13 +114,13 @@ function DiskCluster() {
 export default function Header(props: HeaderProps) {
   const {
     activeTab, version, remoteVersion, openPrs, updateAvailable, frontendStale, onRebuildFrontend, rebuildingFrontend, rebuildResult, onSkipVersion, actionsCount,
-    incomingBusy, applyingPatch, lastCheckAt, setActiveTab, onIncomingUpdate,
+    incomingBusy, applyingPatch, lastCheckAt, checkIntervalMs, setActiveTab, onIncomingUpdate,
   } = props;
   const prefs = usePrefs();
   const tabLabel = t('tab.' + activeTab);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 200);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);  // было 200ms: лишние перерендеры шапки ради дуги
     return () => window.clearInterval(id);
   }, []);
   const [otpPending, setOtpPending] = useState<OtpPendingEntry[]>([]);
@@ -131,21 +132,10 @@ export default function Header(props: HeaderProps) {
     setOtpPending(prev => (entries.length > 0 || diag?.listed ? entries : prev));
     setOtpDiag(diag);
   }, []);
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      const { entries, diag } = await fetchOtpPending();
-      if (alive) {
-        setOtpPending(prev => (entries.length > 0 || diag?.listed ? entries : prev));
-        setOtpDiag(diag);
-      }
-    };
-    void load();
-    const id = window.setInterval(() => void load(), POLL_INTERVALS.UPDATE_CHECK);
-    return () => { alive = false; window.clearInterval(id); };
-  }, []);
+  // OTP-опрос — управляемый параметр prefs.otpPollSec (был хардкод 3333ms); usePoll паузит опрос на скрытой вкладке.
+  usePoll(() => { void loadOtpPending(); }, prefs.otpPollSec * 1000);
   const checkFrac = lastCheckAt
-    ? Math.min(1, Math.max(0, (now - lastCheckAt) / POLL_INTERVALS.UPDATE_CHECK))
+    ? Math.min(1, Math.max(0, (now - lastCheckAt) / checkIntervalMs))
     : 0;
   const updateCase = Boolean(updateAvailable && remoteVersion);
   const showUpdateBadge = prefs.blocks.headerUpdate && (updateCase || frontendStale);

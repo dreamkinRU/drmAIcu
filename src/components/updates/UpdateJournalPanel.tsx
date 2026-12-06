@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { MergedPr, UpdateEnvStep, UpdateHistoryRecord, UpdateJournal, UpdateJournalEvent } from '../../types';
-import { cleanCommandOutput, formatDate, hasNpmWarnings, journalStepLabel, mergedPrsFromCommits, updateStateLabel } from '../tabs/updatePresentation';
+import { cleanCommandOutput, fmtVerPr, formatDate, hasNpmWarnings, journalStepLabel, mergedPrsFromCommits, updateStateLabel } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
 
 type FeedTone = 'event' | 'pr' | 'env-ok' | 'env-fail' | 'patch' | 'error';
@@ -74,8 +74,14 @@ export default function UpdateJournalPanel({
       if (live?.id && rec.id && rec.id === live.id) return;
       const started = rec.created_at || rec.started_at || '';
       const t0 = started ? Date.parse(started) : 0;
+      const prFor = (head?: string | null): number | null => {
+        if (!head) return null;
+        const h = head.slice(0, 12);
+        const hit = (mergedPrs || []).find(p => p.sha && (p.sha === h || head.startsWith(p.sha) || p.sha.startsWith(h)));
+        return typeof hit?.number === 'number' ? hit.number : null;
+      };
       const versionArrow = rec.current_version && rec.target_version && rec.current_version !== rec.target_version
-        ? ` · v${rec.current_version} → v${rec.target_version}`
+        ? ` · ${fmtVerPr(rec.current_version, prFor(rec.old_head))} → ${fmtVerPr(rec.target_version, prFor(rec.new_head || rec.remote_head))}`
         : '';
       out.push({
         key: `h-${rec.id || started || out.length}`,
