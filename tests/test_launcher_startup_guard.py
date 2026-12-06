@@ -161,3 +161,16 @@ def test_core_binds_port_before_engine_warmup():
     src = io.open(os.path.join(ROOT, "main.py"), encoding="utf-8").read()
     assert "threading.Thread(target=get_engine" in src, "прогрев движка обязан идти вне старта порта"
     assert "ui.timer(0.1, load_models, once=True)" in src, "опрос Ollama не должен блокировать старт панели"
+
+
+def test_core_and_ui_have_port_precheck():
+    """Регрессия: занятый порт ронял ui.run/uvicorn proactor AssertionError → core не поднимался,
+    прокси 5173 отвечал 503 «Core unavailable». Pre-bind check с понятным выходом (SystemExit 2)."""
+    import io
+    main_src = io.open(os.path.join(ROOT, "main.py"), encoding="utf-8", newline="").read()
+    ui_src = io.open(os.path.join(ROOT, "frontend_server.py"), encoding="utf-8", newline="").read()
+    assert "_s.bind(('127.0.0.1', 8080))" in main_src and "PORT 8080 BUSY" in main_src
+    assert "_s.bind(('127.0.0.1', 5173))" in ui_src and "PORT 5173 BUSY" in ui_src
+    # без SO_REUSEADDR: на Windows он позволил бы отбить занятый порт у чужого процесса
+    for src in (main_src, ui_src):
+        assert "setsockopt" not in src  # без SO_REUSEADDR: на Windows он позволил бы отбить занятый порт

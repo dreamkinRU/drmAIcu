@@ -138,7 +138,15 @@ def create_app(directory, resync_source=None):
 
 
 if __name__ == "__main__":
+    import socket as _socket
     import uvicorn
+    # Pre-bind check: занятый 5173 (зомби) раньше ронял uvicorn с нечитаемой ошибкой проктора.
+    with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as _s:
+        try:
+            _s.bind(('127.0.0.1', 5173))
+        except OSError as exc:
+            logging.getLogger(__name__).error("PORT 5173 BUSY (%s) — другой экземпляр UI держит порт; выход." % exc)
+            raise SystemExit(2)
     # Per-process snapshot keeps the active UI available during rebuild; ResyncStaticFiles
     # hot-swaps to the freshly built dist/ once it is stable, so the panel picks up a new
     # UI after an update even if only the backend process was restarted.

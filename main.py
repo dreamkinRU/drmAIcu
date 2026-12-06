@@ -147,6 +147,15 @@ if __name__ in {'__main__', '__mp_main__'}:
             pass
     # Прогрев движка не блокирует запуск: порт 8080 и `GET /api/version` поднимаются первыми,
     # поэтому watchdog видит готовность через 2 s, а не после инициализации движка.
+    # Pre-bind check: занятый порт (зомби-экземпляр) раньше ронял ui.run с proactor AssertionError
+    # вместо понятной ошибки — core не поднимался, а прокси 5173 отвечал 503 «Core unavailable».
+    import socket as _socket
+    with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as _s:
+        try:
+            _s.bind(('127.0.0.1', 8080))  # без SO_REUSEADDR: на Windows он позволяет отбить занятый порт
+        except OSError as exc:
+            log('PORT 8080 BUSY (%s) — другой экземпляр core держит порт; выход, watchdog зачистит.' % exc, 'ERROR')
+            raise SystemExit(2)
     threading.Thread(target=get_engine, name='core-warmup', daemon=True).start()
     create_ui()
     ui.run(title='drmAIcu Core', host='127.0.0.1', port=8080, reload=False, show=False, access_log=False, use_colors=False)
