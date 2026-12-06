@@ -144,7 +144,9 @@ export default function UpdateHeader({
     setMergeBusy(null);
     let msg: string;
     if (!res?.success) {
-      msg = `✗ ${res?.error || t('shell.mergeFailed')}`;
+      msg = res
+        ? `✗ ${res.error || t('shell.mergeFailed')}${res.code ? ` [${res.code}]` : ''}`
+        : `✗ ${t('shell.mergeNoResponse')}`;
     } else if (res.already_merged) {
       // повторный залив: PR уже в main — сразу уходим на применение обновления, без ручного клика
       msg = `ℹ ${res.note || `PR #${res.number} уже залит`}`;

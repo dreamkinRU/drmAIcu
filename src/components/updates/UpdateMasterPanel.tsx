@@ -53,7 +53,13 @@ export default function UpdateMasterPanel({
     setMergeMsg('');
     const res = await mergePr(number);  // POST /api/updates/merge-pr (был мёртвый /api/updates/merge -> 404 в тихий catch)
     setMergeBusy(null);
-    setMergeMsg(res?.success ? `\u2713 #${res.number} ${res.note || '\u0432 main'}` : `\u2717 ${res?.error || 'merge failed'}`);
+    setMergeMsg(
+      res?.success
+        ? `\u2713 #${res.number} ${res.note || '\u0432 main'}`
+        : res
+          ? `\u2717 ${res.error || 'merge failed'}${res.code ? ` [${res.code}]` : ''}`
+          : '\u2717 нет ответа от API (сеть/прокси)'
+    );
   };
 
   return (
