@@ -79,7 +79,7 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         </div>
       )}
 
-      <UpdateHistorySection history={wiz.history} copyStatus={wiz.copyStatus} onCopy={item => void wiz.copyReport(item)} />
+      <UpdateHistorySection history={wiz.history} mergedPrs={wiz.versions?.merged_prs ?? null} copyStatus={wiz.copyStatus} onCopy={item => void wiz.copyReport(item)} />
 
       <p className="text-xs text-gray-600">Безопасность: обновление разрешено только из официального HTTPS-репозитория drmAIcu. Журнал хранится локально в data/updater. Резервные refs называются вручную и не удаляются автоматически.</p>
     </div>

@@ -764,6 +764,42 @@ def _merged_prs(limit=12):
     return prs
 
 
+_LAST_PR_CACHE = {}
+_LAST_PR_TTL = 15.0
+
+
+def _last_pr_for_ref(ref):
+    """Номер последнего PR, влитого в ref: merge-коммит 'Merge pull request #N' или
+    squash-суффикс '(#N)' в title. None если в ref только ручные коммиты (rebase/direct push).
+    Read-only, кэш по ref, never raises."""
+    now = time.monotonic()
+    hit = _LAST_PR_CACHE.get(ref)
+    if hit is not None and (now - hit[0]) < _LAST_PR_TTL:
+        return hit[1]
+    value = None
+    try:
+        out = _git_ok(["log", "-n", "30", "--format=%s", ref], timeout=10)
+        for line in out.splitlines():
+            subject = line.strip()
+            if not subject:
+                continue
+            m = re.search(r"[Mm]erge (?:PR|pull request) #(\d+)", subject)
+            if not m:
+                m = re.search(r"\(#(\d+)\)\s*$", subject)
+            if m:
+                value = int(m.group(1))
+                break
+    except Exception:
+        value = None
+    _LAST_PR_CACHE[ref] = (now, value)
+    return value
+
+
+def last_merged_pr(ref="HEAD"):
+    """Public read-only: последний PR в ref (для /api/version); None при ручных коммитах."""
+    return _last_pr_for_ref(ref)
+
+
 def _dirty_count():
     """Local-only: uncommitted changes count (git status --porcelain); None on any error."""
     try:
@@ -1553,6 +1589,10 @@ class UpdateManager:
             "running": installed or RUNNING_VERSION,
             "installed": installed,
             "cached_remote": cached_remote,
+            "last_pr": {
+                "installed": _last_pr_for_ref("HEAD"),
+                "remote": _last_pr_for_ref("refs/remotes/origin/main"),
+            },
             "frontend": _frontend_facts(),
             "unpushed": _unpushed_commits(),
             "behind": _behind_commits(),
