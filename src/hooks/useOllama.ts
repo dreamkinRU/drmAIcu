@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Provider } from '../types';
-import { initialProviders, POLL_INTERVALS } from '../utils/constants';
+import { initialProviders } from '../utils/constants';
+import { getPrefs } from '../utils/prefs';
 import { usePoll } from '../utils/poll';
 import { checkOllama as checkOllamaApi, loadInstalledModels as loadInstalledModelsApi, pullModel as pullModelApi } from '../services/api';
 import { OllamaModel } from '../types';
@@ -75,8 +76,8 @@ export function useOllama(enabled = true) {
     checkOllama();
     loadInstalledModels();
   }, [ollamaUrl]);
-  usePoll(() => { void checkOllama(); }, POLL_INTERVALS.OLLAMA, enabled);
-  usePoll(() => { void loadInstalledModels(); }, POLL_INTERVALS.MODELS, enabled);
+  usePoll(() => { void checkOllama(); }, getPrefs().ollamaPollSec * 1000, enabled);
+  usePoll(() => { void loadInstalledModels(); }, getPrefs().modelsPollSec * 1000, enabled);
 
   const totalRam = ollamaProcesses.reduce((s, m) => s + m.size, 0);
   const totalVram = ollamaProcesses.reduce((s, m) => s + m.vram, 0);

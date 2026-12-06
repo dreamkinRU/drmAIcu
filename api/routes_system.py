@@ -778,6 +778,27 @@ async def s_mic_level_set(request: Request):
         return JSONResponse({'success': False, 'code': 'internal_error', 'error': str(e)}, status_code=500)
 
 
+@router.get('/api/system/diagnose')
+def s_diagnose(request: Request):
+    """One-shot диагностика процессов/портов (scripts/diagnose-processes.ps1, #353); read-only, без lock."""
+    try:
+        check_local_browser_request(request, require_origin=False)
+    except GuardRejected as e:
+        return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    script = os.path.join(BASE, 'scripts', 'diagnose-processes.ps1')
+    if sys.platform != 'win32' or not os.path.isfile(script):
+        return JSONResponse({'success': False, 'code': 'not_windows', 'error': 'diagnose-processes.ps1 доступен только на Windows.'}, status_code=409)
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script],
+                           capture_output=True, timeout=60, creationflags=0x08000000 if sys.platform == 'win32' else 0)
+        text = _decode_console_bytes(r.stdout) + _decode_console_bytes(r.stderr)
+        code = r.returncode
+    except Exception as e:
+        return JSONResponse({'success': False, 'code': 'run_failed', 'error': str(e)}, status_code=500)
+    tail = '\n'.join((text or '').splitlines()[-120:])
+    return JSONResponse({'success': code == 0, 'code': 'ok' if code == 0 else 'exit_%s' % code, 'output': tail})
+
+
 @router.get('/api/system/resources')
 def s_sys_resources():
     now = time.time()

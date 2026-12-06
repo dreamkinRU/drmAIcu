@@ -17,7 +17,6 @@ import {
   uninstallPlugin,
   putPluginPermissions,
 } from '../services/plugins';
-import { POLL_INTERVALS } from '../utils/constants';
 import { usePanelsSnapshot } from './usePanelsSnapshot';
 
 // ANTI-JITTER: обновляем состояние только если данные реально изменились —

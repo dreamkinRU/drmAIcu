@@ -191,6 +191,11 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
               <NumberSetting label={t('settings.logsPollSec')} value={prefs.logsPollSec} min={5} max={300} onCommit={v => updatePrefs({ logsPollSec: v })} />
               <NumberSetting label={t('settings.otpPollSec')} value={prefs.otpPollSec} min={5} max={300} onCommit={v => updatePrefs({ otpPollSec: v })} />
               <NumberSetting label={t('settings.logsTailLines')} value={prefs.logsTailLines} min={50} max={2000} onCommit={v => updatePrefs({ logsTailLines: v })} />
+              <NumberSetting label={t('settings.pluginsPollSec')} value={prefs.pluginsPollSec} min={5} max={300} onCommit={v => updatePrefs({ pluginsPollSec: v })} />
+              <NumberSetting label={t('settings.ollamaPollSec')} value={prefs.ollamaPollSec} min={5} max={300} onCommit={v => updatePrefs({ ollamaPollSec: v })} />
+              <NumberSetting label={t('settings.modelsPollSec')} value={prefs.modelsPollSec} min={5} max={300} onCommit={v => updatePrefs({ modelsPollSec: v })} />
+              <NumberSetting label={t('settings.domainStatusPollSec')} value={prefs.domainStatusPollSec} min={5} max={300} onCommit={v => updatePrefs({ domainStatusPollSec: v })} />
+              <NumberSetting label={t('settings.obsSummaryPollSec')} value={prefs.obsSummaryPollSec} min={5} max={300} onCommit={v => updatePrefs({ obsSummaryPollSec: v })} />
               <NumberSetting
                 label={t('settings.mergedPrCacheSec')}
                 value={mergedPrCacheSec}

@@ -49,3 +49,27 @@
 Никаких изменений существующих деталей «на лету» без PR. Каждый PR фиксируется в `docs/CHANGELOG.md`:
 `| дата время | PR #n | что и зачем | статус |`.
 ROADMAP (`docs/ROADMAP_CONSOLIDATED.md`) — append-only, только план; история — в CHANGELOG.
+
+## 7. Правила после мерджа PR (ветки)
+
+- Сразу после merge PR ветка удаляется (кнопка «удалить ветку» в блоке «PR на ветках» мастера обновлений или `git push origin --delete <branch>`).
+- Коммиты пушим ТОЛЬКО в ветку открытого PR. Пуш в ветку уже смерженного PR = коммит «теряется» с панели (инцидент #352) — блок «PR на ветках» подсвечивает такие ветки (статус merged, ahead > 0).
+
+## 8. Чеклист старта на Windows (root-cause, инциденты #350/#351/#355)
+
+1. Pre-bind портов 8080/5173 до старта — занятый порт = понятный SystemExit(2), не proactor AssertionError.
+2. Guard от in-process re-exec NiceGUI 404-handler (main.py).
+3. takeover.lock (O_EXCL + stale-pid) при --takeover.
+4. stale-пересборка dist по дате HEAD-коммита (единая семантика с менеджером).
+5. dev-watcher и прочие спавны — только с явными аргументами (NameError в _start_children_with_retry, #355).
+
+## 9. Read-path и lock
+
+- Read/опрос-эндпоинты (versions, overview, state, resources, logs) НЕ берут process lock — иначе UI ждёт долгую операцию обновления (#341).
+- У «лёгких» эндпоинтов — кэш с TTL (merged_prs 30с, branches 30с, resources 2.5с), чтобы poll не бил в git/GitHub на каждый запрос (#334).
+
+## 10. Что делать при падении (до инцидента)
+
+- Панель мастера → блок «Процессы» → кнопка «Диагностика» (запускает `scripts/diagnose-processes.ps1`, #353) — one-shot снимок процессов/портов.
+- Порт занят чужим процессом: watchdog убивает только свои (по cmdline репо), чужие — НЕ трогает; см. `netstat -ano`.
+- Рестарт не применился: баннер RESTART_REQUIRED в мастере; на Windows без admin — UAC-окно launcher.

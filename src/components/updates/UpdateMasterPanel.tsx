@@ -40,6 +40,39 @@ function fmtUptime(sec: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+function DiagnoseButton() {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const run = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const res = await fetch('/api/system/diagnose');
+      const data = await res.json();
+      setMsg(data?.success ? `OK, строк: ${(data.output || '').split('\n').length}` : (data?.code || 'error'));
+    } catch {
+      setMsg('error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="flex items-center gap-1">
+      <button
+        type="button"
+        data-testid="um-diagnose"
+        onClick={e => { e.stopPropagation(); void run(); }}
+        disabled={busy}
+        className="rounded-md border border-gray-600 bg-gray-800 px-2 py-0.5 text-[10px] font-bold text-gray-300 hover:border-emerald-400/60 hover:text-emerald-300 disabled:opacity-40"
+        title="scripts/diagnose-processes.ps1 — one-shot диагностика процессов/портов"
+      >
+        {busy ? '…' : 'Диагностика'}
+      </button>
+      {msg && <span className="text-[9px] font-mono text-gray-500">{msg}</span>}
+    </span>
+  );
+}
+
 export default function UpdateMasterPanel({
   versions,
   busy,
@@ -467,14 +500,20 @@ export default function UpdateMasterPanel({
         >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">{t('um.processes')}</span>
-            <span className={`text-emerald-300 text-[10px] transition-transform ${open.processes ? 'rotate-90' : ''}`}>▸</span>
+            <span className="flex items-center gap-1">
+              <DiagnoseButton />
+              <span className={`text-emerald-300 text-[10px] transition-transform ${open.processes ? 'rotate-90' : ''}`}>▸</span>
+            </span>
           </div>
           <div className="mt-1 text-2xl font-bold text-emerald-300">{processes.length}</div>
           {open.processes && <div className="mt-2">{processesBlock}</div>}
         </button>
       ) : (
         <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 mb-2">{t('um.processes')} · {processes.length}</div>
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">{t('um.processes')} · {processes.length}</span>
+            <DiagnoseButton />
+          </div>
           {processesBlock}
         </div>
       )}</EditWrap>

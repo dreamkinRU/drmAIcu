@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { POLL_INTERVALS } from '../../utils/constants';
+import { getPrefs } from '../../utils/prefs';
 import type { ObsSummaryMetric, ObsSummaryResponse, ObsSummaryStatus } from '../../types';
 
 const STATUS_STYLE: Record<ObsSummaryStatus, string> = {
@@ -47,7 +47,7 @@ export default function ObsSummaryPanel() {
       }
     };
     void load();
-    const iv = setInterval(() => void load(), POLL_INTERVALS.OBS_SUMMARY);
+    const iv = setInterval(() => void load(), getPrefs().obsSummaryPollSec * 1000);
     return () => {
       alive = false;
       clearInterval(iv);

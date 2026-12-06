@@ -65,6 +65,11 @@ export interface UiPrefs {
   logsPollSec: number;
   otpPollSec: number;
   logsTailLines: number;
+  pluginsPollSec: number;
+  ollamaPollSec: number;
+  modelsPollSec: number;
+  domainStatusPollSec: number;
+  obsSummaryPollSec: number;
   blocks: UiBlocks;
 }
 
@@ -98,6 +103,11 @@ export const DEFAULT_PREFS: UiPrefs = {
   logsPollSec: 30,
   otpPollSec: 30,
   logsTailLines: 200,
+  pluginsPollSec: 30,
+  ollamaPollSec: 30,
+  modelsPollSec: 30,
+  domainStatusPollSec: 30,
+  obsSummaryPollSec: 30,
   blocks: {
     rail: true,
     headerDisks: true,
@@ -154,6 +164,11 @@ function loadPrefs(): UiPrefs {
       ['logsPollSec', 5, 300],
       ['otpPollSec', 5, 300],
       ['logsTailLines', 50, 2000],
+      ['pluginsPollSec', 5, 300],
+      ['ollamaPollSec', 5, 300],
+      ['modelsPollSec', 5, 300],
+      ['domainStatusPollSec', 5, 300],
+      ['obsSummaryPollSec', 5, 300],
     ];
     for (const [key, lo, hi] of ranges) {
       if (typeof merged[key] !== 'number' || !(merged[key] >= lo && merged[key] <= hi)) {

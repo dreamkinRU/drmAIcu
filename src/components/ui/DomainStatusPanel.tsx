@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { POLL_INTERVALS } from '../../utils/constants';
+import { getPrefs } from '../../utils/prefs';
 import { t } from '../../i18n';
 import type { DomainStatusResponse } from '../../types';
 
@@ -37,7 +37,7 @@ export default function DomainStatusPanel({ title, url, intervalMs }: DomainStat
       }
     };
     void load();
-    const iv = setInterval(() => void load(), intervalMs ?? POLL_INTERVALS.DOMAIN_STATUS);
+    const iv = setInterval(() => void load(), intervalMs ?? getPrefs().domainStatusPollSec * 1000);
     return () => {
       alive = false;
       clearInterval(iv);

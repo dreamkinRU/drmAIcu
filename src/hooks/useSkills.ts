@@ -40,7 +40,6 @@ import {
   verifyMarketplacePackage,
   verifySkill,
 } from '../services/skills';
-import { POLL_INTERVALS } from '../utils/constants';
 import { usePanelsSnapshot } from './usePanelsSnapshot';
 
 function sameJson(a: unknown, b: unknown): boolean {
