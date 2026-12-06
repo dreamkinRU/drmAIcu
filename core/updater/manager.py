@@ -7,6 +7,7 @@ refs/drmaicu/update-backups/<id> и восстанавливаются чере�
 """
 import json
 import ast
+from core.updater import history as _upd_history
 from version import VERSION as RUNNING_VERSION
 import hashlib
 import os
@@ -303,15 +304,7 @@ def _lock_holder():
 
 
 def _replace_journal(temp, destination):
-    # Cloud clients and antivirus can transiently hold the destination on Windows.
-    for attempt in range(5):
-        try:
-            os.replace(temp, destination)
-            return
-        except PermissionError as exc:
-            if attempt == 4:
-                raise UpdateError("Журнал заблокирован. Путь исправления: приостановите облачную синхронизацию и проверьте сохранённый временный журнал.", "journal_write_blocked", 423) from exc
-            time.sleep(0.1 * (2 ** attempt))
+    _upd_history.replace_journal(temp, destination)
 
 
 def _save_journal(data):
@@ -334,76 +327,16 @@ def _save_journal(data):
         os.fsync(stream.fileno())
     _replace_journal(temp, _JOURNAL_PATH)
 
+
 def _archive_terminal(journal):
-    if journal.get("state") not in ("COMPLETED", "FAILED"):
-        return
-    operation_id = journal.get("id", "")
-    if not re.fullmatch(r"[0-9a-f]{32}", operation_id):
-        return
-    directory = os.path.join(_JOURNAL_DIR, "history")
-    os.makedirs(directory, exist_ok=True)
-    destination = os.path.join(directory, operation_id + ".json")
-    record = {key: journal.get(key) for key in (
-        "id", "state", "created_at", "updated_at", "old_head", "remote_head", "new_head",
-        "current_version", "target_version", "backup_ref", "backup_verified",
-        "local_changes", "local_changes_restored", "restart_required", "restart_verified_at",
-        "error_code", "note",
-        "started_at", "finished_at", "duration_seconds")}
-    record["report_schema"] = 2
-    for key in ("current_version", "target_version"):
-        if not record.get(key):
-            head = record.get("old_head" if key == "current_version" else "remote_head")
-            if head:
-                record[key] = _version_or_none(head)
-    for key in ("new_head", "local_changes", "local_changes_restored", "backup_verified",
-                "restart_required", "restart_verified_at", "restart_health", "started_at", "error_code",
-                "frontend_fingerprint"):
-        record[key] = journal.get(key)
-    summary = journal.get("change_summary") or {}
-    record["change_summary"] = {key: summary[key] for key in
-        ("requirements_changed", "npm_lock_changed", "frontend_changed") if key in summary}
-    record["events"] = [{key: event.get(key) for key in ("at", "state", "step", "code")}
-                        for event in journal.get("events", [])[-200:]]
-    record["finished_at"] = journal.get("updated_at")
-    try:
-        record["duration_seconds"] = max(0, int((datetime.fromisoformat(record["finished_at"]) -
-                                                  datetime.fromisoformat(record["started_at"])).total_seconds()))
-    except (TypeError, ValueError):
-        record["duration_seconds"] = None
-    record["environment_steps"] = [
-        {"step": item.get("step"), "ok": item.get("ok"), "code": item.get("code"), "at": item.get("at"),
-         "diagnostic": item.get("diagnostic")}
-        for item in journal.get("environment_steps", [])]
-    with open(destination + ".tmp", "w", encoding="utf-8") as stream:
-        json.dump(record, stream, ensure_ascii=False)
-        stream.flush()
-        os.fsync(stream.fileno())
-    _replace_journal(destination + ".tmp", destination)
+    _upd_history.archive_terminal(journal, _JOURNAL_DIR, version_or_none=_version_or_none)
 
 
 def _history():
-    directory = os.path.join(_JOURNAL_DIR, "history")
-    if not os.path.isdir(directory):
-        return []
-    records = []
-    for name in os.listdir(directory):
-        if not re.fullmatch(r"[0-9a-f]{32}\.json", name):
-            continue
-        try:
-            with open(os.path.join(directory, name), encoding="utf-8") as stream:
-                record = json.load(stream)
-            if isinstance(record, dict):
-                records.append(record)
-        except (OSError, ValueError):
-            continue
-    return sorted(records, key=lambda item: str(item.get("updated_at") or ""), reverse=True)[:50]
+    return _upd_history.load_history(_JOURNAL_DIR)
 
 
-def _version_tuple(value):
-    try:
-        return tuple(int(part) for part in str(value).split("."))
-    except (ValueError, AttributeError):
-        return ()
+_version_tuple = _upd_history.version_tuple
 
 
 def _unpushed_commits():
@@ -1333,27 +1266,7 @@ class UpdateManager:
     """Трёхэтапный процесс с устойчивым журналом и явными барьерами подтверждения."""
 
     def history(self):
-        records = _history()
-        # Enrich old archives without inventing missing execution evidence.
-        for record in records:
-            for key, head_key in (("current_version", "old_head"), ("target_version", "remote_head")):
-                head = record.get(head_key)
-                if not record.get(key) and isinstance(head, str) and re.fullmatch(r"[0-9a-f]{7,64}", head):
-                    record[key] = _version_or_none(head)
-        head = _git_ok(["rev-parse", "HEAD"])
-        installed = _version_or_none(head)
-        if installed:
-            last = next((r for r in records if r.get("state") == "COMPLETED"), None)
-            last_target = (last or {}).get("target_version")
-            if (last_target and _version_tuple(installed) > _version_tuple(last_target)) or not records:
-                records.insert(0, {
-                    "state": "COMPLETED",
-                    "manual": True,
-                    "current_version": last_target,
-                    "target_version": installed,
-                    "new_head": head,
-                    "note": "Версия HEAD продвинута вручную вне мастера обновлений (ручной git fetch/merge).",
-                })
+        records = _upd_history.history_records(_JOURNAL_DIR, _git_ok, _version_or_none)
         return {"success": True, "history": records}
 
     def progress(self):
