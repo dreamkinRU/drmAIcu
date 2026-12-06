@@ -592,7 +592,7 @@ export default function App() {
             <p className={`text-xs font-mono break-all ${versionWatch.mergeResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
               {versionWatch.mergeResult.success
                 ? `✓ ${t('shell.mergedOk')} #${versionWatch.mergeResult.number} (${String(versionWatch.mergeResult.head || '').slice(0, 7)})`
-                : `✗ ${versionWatch.mergeResult.error || t('shell.mergeFailed')}`}
+                : `✗ ${versionWatch.mergeResult.error || t('shell.mergeFailed')}${versionWatch.mergeResult.code ? ` [${versionWatch.mergeResult.code}]` : ''}`}
             </p>
           )}
           {prMergeFailed && (
