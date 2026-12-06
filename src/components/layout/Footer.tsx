@@ -7,6 +7,7 @@ import { usePrefs, updatePrefs, vis } from '../../utils/prefs';
 import type { UiPrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
 import { useTimerStats } from '../../utils/timerRegistry';
+import EditWrap from '../ui/EditWrap';
 import type { TimerStats } from '../../utils/timerRegistry';
 import { FOOTER_ROW_H } from '../../utils/layout';
 
@@ -242,7 +243,7 @@ export default function Footer(props: FooterProps) {
     <footer className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-800 bg-gray-900/95 backdrop-blur-sm" style={{ height: rows * FOOTER_ROW_H }}>
       {showMetrics && (
         <div className="h-9 flex items-center gap-1 px-3 border-b border-gray-800/70 overflow-x-auto">
-          {vis(prefs, 'footer', 'ram') && <MetricSeg
+          <EditWrap group="footer" k="ram"><MetricSeg
             label={t('metric.ram')}
             value={data ? `${data.ram_used_gb.toFixed(1)}/${data.ram_total_gb.toFixed(0)} ГБ` : '—'}
             sub={ramPct !== null ? `${Math.round(ramPct)}%` : ''}
@@ -250,8 +251,9 @@ export default function Footer(props: FooterProps) {
             color="#34d399"
             samples={ramSamples}
             domain={[0, 100]}
-          />}
-          {vis(prefs, 'footer', 'vram') && <MetricSeg
+          />
+          </EditWrap>
+          <EditWrap group="footer" k="vram"><MetricSeg
             label={t('metric.vram')}
             value={data && data.vram_total_gb > 0 ? `${data.vram_used_gb.toFixed(1)}/${data.vram_total_gb.toFixed(0)} ГБ` : '—'}
             sub={vramPct !== null ? `${Math.round(vramPct)}%` : ''}
@@ -259,16 +261,18 @@ export default function Footer(props: FooterProps) {
             color="#e879f9"
             samples={vramSamples}
             domain={[0, 100]}
-          />}
-          {vis(prefs, 'footer', 'cpu') && <MetricSeg
+          />
+          </EditWrap>
+          <EditWrap group="footer" k="cpu"><MetricSeg
             label={t('metric.cpu')}
             value={lastCpu !== null ? `${lastCpu.toFixed(0)}%` : '—'}
             tooltip={`CPU: ${lastCpu !== null ? lastCpu.toFixed(1) + '%' : '—'}`}
             color="#38bdf8"
             samples={cpuSamples}
             domain={[0, 100]}
-          />}
-          {vis(prefs, 'footer', 'net') && <MetricSeg
+          />
+          </EditWrap>
+          <EditWrap group="footer" k="net"><MetricSeg
             label={t('metric.net')}
             value={lastNet !== null ? `${lastNet.toFixed(1)} МБ/с` : '—'}
             tooltip={`Сеть: всего ${lastNet !== null ? lastNet.toFixed(1) + ' МБ/с' : '—'} · ↓ входящий зелёный · ↑ исходящий красный`}
@@ -280,17 +284,18 @@ export default function Footer(props: FooterProps) {
                 <Sparkline values={netOutSamples.map(x => x.key)} color="#ef4444" />
               </span>
             )}
-          />}
+          />
+          </EditWrap>
         </div>
       )}
       {showStatus && (
         <div className="h-9 flex items-center justify-between gap-3 px-3 overflow-hidden">
           <div className="flex items-center gap-3 min-w-0">
-            {vis(prefs, 'footer', 'logsBtn') && (
+            <EditWrap group="footer" k="logsBtn" className="inline-flex">
               <button onClick={() => setActiveTab('logs')} className="text-xs text-gray-500 hover:text-emerald-400 transition-colors whitespace-nowrap">
                 ▪ {t('shell.logs')}
               </button>
-            )}
+            </EditWrap>
             <div className="flex items-center gap-3">
               {vis(prefs, 'footer', 'ollama') && <ServiceDot ok={ollamaStatus === 'online' ? true : ollamaStatus === 'offline' ? false : null} label="Ollama" tooltip={`Ollama: ${ollamaStatus}`} />}
               {vis(prefs, 'footer', 'patches') && <ServiceDot ok={(patchStats?.pending ?? 0) === 0} label={`Patches ${patchStats?.pending ?? 0}`} tooltip={`Patches: ${t('shell.actions')} ${patchStats?.pending ?? 0}`} />}
@@ -303,15 +308,17 @@ export default function Footer(props: FooterProps) {
             )}
           </div>
           <div className="flex items-center gap-3 text-xs text-gray-500 whitespace-nowrap">
-            {vis(prefs, 'footer', 'timers') && <TimersPult prefs={prefs} />}
-            {vis(prefs, 'footer', 'lastLog') && lastLog && (
-              <span className="font-mono truncate max-w-[340px]" title={lastLog.message}>
-                {lastLog.time} · {lastLog.message}
-              </span>
-            )}
-            {vis(prefs, 'footer', 'uptime') && <span className="font-mono">{t('shell.uptime')} {fmtUptime(data?.uptime_seconds)}</span>}
-            {vis(prefs, 'footer', 'lang') && <span className="px-1.5 py-px rounded border border-gray-700 text-gray-400 font-bold">{prefs.language.toUpperCase()}</span>}
-            {vis(prefs, 'footer', 'restart') && (
+            <EditWrap group="footer" k="timers" className="inline-flex"><TimersPult prefs={prefs} /></EditWrap>
+            <EditWrap group="footer" k="lastLog" className="inline-flex">
+              {lastLog && (
+                <span className="font-mono truncate max-w-[340px]" title={lastLog.message}>
+                  {lastLog.time} · {lastLog.message}
+                </span>
+              )}
+            </EditWrap>
+            <EditWrap group="footer" k="uptime" className="inline-flex"><span className="font-mono">{t('shell.uptime')} {fmtUptime(data?.uptime_seconds)}</span></EditWrap>
+            <EditWrap group="footer" k="lang" className="inline-flex"><span className="px-1.5 py-px rounded border border-gray-700 text-gray-400 font-bold">{prefs.language.toUpperCase()}</span></EditWrap>
+            <EditWrap group="footer" k="restart" className="inline-flex">
               <button
                 type="button"
                 onClick={onRestart}
@@ -321,7 +328,7 @@ export default function Footer(props: FooterProps) {
               >
                 {restarting ? t('shell.restarting') : `⟳ ${t('shell.restart')}`}
               </button>
-            )}
+            </EditWrap>
           </div>
         </div>
       )}

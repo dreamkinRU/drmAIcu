@@ -53,6 +53,8 @@ export interface UiPrefs {
   railWidth: number;
   skins: UpdateSkins;
   visibility: UiVisibility;
+  /** Inline-режим правки: 👁-переключатели прямо на элементах (скрытые — «призраки»). */
+  editMode: boolean;
   updatesOverviewPollTimeoutSec: number;
   updatesPollActiveSec: number;
   updatesPollIdleSec: number;
@@ -73,6 +75,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   railCollapsed: false,
   railWidth: 240,
   skins: { cards: 'row3', branches: 'table', processes: 'accordion' },
+  editMode: false,
   visibility: {
     footer: {
       ram: true, vram: true, cpu: true, net: true,
@@ -126,6 +129,7 @@ function loadPrefs(): UiPrefs {
         if (typeof merged.visibility[group][k] !== 'boolean') merged.visibility[group][k] = DEFAULT_PREFS.visibility[group][k];
       }
     }
+    if (typeof merged.editMode !== 'boolean') merged.editMode = DEFAULT_PREFS.editMode;
     const skinChoices: Array<[keyof UpdateSkins, string[]]> = [
       ['cards', ['row3', 'stats', 'split']],
       ['branches', ['table', 'cards', 'compact']],
@@ -204,8 +208,21 @@ export function usePrefs(): UiPrefs {
   return useSyncExternalStore(subscribePrefs, getPrefs);
 }
 
-export function vis(p: UiPrefs, group: 'footer' | 'master', key: string): boolean {
+export function vis(p: UiPrefs, group: 'header' | 'footer' | 'master', key: string): boolean {
+  if (group === 'header') return p.blocks[key as keyof UiBlocks] !== false;
   return p.visibility[group][key as keyof UiVisibility[typeof group]] !== false;
+}
+
+export function setVis(group: 'header' | 'footer' | 'master', key: string, on: boolean): void {
+  if (group === 'header') {
+    updatePrefs({ blocks: { ...current.blocks, [key]: on } });
+    return;
+  }
+  if (group === 'footer') {
+    updatePrefs({ visibility: { footer: { ...current.visibility.footer, [key]: on } } });
+  } else {
+    updatePrefs({ visibility: { master: { ...current.visibility.master, [key]: on } } });
+  }
 }
 
 export function getSeenRemoteVersions(): string[] {

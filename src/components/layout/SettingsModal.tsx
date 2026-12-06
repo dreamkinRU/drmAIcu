@@ -231,6 +231,17 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
           <div>
             <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">{t('settings.visibility')}</div>
             <p className="text-[11px] text-gray-600 mb-2">{t('settings.visibilityHint')}</p>
+            <label className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-gray-800 bg-gray-800/40 cursor-pointer w-fit mb-2">
+              <input
+                type="checkbox"
+                data-testid="settings-editmode"
+                checked={prefs.editMode}
+                onChange={e => updatePrefs({ editMode: e.target.checked })}
+                className="accent-amber-400"
+              />
+              <span className="text-xs text-gray-300">{t('settings.editMode')}</span>
+            </label>
+            <p className="text-[11px] text-gray-600 mb-2">{t('settings.editModeHint')}</p>
             <div className="space-y-3">
               <div>
                 <div className="text-[11px] font-bold text-gray-500 mb-1">{t('vis.group.header')}</div>

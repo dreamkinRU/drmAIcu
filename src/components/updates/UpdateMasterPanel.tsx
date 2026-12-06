@@ -4,6 +4,7 @@ import { mergePr } from '../../services/api';
 import { useSystemResources } from '../../hooks/useSystemResources';
 import { usePrefs, vis } from '../../utils/prefs';
 import { t } from '../../i18n';
+import EditWrap from '../ui/EditWrap';
 
 interface AccordionState { commits: boolean; prs: boolean; merged: boolean; processes: boolean }
 
@@ -384,9 +385,9 @@ export default function UpdateMasterPanel({
 
       {skins.cards === 'row3' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-start">
-          {vis(prefs, 'master', 'commits') && cardShell('commits', 'um-card-commits', 'Коммиты на GitHub', commitCount, 'text-amber-300', 'border-amber-400/70', commitsList)}
-          {vis(prefs, 'master', 'prs') && cardShell('prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70', prsList)}
-          {vis(prefs, 'master', 'merged') && cardShell('merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70', mergedList)}
+          <EditWrap group="master" k="commits" className="h-full">cardShell('commits', 'um-card-commits', 'Коммиты на GitHub', commitCount, 'text-amber-300', 'border-amber-400/70', commitsList)</EditWrap>
+          <EditWrap group="master" k="prs" className="h-full">cardShell('prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70', prsList)</EditWrap>
+          <EditWrap group="master" k="merged" className="h-full">cardShell('merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70', mergedList)</EditWrap>
         </div>
       )}
       {skins.cards === 'stats' && (
@@ -398,8 +399,8 @@ export default function UpdateMasterPanel({
                 ['prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70'],
                 ['merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70'],
               ] as const
-            ).filter(([key]) => vis(prefs, 'master', key)).map(([key, testId, title, count, accent, border]) => (
-              <button
+            ).map(([key, testId, title, count, accent, border]) => (
+              <EditWrap key={key} group="master" k={key}><button
                 key={key}
                 type="button"
                 data-testid={testId}
@@ -408,7 +409,7 @@ export default function UpdateMasterPanel({
               >
                 <div className={`text-[10px] font-bold uppercase tracking-wider ${accent}`}>{title}</div>
                 <div className={`text-xl font-bold ${accent}`}>{count}</div>
-              </button>
+              </button></EditWrap>
             ))}
           </div>
           {open.commits && commitsList}
@@ -425,8 +426,8 @@ export default function UpdateMasterPanel({
                 ['prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70'],
                 ['merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70'],
               ] as const
-            ).filter(([key]) => vis(prefs, 'master', key)).map(([key, testId, title, count, accent, border]) => (
-              <button
+            ).map(([key, testId, title, count, accent, border]) => (
+              <EditWrap key={key} group="master" k={key}><button
                 key={key}
                 type="button"
                 data-testid={testId}
@@ -435,7 +436,7 @@ export default function UpdateMasterPanel({
               >
                 <div className={`text-[10px] font-bold uppercase tracking-wider ${accent}`}>{title}</div>
                 <div className={`text-lg font-bold ${accent}`}>{count}</div>
-              </button>
+              </button></EditWrap>
             ))}
           </div>
           <div className="flex-1 min-w-0 w-full rounded-xl border border-gray-800 bg-gray-950/60 p-3">
@@ -447,14 +448,14 @@ export default function UpdateMasterPanel({
         </div>
       )}
 
-      {vis(prefs, 'master', 'branches') && (
+      <EditWrap group="master" k="branches">
         <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3" data-testid="um-branches">
           <div className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-300 mb-2">{t('um.branches')} · {branches.length}</div>
           {branches.length === 0 ? <div className="text-[11px] text-gray-500">{t('um.noBranches')}</div> : branchesBlock}
         </div>
-      )}
+      </EditWrap>
 
-      {vis(prefs, 'master', 'processes') && (skins.processes === 'accordion' ? (
+      <EditWrap group="master" k="processes">{skins.processes === 'accordion' ? (
         <button
           type="button"
           data-testid="um-card-processes"
@@ -476,9 +477,9 @@ export default function UpdateMasterPanel({
           <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 mb-2">{t('um.processes')} · {processes.length}</div>
           {processesBlock}
         </div>
-      ))}
+      )}</EditWrap>
 
-      {vis(prefs, 'master', 'progress') && busy && (
+      <EditWrap group="master" k="progress">{busy && (
         <div data-testid="um-progress">
           <div className="mb-1 flex items-center justify-between gap-2">
             <span className="text-[11px] text-gray-400">{activity || 'Применение обновлений…'}</span>
@@ -491,9 +492,9 @@ export default function UpdateMasterPanel({
             />
           </div>
         </div>
-      )}
+      )}</EditWrap>
 
-      {vis(prefs, 'master', 'actions') && <div className="flex flex-wrap items-center gap-2" data-testid="um-actions">
+      <EditWrap group="master" k="actions"><div className="flex flex-wrap items-center gap-2" data-testid="um-actions">
         <button
           type="button"
           data-testid="um-apply-all"
@@ -514,7 +515,7 @@ export default function UpdateMasterPanel({
             Восстановить
           </button>
         )}
-      </div>}
+      </div></EditWrap>
     </section>
   );
 }
