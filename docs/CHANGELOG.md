@@ -1224,3 +1224,4 @@
 - **UI-TAKEOVER-HARDENING** (01.12.2026 — `vibe/takeover-hardening-c8d0a0`): фикс падения окна UAC-рестарта после обновления: takeover.lock (O_EXCL+stale-pid) — loser-окно выходит 0 без bind-ошибок; stop() устойчив к ProcessLookupError; ELEVATED_FLAG проверяется до unlink; старт детей retry x3; win_elev: UAC timeout 120s → uac_timeout без фолбэка; request_restart//api/system/restart идемпотентно (флаг есть → без повтора); тесты +5, UI-gate +1^M
 
 | 06.12.2026 | PR #338–#350 | панель мастера обновлений, дедупликация опросов/таймеры в настройках, автопересборка dist, pre-bind портов, svod правил LAUNCHER_RULES.md | merged |
+| 06.12.2026 | PR #352 | пульт процессов (мастер обновлений) и таймеров (футер), тост «Сборка UI… N сек», npm-кэш node_modules по sha256(lock), dev file-watcher (--dev), ui_build.json от launcher/watchdog | draft |
