@@ -271,7 +271,7 @@ def test_history_shows_versions_not_bare_hashes():
     assert "#${item.remote_head.slice(0, 8)}" in hist
     rep = _read("src/components/updates/UpdateReport.tsx")
     assert "fmtVerPr(item.current_version" in rep and "fmtVerPr(item.target_version" in rep
-    mgr = _read("core/updater/manager.py")
+    mgr = _read("core/updater/manager.py") + _read("core/updater/history.py")
     assert 're.fullmatch(r"[0-9a-f]{7,64}", head)' in mgr
 
 
