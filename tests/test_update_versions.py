@@ -26,6 +26,7 @@ def test_versions_independent_of_journal(monkeypatch):
     def forbidden():
         raise AssertionError("must not read journal")
     monkeypatch.setattr(updater, "_load_journal", forbidden)
+    monkeypatch.setattr(updater, "_LAST_PR_CACHE", {})
     import os
     assert updater.manager.versions()["versions"] == {
         # running выводится из git HEAD (как installed), а не из version.py на диске процесса
@@ -35,7 +36,9 @@ def test_versions_independent_of_journal(monkeypatch):
         "open_prs": [], "merged_prs": [],
         "dirty_count": None,
         "process": {"pid": os.getpid()},
-        "dates": {"running": None, "installed": None, "cached_remote": None}}
+        "dates": {"running": None, "installed": None, "cached_remote": None},
+        # mock-git возвращает "local"/"remote" без PR-паттернов -> None (UI покажет #manual)
+        "last_pr": {"installed": None, "remote": None}}
 
 
 def test_versions_dates_from_commit_times(monkeypatch):

@@ -1284,7 +1284,7 @@ def test_B68_shell_version_from_api():
     assert not re.search(r"v\.\d+\.\d+", header), "в Header.tsx захардкожена версия"
     assert "version" in header, "Header.tsx должен использовать проп version"
     app = _io.open(os.path.join(root, "src", "App.tsx"), encoding="utf-8").read()
-    assert "loadAppVersionApi" in app and "version={appVersion}" in app
+    assert "loadAppVersionApi" in app and "version={versionTag}" in app
     api = _io.open(os.path.join(root, "src", "services", "api.ts"), encoding="utf-8").read()
     assert "/api/version" in api
     api_src = _io.open(os.path.join(root, "api", "routes_system.py"), encoding="utf-8").read()

@@ -39,7 +39,8 @@ def test_last_pr_merge_commit(git_repo):
     (git_repo / "a.txt").write_text("a\n", encoding="utf-8")
     _commit(git_repo, "feature work")
     _git(git_repo, "checkout", "main")
-    _git(git_repo, "merge", "--no-ff", "feature", "-m", "Merge pull request #353: feature work")
+    _git(git_repo, "-c", "user.name=Updater Test", "-c", "user.email=updater@example.invalid",
+         "merge", "--no-ff", "feature", "-m", "Merge pull request #353: feature work")
     assert updater._last_pr_for_ref("HEAD") == 353
     assert updater.last_merged_pr("HEAD") == 353
 
