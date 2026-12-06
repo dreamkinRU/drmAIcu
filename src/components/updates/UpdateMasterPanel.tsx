@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { UpdateVersions } from '../../types';
+import { mergePr } from '../../services/api';
 import { useSystemResources } from '../../hooks/useSystemResources';
 import { t } from '../../i18n';
 
@@ -44,14 +45,15 @@ export default function UpdateMasterPanel({
 
   const toggle = (key: keyof AccordionState) => setOpen(prev => ({ ...prev, [key]: !prev[key] }));
 
+  const [mergeBusy, setMergeBusy] = useState<number | null>(null);
+  const [mergeMsg, setMergeMsg] = useState('');
   const pourPr = async (number: number) => {
-    try {
-      await fetch('/api/updates/merge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ number }),
-      });
-    } catch { /* server restart or old version */ }
+    if (mergeBusy !== null) return;
+    setMergeBusy(number);
+    setMergeMsg('');
+    const res = await mergePr(number);  // POST /api/updates/merge-pr (был мёртвый /api/updates/merge -> 404 в тихий catch)
+    setMergeBusy(null);
+    setMergeMsg(res?.success ? `\u2713 #${res.number} ${res.note || '\u0432 main'}` : `\u2717 ${res?.error || 'merge failed'}`);
   };
 
   return (
@@ -148,16 +150,17 @@ export default function UpdateMasterPanel({
                   <button
                     type="button"
                     data-testid={`um-apply-pr-${pr.number}`}
-                    disabled={disabled}
+                    disabled={disabled || mergeBusy !== null}
                     onClick={e => { e.stopPropagation(); void pourPr(pr.number); }}
                     className="shrink-0 rounded-md border border-sky-400/60 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold text-sky-300 hover:bg-sky-400/20 disabled:opacity-40"
                   >
-                    Залить
+                    {mergeBusy === pr.number ? '…' : 'Залить'}
                   </button>
                 </div>
               ))}
             </div>
           )}
+          {mergeMsg && <p role="status" data-testid="um-merge-msg" className={`mt-2 text-[11px] font-mono ${mergeMsg.startsWith('\u2713') ? 'text-emerald-300' : 'text-red-300'}`}>{mergeMsg}</p>}
         </button>
       </div>
 
