@@ -132,6 +132,78 @@ async def s_log_add(payload: dict):
 _RES_CACHE = {'ts': 0.0, 'data': None}
 _RES_LOCK = threading.Lock()
 
+_UI_BUILD_FILE = os.path.join(BASE, 'data', 'ui_build.json')
+
+
+def _get_ui_build():
+    """Состояние последней пересборки UI (пишет launcher.bat / launcher_supervisor.py / dev-watcher)."""
+    try:
+        with open(_UI_BUILD_FILE, encoding='utf-8') as fh:
+            raw = json.load(fh)
+        if isinstance(raw, dict):
+            return {
+                'state': str(raw.get('state') or 'idle')[:16],
+                'started': raw.get('started'),
+                'finished': raw.get('finished'),
+            }
+    except (OSError, ValueError):
+        pass
+    return {'state': 'idle', 'started': None, 'finished': None}
+
+
+def _get_drm_processes():
+    """Процессы drmAIcu (psutil, lazy import как в core/screen): pid, имя, аптайм, порт, CPU%, RAM МБ."""
+    try:
+        import psutil
+    except ImportError:
+        return []
+    root = os.path.normcase(os.path.abspath(BASE))
+    markers = (
+        ('launcher_supervisor.py', None),
+        ('main.py', 8080),
+        ('frontend_server.py', 5173),
+    )
+    out = []
+    now = time.time()
+    try:
+        for proc in psutil.process_iter(['pid', 'name', 'cmdline', 'create_time']):
+            try:
+                cmdline = proc.info.get('cmdline') or []
+                joined = ' '.join(str(c) for c in cmdline)
+                if not joined:
+                    continue
+                norm = os.path.normcase(joined)
+                if root not in norm:
+                    continue
+                for marker, port in markers:
+                    if marker in norm:
+                        cpu = None
+                        try:
+                            cpu = round(proc.cpu_percent(interval=None), 1)
+                        except Exception:
+                            pass
+                        rss_mb = None
+                        try:
+                            rss_mb = round(proc.memory_info().rss / (1024 * 1024), 1)
+                        except Exception:
+                            pass
+                        create = proc.info.get('create_time') or now
+                        out.append({
+                            'pid': proc.info['pid'],
+                            'name': marker,
+                            'port': port,
+                            'uptime_seconds': round(max(0.0, now - create), 1),
+                            'cpu_percent': cpu,
+                            'ram_mb': rss_mb,
+                        })
+                        break
+            except Exception:
+                continue
+    except Exception:
+        return []
+    out.sort(key=lambda p: (p['port'] is None, p['port'] or 0, p['pid']))
+    return out
+
 _CPU_PREV = {'ts': 0.0, 'total': 0.0, 'idle': 0.0}
 
 
@@ -594,6 +666,8 @@ def s_sys_resources():
             'disks': _get_disks(),
             'net': _get_net_bytes(),
             'uptime_seconds': _get_uptime_seconds(),
+            'processes': _get_drm_processes(),
+            'ui_build': _get_ui_build(),
         }
         _RES_CACHE['data'] = data
         _RES_CACHE['ts'] = now

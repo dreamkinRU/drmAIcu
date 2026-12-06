@@ -14,6 +14,7 @@ import { useProject } from './hooks/useProject';
 import Header from './components/layout/Header';
 import SideRail from './components/layout/SideRail';
 import SettingsModal from './components/layout/SettingsModal';
+import BuildToast from './components/ui/BuildToast';
 import Footer from './components/layout/Footer';
 import TabLayout from './components/layout/TabLayout';
 import { usePrefs } from './utils/prefs';
@@ -643,6 +644,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <BuildToast />
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 

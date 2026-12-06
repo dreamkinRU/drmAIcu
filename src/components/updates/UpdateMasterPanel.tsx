@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { UpdateVersions } from '../../types';
+import { useSystemResources } from '../../hooks/useSystemResources';
+import { t } from '../../i18n';
 
-interface AccordionState { commits: boolean; prs: boolean }
+interface AccordionState { commits: boolean; prs: boolean; processes: boolean }
 
 const shortSha = (sha?: string | null) => (sha ? sha.slice(0, 7) : '—');
 
@@ -30,7 +32,9 @@ export default function UpdateMasterPanel({
   onRecover: () => void;
   onRestart: () => void;
 }) {
-  const [open, setOpen] = useState<AccordionState>({ commits: true, prs: true });
+  const [open, setOpen] = useState<AccordionState>({ commits: true, prs: true, processes: false });
+  const { data: resources } = useSystemResources();
+  const processes = resources?.processes ?? [];
   const commits = versions?.behind?.commits ?? [];
   const commitCount = versions?.behind?.count ?? commits.length;
   const prs = versions?.open_prs ?? [];
@@ -171,6 +175,41 @@ export default function UpdateMasterPanel({
           </div>
         </div>
       )}
+
+      <button
+        type="button"
+        data-testid="um-card-processes"
+        onClick={() => toggle('processes')}
+        aria-expanded={open.processes}
+        className={`w-full rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
+          open.processes ? 'border-emerald-400/70' : 'border-gray-800 hover:border-emerald-400/40'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">{t('um.processes')}</span>
+          <span className={`text-emerald-300 text-[10px] transition-transform ${open.processes ? 'rotate-90' : ''}`}>▸</span>
+        </div>
+        <div className="mt-1 text-2xl font-bold text-emerald-300">{processes.length}</div>
+        {open.processes && (
+          <div className="mt-2 space-y-1 max-h-48 overflow-y-auto" data-testid="um-processes-list">
+            {processes.length === 0 && <div className="text-[11px] text-gray-500">{t('um.noProcesses')}</div>}
+            {processes.map(p => (
+              <div key={p.pid} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
+                <div className="min-w-0">
+                  <div className="font-mono text-[11px] text-emerald-300">
+                    {p.name} · pid {p.pid}{p.port ? ` · ${t('um.port')} ${p.port}` : ''}
+                  </div>
+                  <div className="text-[11px] text-gray-400 font-mono">
+                    ⏱ {Math.floor(p.uptime_seconds / 60)}m {Math.floor(p.uptime_seconds % 60)}s
+                    {' · '}CPU {p.cpu_percent ?? '—'}%
+                    {' · '}RAM {p.ram_mb ?? '—'} МБ
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </button>
 
       <div className="flex flex-wrap items-center gap-2" data-testid="um-actions">
         <button

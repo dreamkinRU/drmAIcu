@@ -24,6 +24,51 @@ if %errorlevel% neq 0 (
     pause
     exit /b 1
 )
+
+rem --- npm cache: node_modules кэшируется по sha256(package-lock.json) ---
+rem .cache\nm-<hash16>\ — валидный кэш (файл .ok); node_modules — junction на него.
+rem При смене lockfile кэш пересоздаётся (npm ci), иначе junction переиспользуется.
+set "LOCKHASH="
+for /f "delims=" %%H in ('powershell -NoProfile -NonInteractive -Command "try { (Get-FileHash 'package-lock.json' -Algorithm SHA256).Hash.ToLower() } catch { '' }"') do set "LOCKHASH=%%H"
+if not "%LOCKHASH%"=="" (
+    set "NMHASH16=%LOCKHASH:~0,16%"
+    set "NMCACHE=.cache\nm-!NMHASH16!"
+    if exist "!NMCACHE!\.ok" (
+        if not exist "node_modules" (
+            mklink /J "node_modules" "%CD%\!NMCACHE!" >nul 2>&1
+        ) else (
+            findstr /x /c:"!NMHASH16!" "node_modules\.nm-lock" >nul 2>&1
+            if !errorlevel! neq 0 (
+                rmdir /s /q "node_modules" >nul 2>&1
+                mklink /J "node_modules" "%CD%\!NMCACHE!" >nul 2>&1
+            )
+        )
+        if exist "node_modules" echo !NMHASH16!> "node_modules\.nm-lock"
+    ) else (
+        if not exist "node_modules" (
+            call npm ci --no-audit --no-fund
+            if !errorlevel! neq 0 (
+                echo [ERROR] npm ci failed. Stop other drmAIcu instances and pause cloud sync.
+                pause
+                exit /b 1
+            )
+        )
+        if exist "node_modules" (
+            if exist "!NMCACHE!" rmdir /s /q "!NMCACHE!" >nul 2>&1
+            mkdir ".cache" >nul 2>&1
+            move "node_modules" "!NMCACHE!" >nul 2>&1
+            if exist "!NMCACHE!" (
+                echo !NMHASH16!> "!NMCACHE!\.ok"
+                mklink /J "node_modules" "%CD%\!NMCACHE!" >nul 2>&1
+            ) else (
+                call npm ci --no-audit --no-fund
+            )
+        )
+    )
+) else (
+    echo [WARN] package-lock.json hash unavailable — node_modules left as-is.
+)
+
 set "BUILD_NEEDED=1"
 if exist "dist\index.html" (
     powershell -NoProfile -NonInteractive -Command "$d=(Get-Item 'dist\index.html').LastWriteTime; $latest=$d; Get-ChildItem -Recurse -File -Path 'src' -ErrorAction SilentlyContinue | ForEach-Object { if ($_.LastWriteTime -gt $latest) { $latest=$_.LastWriteTime } }; foreach ($f in 'package.json','package-lock.json','vite.config.js','index.html','vite-rollback-plugin.js') { if (Test-Path $f) { $t=(Get-Item $f).LastWriteTime; if ($t -gt $latest) { $latest=$t } } }; if ($latest -gt $d) { exit 1 } else { exit 0 }"
@@ -31,15 +76,9 @@ if exist "dist\index.html" (
 )
 if !BUILD_NEEDED!==1 (
     echo [INFO] Building production frontend...
-    if not exist "dist\index.html" (
-        call npm ci --no-audit --no-fund
-        if !errorlevel! neq 0 (
-            echo [ERROR] npm ci failed. Stop other drmAIcu instances and pause cloud sync.
-            pause
-            exit /b 1
-        )
-    )
+    powershell -NoProfile -NonInteractive -Command "New-Item -ItemType Directory -Force -Path 'data' | Out-Null; [IO.File]::WriteAllText('data\ui_build.json', ('{\"state\":\"building\",\"started\":' + [DateTimeOffset]::Now.ToUnixTimeSeconds() + ',\"finished\":null}'))"
     call npm run build
+    powershell -NoProfile -NonInteractive -Command "New-Item -ItemType Directory -Force -Path 'data' | Out-Null; [IO.File]::WriteAllText('data\ui_build.json', ('{\"state\":\"done\",\"started\":' + [DateTimeOffset]::Now.ToUnixTimeSeconds() + ',\"finished\":' + [DateTimeOffset]::Now.ToUnixTimeSeconds() + '}'))"
     if !errorlevel! neq 0 (
         echo [ERROR] Frontend build failed.
         pause
