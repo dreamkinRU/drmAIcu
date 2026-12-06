@@ -705,6 +705,21 @@ export interface NetUsage {
   sent: number;
 }
 
+export interface DrmProcess {
+  pid: number;
+  name: string;
+  port: number | null;
+  uptime_seconds: number;
+  cpu_percent: number | null;
+  ram_mb: number | null;
+}
+
+export interface UiBuildState {
+  state: 'idle' | 'building' | 'done' | string;
+  started?: number | null;
+  finished?: number | null;
+}
+
 export interface SystemResources {
   ram_used_gb: number;
   ram_total_gb: number;
@@ -714,6 +729,8 @@ export interface SystemResources {
   disks?: DiskUsage[];
   net?: NetUsage | null;
   uptime_seconds?: number | null;
+  processes?: DrmProcess[];
+  ui_build?: UiBuildState | null;
 }
 
 export async function fetchSystemResources(): Promise<SystemResources | null> {

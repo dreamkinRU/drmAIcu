@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent
 FLAG = ROOT / "restart.flag"
 ELEVATED_FLAG = ROOT / "restart-elevated.flag"
 TAKEOVER_LOCK = ROOT / "takeover.lock"
+UI_BUILD_FILE = ROOT / "data" / "ui_build.json"
 
 PORTS = (8080, 5173)
 PROBE_TIMEOUT = 0.5
@@ -212,21 +213,45 @@ def _frontend_stale():
     return built < head - timedelta(seconds=60)
 
 
+def _write_ui_build(state, started=None, finished=None):
+    """Пишет data/ui_build.json — UI читает через /api/system/resources и показывает тост «Сборка UI… N сек»."""
+    try:
+        UI_BUILD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"state": state, "started": started, "finished": finished}
+        tmp = UI_BUILD_FILE.with_suffix(".json.tmp")
+        tmp.write_text(__import__("json").dumps(payload), encoding="utf-8")
+        tmp.replace(UI_BUILD_FILE)
+    except OSError:
+        pass
+
+
 def _rebuild_frontend_if_stale():
     if not _frontend_stale():
         return
     _say("dist is stale — rebuilding frontend (npm run build)")
+    started = time.time()
+    _write_ui_build("building", started=started)
     npm = "npm.cmd" if os.name == "nt" else "npm"
     try:
         subprocess.run([npm, "run", "build"], cwd=ROOT, timeout=600, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         _say("frontend rebuild failed: %s" % exc)
+    finally:
+        _write_ui_build("done", started=started, finished=time.time())
 
 
-def _spawn_children():
+def _spawn_children(dev=False):
     children = []
     for script in ("main.py", "frontend_server.py"):
         children.append(subprocess.Popen([sys.executable, str(ROOT / script)], cwd=ROOT))
+    if dev:
+        # Dev file-watcher: пересборка dist при изменении src на лету (только --dev).
+        node = "node.cmd" if os.name == "nt" else "node"
+        watcher = ROOT / "scripts" / "dev-watch.mjs"
+        if watcher.is_file():
+            children.append(subprocess.Popen([node, str(watcher)], cwd=ROOT))
+        else:
+            _say("dev-watch.mjs not found — file-watcher disabled")
     return children
 
 
@@ -262,8 +287,8 @@ def _wait_children_ready(children, timeout=None, poll=None, progress_every=None)
 def _start_children_with_retry():
     for attempt in range(1, STARTUP_ATTEMPTS + 1):
         started = time.time()
-        children = _spawn_children()
-        _say("started Core/UI (attempt %d/%d)" % (attempt, STARTUP_ATTEMPTS))
+        children = _spawn_children(dev=dev)
+        _say("started Core/UI%s (attempt %d/%d)" % (" + dev-watcher" if dev else "", attempt, STARTUP_ATTEMPTS))
         outcome = _wait_children_ready(children)
         if outcome == "ready":
             _say("Core/UI ready in %.1fs %s" % (time.time() - started, _ports_state()))
@@ -280,6 +305,7 @@ def _start_children_with_retry():
 
 def main():
     takeover = "--takeover" in sys.argv
+    dev = "--dev" in sys.argv
     lock_held = False
     children = []
     supervised = False

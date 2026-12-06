@@ -3,7 +3,8 @@ import type { TabId, LogEntry } from '../../types';
 import { fetchElevation } from '../../services/api';
 import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
-import { usePrefs } from '../../utils/prefs';
+import { usePrefs, updatePrefs } from '../../utils/prefs';
+import type { UiPrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
 import { FOOTER_ROW_H } from '../../utils/layout';
 
@@ -69,6 +70,44 @@ function fmtUptime(sec: number | null | undefined): string {
   const m = Math.floor((sec % 3600) / 60);
   const s = Math.floor(sec % 60);
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+const TIMER_ROWS: { key: keyof UiPrefs; labelKey: string; options: number[] }[] = [
+  { key: 'updatesPollActiveSec', labelKey: 'settings.updatesPollActiveSec', options: [3, 5, 10, 15, 30, 60] },
+  { key: 'updatesPollIdleSec', labelKey: 'settings.updatesPollIdleSec', options: [10, 15, 30, 60, 120, 300] },
+  { key: 'updatesLocalPollSec', labelKey: 'settings.updatesLocalPollSec', options: [0, 10, 30, 60, 120, 300] },
+  { key: 'resourcesPollSec', labelKey: 'settings.resourcesPollSec', options: [5, 10, 15, 30, 60] },
+  { key: 'logsPollSec', labelKey: 'settings.logsPollSec', options: [5, 10, 15, 30, 60] },
+  { key: 'logsTailLines', labelKey: 'settings.logsTailLines', options: [50, 100, 200, 500, 1000, 2000] },
+];
+
+function TimersPult({ prefs }: { prefs: UiPrefs }) {
+  return (
+    <details className="relative" data-testid="footer-timers">
+      <summary
+        className="cursor-pointer list-none text-[10px] font-mono text-gray-500 hover:text-emerald-300 whitespace-nowrap select-none"
+        title={t('footer.timersHint')}
+      >
+        ⏱ v{prefs.updatesPollActiveSec}/{prefs.updatesPollIdleSec}с · res{prefs.resourcesPollSec}с · log{prefs.logsPollSec}с/{prefs.logsTailLines}
+      </summary>
+      <div className="absolute bottom-8 right-0 z-50 w-72 rounded-xl border border-gray-700 bg-gray-900/95 backdrop-blur-md p-3 shadow-2xl space-y-2">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{t('footer.timers')}</div>
+        {TIMER_ROWS.map(row => (
+          <label key={row.key} className="flex items-center justify-between gap-2 text-[11px] text-gray-300">
+            <span className="truncate">{t(row.labelKey)}</span>
+            <select
+              data-testid={`footer-timer-${row.key}`}
+              value={Number(prefs[row.key])}
+              onChange={e => updatePrefs({ [row.key]: Number(e.target.value) } as Partial<UiPrefs>)}
+              className="bg-gray-800 border border-gray-700 rounded px-1 py-0.5 text-[11px] font-mono text-gray-200"
+            >
+              {row.options.map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 function ServiceDot({ ok, label, tooltip }: { ok: boolean | null; label: string; tooltip: string }) {
@@ -173,6 +212,7 @@ export default function Footer(props: FooterProps) {
             )}
           </div>
           <div className="flex items-center gap-3 text-xs text-gray-500 whitespace-nowrap">
+            <TimersPult prefs={prefs} />
             {lastLog && (
               <span className="font-mono truncate max-w-[340px]" title={lastLog.message}>
                 {lastLog.time} · {lastLog.message}
