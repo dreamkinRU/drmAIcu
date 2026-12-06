@@ -155,6 +155,19 @@ async def update_retest_pr(request: Request):
         return _error(exc)
 
 
+@router.post("/api/updates/branch-delete")
+async def update_branch_delete(request: Request):
+    try:
+        _check_local_browser_request(request)
+        body = await request.json()
+        branch = body.get("branch") if isinstance(body, dict) else None
+        if not isinstance(branch, str) or not branch.strip():
+            raise UpdateError("Некорректное имя ветки.", "invalid_branch", 422)
+        return JSONResponse(await run_in_threadpool(manager.delete_branch, branch.strip()))
+    except Exception as exc:
+        return _error(exc)
+
+
 @router.post("/api/updates/incoming")
 async def update_incoming(request: Request):
     try:

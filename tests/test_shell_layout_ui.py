@@ -85,7 +85,10 @@ def test_updates_header_layout_compact():
     assert "shell.attnTitle" in uh  # attention-bar «Требует внимания»
     assert "shell.attnNotApplied" in uh and "shell.attnUnpushed" in uh and "shell.attnDirty" in uh
     assert "grid grid-cols-1 md:grid-cols-3 gap-2" in uh  # три колонки A1
-    assert "shell.appliedYes" in uh and "shell.appliedNo" in uh  # бейджи применён/нет у merged PR
+    # merged-PR перенесены в мастер обновлений (карточка «PR залиты»), в хедере их больше нет
+    assert "updates-merged-prs" not in uh
+    panel = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "merged_prs" in panel and "um-card-merged" in panel
 
 
 def test_updates_backend_frontend_side_by_side_no_design_row():
@@ -147,9 +150,11 @@ def test_pr_merge_feature_wired():
     assert "um-force-pr-" in _read("src/components/updates/UpdateMasterPanel.tsx")
     assert "def _merged_prs(" in manager and '"merged_prs": _merged_prs()' in manager
     header = _read("src/components/updates/UpdateHeader.tsx")
-    assert "merged_prs" in header and "shell.mergedPrs" in header
+    assert "updates-merged-prs" not in header  # блок merged PR теперь в мастере обновлений
+    panel = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "merged_prs" in panel and "um.mergedPrs" in panel
     i18n2 = _read("src/i18n.ts")
-    assert i18n2.count("shell.mergedPrs") == 2
+    assert i18n2.count("um.mergedPrs") == 2
     watch = _read("src/hooks/useVersionWatch.ts")
     assert "prToast" in watch and "doMergePr" in watch and "open_prs" in watch
     header = _read("src/components/updates/UpdateHeader.tsx")

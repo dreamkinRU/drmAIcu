@@ -15,12 +15,26 @@ export interface UiBlocks {
   footerStatus: boolean;
 }
 
+export type SkinCards = 'row3' | 'stats' | 'split';
+export type SkinBranches = 'table' | 'cards' | 'compact';
+export type SkinProcesses = 'accordion' | 'table' | 'chips';
+
+export interface UpdateSkins {
+  /** Верхние блоки мастера (Коммиты / PR открыты / PR залиты). */
+  cards: SkinCards;
+  /** Таблица «PR на ветках». */
+  branches: SkinBranches;
+  /** Блок «Процессы». */
+  processes: SkinProcesses;
+}
+
 export interface UiPrefs {
   language: Lang;
   theme: Theme;
   view: ViewMode;
   railCollapsed: boolean;
   railWidth: number;
+  skins: UpdateSkins;
   updatesOverviewPollTimeoutSec: number;
   updatesPollActiveSec: number;
   updatesPollIdleSec: number;
@@ -40,6 +54,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   view: 'comfort',
   railCollapsed: false,
   railWidth: 240,
+  skins: { cards: 'row3', branches: 'table', processes: 'accordion' },
   updatesOverviewPollTimeoutSec: 10,
   updatesPollActiveSec: 5,
   updatesPollIdleSec: 30,
@@ -70,7 +85,16 @@ function loadPrefs(): UiPrefs {
       ...DEFAULT_PREFS,
       ...parsed,
       blocks: { ...DEFAULT_PREFS.blocks, ...(parsed.blocks || {}) },
+      skins: { ...DEFAULT_PREFS.skins, ...(parsed.skins || {}) },
     };
+    const skinChoices: Array<[keyof UpdateSkins, string[]]> = [
+      ['cards', ['row3', 'stats', 'split']],
+      ['branches', ['table', 'cards', 'compact']],
+      ['processes', ['accordion', 'table', 'chips']],
+    ];
+    for (const [key, allowed] of skinChoices) {
+      if (!allowed.includes(merged.skins[key])) merged.skins[key] = DEFAULT_PREFS.skins[key];
+    }
     if (typeof merged.railWidth !== 'number' || !(merged.railWidth >= 56 && merged.railWidth <= 420)) {
       merged.railWidth = DEFAULT_PREFS.railWidth;
     }
@@ -121,11 +145,12 @@ export function subscribePrefs(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function updatePrefs(patch: Partial<Omit<UiPrefs, 'blocks'>> & { blocks?: Partial<UiBlocks> }): void {
+export function updatePrefs(patch: Partial<Omit<UiPrefs, 'blocks' | 'skins'>> & { blocks?: Partial<UiBlocks>; skins?: Partial<UpdateSkins> }): void {
   current = {
     ...current,
     ...patch,
     blocks: { ...current.blocks, ...(patch.blocks || {}) },
+    skins: { ...current.skins, ...(patch.skins || {}) },
   };
   storage.set(STORAGE_KEYS.UI_PREFS, JSON.stringify(current));
   applyToDom(current);

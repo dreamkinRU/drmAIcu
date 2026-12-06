@@ -201,6 +201,32 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
             </div>
             {timersSaved && <p className="text-[11px] text-emerald-300 mt-1.5">{t('settings.saved')}</p>}
           </div>
+
+          <div>
+            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">{t('settings.skins')}</div>
+            <p className="text-[11px] text-gray-600 mb-2">{t('settings.skinsHint')}</p>
+            <div className="flex flex-wrap gap-4">
+              {(
+                [
+                  { key: 'cards' as const, labelKey: 'settings.skins.cards' as const, options: [['row3', 'skin.row3'], ['stats', 'skin.stats'], ['split', 'skin.split']] as const },
+                  { key: 'branches' as const, labelKey: 'settings.skins.branches' as const, options: [['table', 'skin.table'], ['cards', 'skin.cards'], ['compact', 'skin.compact']] as const },
+                  { key: 'processes' as const, labelKey: 'settings.skins.processes' as const, options: [['accordion', 'skin.accordion'], ['table', 'skin.table'], ['chips', 'skin.chips']] as const },
+                ]
+              ).map(({ key, labelKey, options }) => (
+                <label key={key} className="flex flex-col gap-1">
+                  <span className="text-[11px] text-gray-400">{t(labelKey)}</span>
+                  <select
+                    data-testid={`settings-skin-${key}`}
+                    value={prefs.skins[key]}
+                    onChange={e => updatePrefs({ skins: { ...prefs.skins, [key]: e.target.value } as typeof prefs.skins })}
+                    className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-200"
+                  >
+                    {options.map(([v, k]) => <option key={v} value={v}>{t(k)}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </Modal>

@@ -748,6 +748,16 @@ export interface MergedPr {
   date?: string | null;
 }
 
+export interface BranchRow {
+  branch: string;
+  /** Коммитов в ветке вне origin/main. */
+  ahead?: number;
+  pr?: number | null;
+  pr_title?: string | null;
+  /** open | draft | merged | none */
+  status?: string;
+}
+
 export interface UpdateVersions {
   running?: string;
   installed?: string | null;
@@ -760,6 +770,8 @@ export interface UpdateVersions {
   behind?: UnpushedCommits | null;
   open_prs?: OpenPr[] | null;
   merged_prs?: MergedPr[] | null;
+  /** Ветки origin (кроме main) со счётом коммитов вне main и привязкой к PR — «PR на ветках». */
+  branches?: BranchRow[] | null;
   dates?: UpdateVersionDates;
   /** Некомиченные изменения (git status --porcelain); null при ошибке. */
   dirty_count?: number | null;
