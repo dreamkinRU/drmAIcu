@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -163,8 +164,20 @@ def _reap_own_port_owners():
                     pass
 
 
-def _frontend_stale():
-    """True if dist/index.html is missing or older than the newest source file."""
+def _head_commit_date():
+    """ISO-8601 commit datetime of HEAD (UTC), read-only; None если git недоступен."""
+    try:
+        proc = subprocess.run(["git", "log", "-1", "--format=%cI", "HEAD"], cwd=ROOT,
+                              capture_output=True, text=True, timeout=15)
+        if proc.returncode != 0:
+            return None
+        return datetime.fromisoformat(proc.stdout.strip())
+    except Exception:
+        return None
+
+
+def _frontend_stale_mtime():
+    """Fallback (git недоступен): True if dist/index.html is missing or older than the newest source file."""
     index = ROOT / "dist" / "index.html"
     if not index.exists():
         return True
@@ -181,6 +194,22 @@ def _frontend_stale():
         if cfg.is_file():
             latest = max(latest, cfg.stat().st_mtime)
     return latest > dist_mtime
+
+
+def _frontend_stale():
+    """True if dist/ отсутствует или собран раньше текущего HEAD-коммита (git-дата, tolerance 60 с).
+
+    Та же семантика, что в core/updater/manager._frontend_stale: badge «dist старше кода» в UI
+    и решение watchdog о пересборке больше не расходятся. Fallback на mtime — только если git недоступен.
+    """
+    index = ROOT / "dist" / "index.html"
+    if not index.exists():
+        return True
+    head = _head_commit_date()
+    if head is None:
+        return _frontend_stale_mtime()
+    built = datetime.fromtimestamp(index.stat().st_mtime, timezone.utc)
+    return built < head - timedelta(seconds=60)
 
 
 def _rebuild_frontend_if_stale():

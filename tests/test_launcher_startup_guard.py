@@ -161,3 +161,31 @@ def test_core_binds_port_before_engine_warmup():
     src = io.open(os.path.join(ROOT, "main.py"), encoding="utf-8").read()
     assert "threading.Thread(target=get_engine" in src, "прогрев движка обязан идти вне старта порта"
     assert "ui.timer(0.1, load_models, once=True)" in src, "опрос Ollama не должен блокировать старт панели"
+
+
+def test_frontend_stale_uses_head_commit_date(tmp_path, monkeypatch):
+    """watchdog считает stale по дате HEAD-коммита (как manager), не по mtime src."""
+    import launcher_supervisor as ls
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setattr(ls, "ROOT", tmp_path)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+    head = datetime.now(timezone.utc) - timedelta(hours=1)
+    monkeypatch.setattr(ls, "_head_commit_date", lambda: head)
+    os.utime(dist / "index.html", None)
+    assert ls._frontend_stale() is False
+    old = (datetime.now(timezone.utc) - timedelta(hours=2)).timestamp()
+    os.utime(dist / "index.html", (old, old))
+    assert ls._frontend_stale() is True
+
+
+def test_frontend_stale_missing_dist_and_git_fallback(tmp_path, monkeypatch):
+    import launcher_supervisor as ls
+    monkeypatch.setattr(ls, "ROOT", tmp_path)
+    assert ls._frontend_stale() is True
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "index.html").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(ls, "_head_commit_date", lambda: None)
+    monkeypatch.setattr(ls, "_frontend_stale_mtime", lambda: True)
+    assert ls._frontend_stale() is True
