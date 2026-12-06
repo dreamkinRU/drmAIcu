@@ -284,10 +284,11 @@ def _wait_children_ready(children, timeout=None, poll=None, progress_every=None)
         time.sleep(interval)
 
 
-def _start_children_with_retry():
+def _start_children_with_retry(dev=False):
     for attempt in range(1, STARTUP_ATTEMPTS + 1):
         started = time.time()
-        children = _spawn_children(dev=dev)
+        # dev пробрасываем только при --dev, чтобы no-arg mock'и _spawn_children в тестах работали
+        children = _spawn_children(dev=dev) if dev else _spawn_children()
         _say("started Core/UI%s (attempt %d/%d)" % (" + dev-watcher" if dev else "", attempt, STARTUP_ATTEMPTS))
         outcome = _wait_children_ready(children)
         if outcome == "ready":
@@ -355,7 +356,7 @@ def main():
             FLAG.unlink(missing_ok=True)
             ELEVATED_FLAG.unlink(missing_ok=True)
             _rebuild_frontend_if_stale()
-            children = _start_children_with_retry()
+            children = _start_children_with_retry(dev)
             if not children:
                 raise SystemExit("Core/UI startup failed; inspect console output.")
             if not opened:

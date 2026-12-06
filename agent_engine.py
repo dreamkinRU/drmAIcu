@@ -1649,7 +1649,8 @@ def read_bootstrap_doc(name, max_chars: int = 4000) -> Dict:
         from core import roadmap_journal as rj
         rel = BOOTSTRAP_VIRTUAL[key]
         try:
-            txt = rj.recent_records_markdown(None, limit=30)
+            # limit с запасом: в §13 RELEASE-строки лежат в хвосте, иначе в первые max_chars не попадут LANE-строки
+            txt = rj.recent_records_markdown(None, limit=200)
         except Exception as exc:
             return {'doc': key, 'path': rel, 'error': 'journal_unavailable: %s' % str(exc)[:120]}
         marker = '\n... [обрезано по max_chars]'
