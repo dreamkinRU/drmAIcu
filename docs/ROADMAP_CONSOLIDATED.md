@@ -508,3 +508,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 ## 13.6 Принятые правила процессов запуска (06.12.2026, владелец: dreamkinRU)
 
 Полный свод — `docs/LAUNCHER_RULES.md`. Кратко: порты 8080 (backend) / 5173 (UI), pre-bind портов (#350); автопересборка dist при старте/рестарте если stale (#339/#342), в prod watcher не держим, в dev — chokidar+debounce; метрика старта = оба порта ready; пульт процессов/таймеров в UI (футер + мастер); все интервалы в Настройки → Таймеры; изменения только через PR, история в CHANGELOG.md.
+
+## 13.7 Исполняемые гейты из скиллов (06.12.2026, владелец: dreamkinRU)
+
+- `scripts/skill_gate.py` (stdlib-only) исполняет `gate:` из frontmatter `data/skills/*/skill.md` над diff `origin/main...HEAD`: fail-closed `GATE FAIL ...` + exit 1, JSON-отчёт. Гейты: ui-contracts (i18n-only/testid-on-interactive/version-sync, scope `src/**/*.tsx`), repo-status (branch-not-main/clean-worktree/no-divergence), images-inline (md-app-served-images). Allowlist legacy: `data/skills/<name>/gate-allowlist.txt`. Валидация gate при load fail-closed (`validate_gate` в `core/skills/models.py`). pre-push opt-in (`.githooks/`, `core.hooksPath`), CI-шаг в job `engine` + артефакт. Тесты `tests/test_skill_gate.py` (tmp-git-репо, 11 passed). Документация: `docs/SKILLS.md` §9, `docs/USER_GUIDE.md`.

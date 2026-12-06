@@ -4,6 +4,10 @@ version: 1.0.0
 description: Контракты UI vs тесты: весь видимый текст — через i18n-ключи, ключевые элементы — со стабильным data-testid, UI-гейты assert'ят только контракты (ключи/testid/инварианты), а не prose. Версии — только через scripts/sync_version.py. Принято 03.12.2026 после серии ручных правок мастера обновлений.
 author: drmAIcu
 capabilities: [agent.context.read]
+gate:
+  - scope: [src/**/*.tsx]
+    checks: [i18n-only, testid-on-interactive, version-sync]
+    ci: frontend
 ---
 
 # ui-contracts

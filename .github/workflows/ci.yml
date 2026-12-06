@@ -104,6 +104,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -c ci-constraints.txt
           pip install -c ci-constraints.txt pytest pyflakes
+      # Исполняемые гейты из data/skills/*/skill.md (gate: во frontmatter), fail-closed.
+      # base origin/main...HEAD; для push в main раннер сам fallback на HEAD~1 (пустой diff).
+      - name: Skill gates (scripts/skill_gate.py)
+        shell: bash
+        run: |
+          git fetch --no-tags origin main 2>/dev/null || true
+          python scripts/skill_gate.py --report gate-report.json
+      - name: Upload skill-gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: skill-gate-report-${{ needs.change-scope.outputs.mode }}
+          path: gate-report.json
+          if-no-files-found: ignore
       - name: Docs-only gate (docs/md-only PR, CI-03 path-filter)
         if: needs.change-scope.outputs.mode == 'docs-only'
         run: python -m pytest tests/test_docs_hygiene.py tests/test_docs_api.py -v

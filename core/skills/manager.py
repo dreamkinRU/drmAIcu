@@ -28,7 +28,7 @@ from . import import_guard
 from .contract_v2 import FILES_NAMESPACE, contract_version_of, normalize_access, validate_contract
 from .import_guard import DEFAULT_ACCESS, ReviewTokenStore
 from .models import (CAPABILITY_ID_RE, RP_SKILL_ID, SKILL_FORMAT_VERSION, SkillCapability, SkillRecord,
-                     parse_frontmatter)
+                     parse_frontmatter, validate_gate)
 from .schema import validate_params, validate_schema
 
 SKILL_MD = 'skill.md'
@@ -171,6 +171,9 @@ class SkillManager:
                 errors.extend(validate_schema(schema))
         if meta is not None:
             errors.extend(validate_contract(meta, name))
+        gate = meta.get('gate') if isinstance(meta, dict) else None
+        if gate is not None:
+            errors.extend(validate_gate(gate))
         skill_access = normalize_access(meta.get('access')) if isinstance(meta, dict) else None
         caps = []
         if isinstance(meta, dict) and isinstance(meta.get('capabilities'), list):
@@ -192,7 +195,8 @@ class SkillManager:
                            schema=schema, capabilities=caps, path=path, sig=sig, errors=errors,
                            files=files, loaded_at=time.strftime('%Y-%m-%dT%H:%M:%S'),
                            contract_version=contract_version_of(meta) if isinstance(meta, dict) else SKILL_FORMAT_VERSION,
-                           access=skill_access or '')
+                           access=skill_access or '',
+                           gate=gate if isinstance(gate, list) else [])
 
     def reload(self):
         """Полная перезагрузка: сканирует data/skills/, валидирует каждый каталог, обновляет cache."""
