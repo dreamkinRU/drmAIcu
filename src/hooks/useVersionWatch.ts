@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchUpdateVersions, pushMain, mergePr, rebuildFrontend, type PushMainResult, type MergePrResult, type RebuildFrontendResult } from '../services/api';
 import { isUpdateAvailable } from '../components/tabs/updatePresentation';
-import { POLL_INTERVALS } from '../utils/constants';
-import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed, getSkippedVersions, skipRemoteVersion, unskipRemoteVersion } from '../utils/prefs';
-import type { TabId } from '../types';
+import { usePoll } from '../utils/poll';
+import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed, getSkippedVersions, skipRemoteVersion, unskipRemoteVersion, usePrefs } from '../utils/prefs';
+import type { OpenPr, TabId, UpdateVersions } from '../types';
 
 export interface UnpushedToast {
   count: number;
@@ -18,6 +18,8 @@ export interface PrToast {
 
 export interface VersionWatch {
   remoteVersion: string | null;
+  openPrs: OpenPr[];
+  versions: UpdateVersions | null;
   updateAvailable: boolean;
   frontendStale: boolean;
   skippedVersions: string[];
@@ -42,8 +44,11 @@ export interface VersionWatch {
   openUpdates: () => void;
 }
 
-export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatch {
+export function useVersionWatch(setActiveTab: (tab: TabId) => void, activeTab: TabId): VersionWatch {
+  const prefs = usePrefs();
   const [remoteVersion, setRemoteVersion] = useState<string | null>(null);
+  const [openPrs, setOpenPrs] = useState<OpenPr[]>([]);
+  const [versions, setVersions] = useState<UpdateVersions | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [frontendStale, setFrontendStale] = useState(false);
   const [skippedVersions, setSkippedVersions] = useState<string[]>(() => getSkippedVersions());
@@ -61,11 +66,15 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
   const unpushedDismissedRef = useRef<Set<string>>(new Set(getDismissedUnpushedHeads()));
   const prDismissedRef = useRef<Set<string>>(new Set(getDismissedPrs()));
 
-  useEffect(() => {
-    let stopped = false;
-    async function poll() {
-      const versions = await fetchUpdateVersions();
-      if (stopped || !versions) return;
+  const stoppedRef = useRef(false);
+  useEffect(() => () => { stoppedRef.current = true; }, []);
+  const pollRef = useRef<() => void>(() => {});
+  pollRef.current = () => {
+    void (async () => {
+      const v = await fetchUpdateVersions();
+      if (stoppedRef.current || !v) return;
+      setVersions(v);
+      const versions = v;
       setLastCheckAt(Date.now());
       const remote = versions.cached_remote || null;
       const installed = versions.installed || versions.running || null;
@@ -94,20 +103,20 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void): VersionWatc
       } else {
         setUnpushedToast(null);
       }
+      setOpenPrs(versions.open_prs ?? []);
       const greenPrs = (versions.open_prs || []).filter(p => p.checks === 'green');
       const visiblePr = greenPrs.find(p => !prDismissedRef.current.has('#' + p.number)) || null;
       setPrToast(visiblePr ? { number: visiblePr.number, title: visiblePr.title, checks: visiblePr.checks } : null);
-    }
-    void poll();
-    const timer = window.setInterval(() => void poll(), POLL_INTERVALS.UPDATE_CHECK);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-    };
-  }, []);
+    })();
+  };
+  // Single shared versions poll: fast while the updates tab is active, slow otherwise.
+  const pollSec = activeTab === 'updates' ? prefs.updatesPollActiveSec : prefs.updatesPollIdleSec;
+  usePoll(() => pollRef.current(), pollSec * 1000);
 
   return {
     remoteVersion,
+    openPrs,
+    versions,
     updateAvailable,
     frontendStale,
     skippedVersions,

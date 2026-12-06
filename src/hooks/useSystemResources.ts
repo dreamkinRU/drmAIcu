@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { fetchSystemResources, SystemResources } from '../services/api';
-import { POLL_INTERVALS } from '../utils/constants';
+import { getPrefs } from '../utils/prefs';
 
 export interface ResourceSample {
   t: number;
@@ -22,6 +22,7 @@ let timer: number | null = null;
 const listeners = new Set<() => void>();
 
 async function poll(): Promise<void> {
+  if (typeof document !== 'undefined' && document.hidden) return; // pause when tab hidden
   const next = await fetchSystemResources();
   if (!next) return;
   const now = Date.now();
@@ -55,7 +56,7 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   if (timer === null) {
     void poll();
-    timer = window.setInterval(() => void poll(), POLL_INTERVALS.RESOURCES);
+    timer = window.setInterval(() => void poll(), getPrefs().resourcesPollSec * 1000);
   }
   return () => {
     listeners.delete(listener);

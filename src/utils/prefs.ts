@@ -22,6 +22,14 @@ export interface UiPrefs {
   railCollapsed: boolean;
   railWidth: number;
   updatesOverviewPollTimeoutSec: number;
+  updatesPollActiveSec: number;
+  updatesPollIdleSec: number;
+  updatesLocalPollSec: number;
+  versionsFetchTimeoutSec: number;
+  restartWaitTimeoutSec: number;
+  resourcesPollSec: number;
+  logsPollSec: number;
+  logsTailLines: number;
   blocks: UiBlocks;
 }
 
@@ -32,6 +40,14 @@ export const DEFAULT_PREFS: UiPrefs = {
   railCollapsed: false,
   railWidth: 240,
   updatesOverviewPollTimeoutSec: 10,
+  updatesPollActiveSec: 5,
+  updatesPollIdleSec: 30,
+  updatesLocalPollSec: 30,
+  versionsFetchTimeoutSec: 10,
+  restartWaitTimeoutSec: 300,
+  resourcesPollSec: 10,
+  logsPollSec: 10,
+  logsTailLines: 200,
   blocks: {
     rail: true,
     headerDisks: true,
@@ -58,6 +74,21 @@ function loadPrefs(): UiPrefs {
     }
     if (typeof merged.updatesOverviewPollTimeoutSec !== 'number' || !(merged.updatesOverviewPollTimeoutSec >= 3 && merged.updatesOverviewPollTimeoutSec <= 60)) {
       merged.updatesOverviewPollTimeoutSec = DEFAULT_PREFS.updatesOverviewPollTimeoutSec;
+    }
+    const ranges: Array<[keyof UiPrefs, number, number]> = [
+      ['updatesPollActiveSec', 3, 60],
+      ['updatesPollIdleSec', 10, 300],
+      ['updatesLocalPollSec', 0, 300],
+      ['versionsFetchTimeoutSec', 3, 60],
+      ['restartWaitTimeoutSec', 60, 900],
+      ['resourcesPollSec', 5, 300],
+      ['logsPollSec', 5, 300],
+      ['logsTailLines', 50, 2000],
+    ];
+    for (const [key, lo, hi] of ranges) {
+      if (typeof merged[key] !== 'number' || !(merged[key] >= lo && merged[key] <= hi)) {
+        (merged as Record<string, unknown>)[key] = DEFAULT_PREFS[key];
+      }
     }
     return merged;
   } catch {

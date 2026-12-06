@@ -6,8 +6,8 @@ import UpdateHistorySection from '../updates/UpdateHistorySection';
 import UpdateMasterPanel from '../updates/UpdateMasterPanel';
 import { cleanCommandOutput } from './updatePresentation';
 
-export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog, skippedVersions, onUnskipVersion }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[]; skippedVersions: string[]; onUnskipVersion: (v: string) => void }) {
-  const wiz = useUpdateWizard({ visible, incomingRequest, onBusyChange });
+export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog, skippedVersions, onUnskipVersion, sharedVersions }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[]; skippedVersions: string[]; onUnskipVersion: (v: string) => void; sharedVersions?: import('../../types').UpdateVersions | null }) {
+  const wiz = useUpdateWizard({ visible, incomingRequest, onBusyChange, externalVersions: sharedVersions });
 
   return (
     <div className="space-y-5">

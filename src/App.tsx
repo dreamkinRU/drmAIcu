@@ -48,6 +48,11 @@ import { useSkills } from './hooks/useSkills';
 import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
 
 export default function App() {
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    const saved = storage.get(STORAGE_KEYS.ACTIVE_TAB) as TabId | null;
+    if (!saved || saved === 'models') return 'console';
+    return saved;
+  });
   // === Хуки состояния ===
   const { logs, addLog, clearIssues } = useLogs();
   // Версия оболочки — из /api/version (единый источник version.py), без хардкода в UI.
@@ -55,8 +60,8 @@ export default function App() {
   const [incomingRequest, setIncomingRequest] = useState(0);
   const [incomingBusy, setIncomingBusy] = useState(false);
   useEffect(() => { void loadAppVersionApi().then(v => setAppVersion(v)); }, []);
-  const pluginCtl = usePlugins();
-  const skillsCtl = useSkills();
+  const pluginCtl = usePlugins(activeTab === 'plugins');
+  const skillsCtl = useSkills(activeTab === 'skills');
   const { codeIssues, fixCodeIssue, fixAll } = useCodeIssues();
   const {
     taskList, newTaskText, setNewTaskText,
@@ -92,14 +97,14 @@ export default function App() {
     ollamaUrl, setOllamaUrl, providers, setProviders,
     ollamaStatus, ollamaModels, ollamaProcesses,
     installedModels, newModelName, setNewModelName, isPulling, pullModel,
-  } = useOllama();
+  } = useOllama(activeTab === 'models');
   const {
     patches, patchStats, selectedPatch, patchPreview, applyingPatch,
     patchFilter, setPatchFilter, patchLog,
     previewPatch, applyPatch, rollbackLastPatch,
     archivePatch, deletePatch, applyAllPending,
     setSelectedPatch, setPatchPreview,
-  } = usePatches(addLog);
+  } = usePatches(addLog, activeTab === 'patches');
   const {
     projectFiles, projectStats, projectLoading,
     projectSearch, setProjectSearch,
@@ -122,11 +127,6 @@ export default function App() {
   } = useProject();
 
   // === Локальное состояние ===
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    const saved = storage.get(STORAGE_KEYS.ACTIVE_TAB) as TabId | null;
-    if (!saved || saved === 'models') return 'console';
-    return saved;
-  });
   const [restarting, setRestarting] = useState(false);
   const [restartError, setRestartError] = useState<string | null>(null);
   const [providerFilter, setProviderFilter] = useState<'all' | 'online' | 'offline'>('all');
@@ -134,7 +134,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const seenPatchFilesRef = useRef<Set<string>>(new Set());
   const returnTabRef = useRef<TabId | null>(null);
-  const versionWatch = useVersionWatch(setActiveTab);
+  const versionWatch = useVersionWatch(setActiveTab, activeTab);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 200);
@@ -240,6 +240,7 @@ export default function App() {
         activeTab={activeTab}
         version={appVersion}
         remoteVersion={versionWatch.remoteVersion}
+        openPrs={versionWatch.openPrs}
         updateAvailable={versionWatch.updateAvailable}
         frontendStale={versionWatch.frontendStale}
         onRebuildFrontend={() => void versionWatch.doRebuildFrontend()}
@@ -490,7 +491,7 @@ export default function App() {
         )}
 
         <div hidden={activeTab !== 'updates'}>
-          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} skippedVersions={versionWatch.skippedVersions} onUnskipVersion={versionWatch.unskipVersion} />
+          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} skippedVersions={versionWatch.skippedVersions} onUnskipVersion={versionWatch.unskipVersion} sharedVersions={versionWatch.versions} />
         </div>
 
         {activeTab === 'tasks' && (

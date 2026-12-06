@@ -18,6 +18,7 @@ import {
   putPluginPermissions,
 } from '../services/plugins';
 import { POLL_INTERVALS } from '../utils/constants';
+import { usePanelsSnapshot } from './usePanelsSnapshot';
 
 // ANTI-JITTER: обновляем состояние только если данные реально изменились —
 // иначе каждый опрос рендерит новый массив и перерисовывает всех потребителей.
@@ -25,7 +26,7 @@ function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-export function usePlugins() {
+export function usePlugins(enabled = true) {
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [catalog, setCatalog] = useState<PluginCatalogEntry[]>([]);
   const [confirmations, setConfirmations] = useState<PluginConfirmation[]>([]);
@@ -65,9 +66,13 @@ export function usePlugins() {
 
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, POLL_INTERVALS.PLUGINS);
-    return () => clearInterval(t);
   }, [refresh]);
+  const panels = usePanelsSnapshot(enabled);
+  useEffect(() => {
+    const list = panels.plugins?.plugins;
+    if (Array.isArray(list)) setPlugins(prev => (sameJson(prev, list) ? prev : list as PluginInfo[]));
+    if (panels.plugins?.data_warnings) setDataWarnings(panels.plugins.data_warnings as { registry_persist_error?: string });
+  }, [panels]);
 
   const install = useCallback(async (source: string) => {
     const r = await installPlugin(source);

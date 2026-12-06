@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { PatchInfo } from '../types';
 import { POLL_INTERVALS } from '../utils/constants';
+import { usePanelsSnapshot } from './usePanelsSnapshot';
 import {
   loadPatchList,
   loadPatchStats,
@@ -13,7 +14,7 @@ import {
   PatchStats,
 } from '../services/api';
 
-export function usePatches(addLog: (entry: any) => void) {
+export function usePatches(addLog: (entry: any) => void, enabled = true) {
   const [patches, setPatches] = useState<PatchInfo[]>([]);
   const [patchStats, setPatchStats] = useState<PatchStats>({
     total: 0, applied: 0, pending: 0, errors: 0, backups_count: 0,
@@ -124,9 +125,14 @@ export function usePatches(addLog: (entry: any) => void) {
 
   useEffect(() => {
     loadPatches();
-    const interval = setInterval(loadPatches, POLL_INTERVALS.PATCHES);
-    return () => clearInterval(interval);
-  }, []);
+  }, [loadPatches]);
+  const panels = usePanelsSnapshot(enabled);
+  useEffect(() => {
+    const list = panels.patches?.patches;
+    if (Array.isArray(list)) setPatches(prev => (sameJson(prev, list) ? prev : list as PatchInfo[]));
+    const stats = panels.patch_stats?.stats;
+    if (stats) setPatchStats(prev => (sameJson(prev, stats) ? prev : stats as PatchStats));
+  }, [panels]);
 
   return {
     patches, patchStats, selectedPatch, patchPreview, applyingPatch,

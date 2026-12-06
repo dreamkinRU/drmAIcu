@@ -182,6 +182,14 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
                 max={60}
                 onCommit={v => updatePrefs({ updatesOverviewPollTimeoutSec: v })}
               />
+              <NumberSetting label={t('settings.updatesPollActiveSec')} value={prefs.updatesPollActiveSec} min={3} max={60} onCommit={v => updatePrefs({ updatesPollActiveSec: v })} />
+              <NumberSetting label={t('settings.updatesPollIdleSec')} value={prefs.updatesPollIdleSec} min={10} max={300} onCommit={v => updatePrefs({ updatesPollIdleSec: v })} />
+              <NumberSetting label={t('settings.updatesLocalPollSec')} value={prefs.updatesLocalPollSec} min={0} max={300} onCommit={v => updatePrefs({ updatesLocalPollSec: v })} />
+              <NumberSetting label={t('settings.versionsFetchTimeoutSec')} value={prefs.versionsFetchTimeoutSec} min={3} max={60} onCommit={v => updatePrefs({ versionsFetchTimeoutSec: v })} />
+              <NumberSetting label={t('settings.restartWaitTimeoutSec')} value={prefs.restartWaitTimeoutSec} min={60} max={900} onCommit={v => updatePrefs({ restartWaitTimeoutSec: v })} />
+              <NumberSetting label={t('settings.resourcesPollSec')} value={prefs.resourcesPollSec} min={5} max={300} onCommit={v => updatePrefs({ resourcesPollSec: v })} />
+              <NumberSetting label={t('settings.logsPollSec')} value={prefs.logsPollSec} min={5} max={300} onCommit={v => updatePrefs({ logsPollSec: v })} />
+              <NumberSetting label={t('settings.logsTailLines')} value={prefs.logsTailLines} min={50} max={2000} onCommit={v => updatePrefs({ logsTailLines: v })} />
               <NumberSetting
                 label={t('settings.mergedPrCacheSec')}
                 value={mergedPrCacheSec}
