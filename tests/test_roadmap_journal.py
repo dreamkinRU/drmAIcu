@@ -130,7 +130,8 @@ def test_render_markdown_golden(tmp_path):
     md = rj.render_markdown(rj.read_records(root))
     lines = md.split('\n')
     assert lines[0] == '| Запись | Дата | Решение |'
-    assert '| LANE-TEST-1 | 06.12.2026 | тест `issue #233` `PR #300` |' in md
+    assert lines[1] == '|---|---|---|'
+    assert '| LANE-TEST-1 | 06.12.2026 | тест |' in md
     assert 'релиз \\| v' in md  # pipe экранирован
 
 

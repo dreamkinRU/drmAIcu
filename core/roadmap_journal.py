@@ -34,7 +34,7 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_SUMMARY = 2000
 
 RECORD_TYPES = {'release', 'lane', 'decision', 'note'}
-_ID_RE = re.compile(r'^[A-Z0-9][A-Z0-9._-]{0,63}$')
+_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._+/#-]{0,63}$')
 _VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
 _DATE_RE = re.compile(r'^\d{2}\.\d{2}\.\d{4}$')
 
@@ -197,10 +197,9 @@ def append_release(root=None, version=None, date=None, summary='', refs=None):
 
 
 def render_markdown(records):
-    """Рендер journal.jsonl в markdown-таблицу (для docs/ROADMAP_JOURNAL.md, P4)."""
+    """Рендер journal.jsonl в markdown-таблицу формата §13 (для golden-миграции и ROADMAP_JOURNAL.md, P4)."""
     lines = ['| Запись | Дата | Решение |', '|---|---|---|']
     for rec in records:
-        refs = ' '.join('`%s`' % r for r in rec.get('refs', []))
-        summary = rec.get('summary', '').replace('|', '\\|').replace('\n', ' ')
-        lines.append('| %s | %s | %s %s |' % (rec.get('id', ''), rec.get('date', ''), summary, refs))
+        summary = str(rec.get('summary', '')).replace('|', '\\|').replace('\n', ' ')
+        lines.append('| %s | %s | %s |' % (rec.get('id', ''), rec.get('date', ''), summary))
     return '\n'.join(lines) + '\n'
