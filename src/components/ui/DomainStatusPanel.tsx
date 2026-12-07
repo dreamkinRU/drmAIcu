@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getPrefs } from '../../utils/prefs';
 import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
+import WarningIcon from './WarningIcon';
 import type { DomainStatusResponse } from '../../types';
 
 interface DomainStatusPanelProps {
@@ -59,7 +60,7 @@ export default function DomainStatusPanel({ title, url, intervalMs }: DomainStat
                 : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
             }`}
           >
-            {err ? '⚠ ошибка' : data ? '● live' : '…'}
+            {err ? <><WarningIcon /> ошибка</> : data ? '● live' : '…'}
           </span>
           <button
             type="button"

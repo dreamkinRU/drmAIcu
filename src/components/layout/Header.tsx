@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OpenPr, TabId } from '../../types';
 import Tooltip from '../ui/Tooltip';
+import WarningIcon from '../ui/WarningIcon';
 import PrivacyBadge from './PrivacyBadge';
 import OtpBadge from './OtpBadge';
 import MicBadge from './MicBadge';
@@ -223,7 +224,7 @@ export default function Header(props: HeaderProps) {
                 >
                   <PillContour frac={checkFrac} />
                   <span className="relative">
-                    {updateCase ? <>⬇ {t('shell.updateTo')} v{remoteVersion ?? ''}</> : <>⚠ dist</>}
+                    {updateCase ? <>⬇ {t('shell.updateTo')} v{remoteVersion ?? ''}</> : <><WarningIcon /> dist</>}
                   </span>
                 </button>
               </Tooltip>

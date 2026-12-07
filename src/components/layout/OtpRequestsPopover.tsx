@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Tooltip from '../ui/Tooltip';
+import WarningIcon from '../ui/WarningIcon';
 import { t } from '../../i18n';
 import { issueOtp, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
 import type { OpenPr } from '../../types';
@@ -122,7 +123,7 @@ export default function OtpRequestsPopover({ pending, diag, prs, badgeCount, act
         <div className="absolute right-0 top-full mt-1 w-96 max-w-[90vw] rounded-lg border border-gray-700 bg-gray-900 shadow-2xl p-3 z-[100] space-y-3 text-sm">
           {frontendStale && (
             <div data-testid="bell-frontend-stale" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-1.5">
-              <div className="text-xs font-bold text-amber-300">⚠ {t('shell.frontendStale')}</div>
+              <div className="text-xs font-bold text-amber-300"><WarningIcon /> {t('shell.frontendStale')}</div>
               {rebuildResult && (
                 <div className={`text-[11px] font-mono ${rebuildResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
                   {rebuildResult.success
