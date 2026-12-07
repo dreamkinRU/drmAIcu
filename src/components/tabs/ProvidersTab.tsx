@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy, ProviderQuotaAudit, ProvidersProfileSnapshotWithAudit, QuotaSummaryResponse, QuotaResetResponse } from '../../types';
+import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy, ProviderQuotaAudit, ProvidersProfileSnapshotWithAudit, QuotaSummaryResponse, QuotaResetResponse, ProvidersAvailability } from '../../types';
 import { t } from '../../i18n';
+import { fetchProvidersAvailability } from '../../services/api';
 import { usePoll } from '../../utils/poll';
 import { usePrefs } from '../../utils/prefs';
 
@@ -904,6 +905,15 @@ function LocalCorePanel() {
   const prefs = usePrefs();
   usePoll(() => { void load(); }, prefs.providersPollSec * 1000);
 
+  // R-183: остаток free-tier квоты облачных провайдеров (x-ratelimit-* headers + локальные счётчики)
+  const [avail, setAvail] = useState<ProvidersAvailability | null>(null);
+  const pollAvail = useCallback(async () => {
+    setAvail(await fetchProvidersAvailability());
+  }, []);
+  usePoll(() => { void pollAvail(); }, prefs.providersPollSec * 1000);
+  useEffect(() => { void pollAvail(); }, [pollAvail]);
+  const availById = new Map((avail?.cloud || []).map(c => [c.id, c]));
+
   const postJson = async (url: string, body: unknown) => {
     const r = await fetch(url, {
       method: 'POST',
@@ -1056,6 +1066,12 @@ function LocalCorePanel() {
             <div className="flex flex-wrap gap-1.5">
               {cloudRows.map(p => {
                 const qa = quotaAuditBadge(auditOf(p.id));
+                const rem = availById.get(p.id)?.remaining || null;
+                const quotaBadge = rem
+                  ? rem.hard_stopped
+                    ? { text: `QUOTA STOP · ${rem.reason || '?'}`, cls: 'border-red-500/60 text-red-300 bg-red-500/15' }
+                    : { text: `↓${rem.tokens_hour != null ? rem.tokens_hour + ' tok/h' : ''}${rem.tokens_hour != null && rem.req_day != null ? ' · ' : ''}${rem.req_day != null ? rem.req_day + ' req/d' : ''}`, cls: 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10' }
+                  : null;
                 return (
                   <span key={p.id} className="inline-flex items-center gap-1">
                     <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${p.enabled ? 'border-amber-500/40 text-amber-300 bg-amber-500/10' : 'border-gray-700 text-gray-500 bg-gray-900/60'}`}
@@ -1063,6 +1079,11 @@ function LocalCorePanel() {
                       {p.id}: {p.enabled ? 'opt-in on' : 'off'}{p.api_key_configured ? ' · key ✓' : ' · нет key'}
                     </span>
                     {qa && <span className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${qa.cls}`} title={qa.title}>{qa.text}</span>}
+                    {quotaBadge && (
+                      <span data-testid={`pa-quota-${p.id}`} className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${quotaBadge.cls}`} title={t('pa.quotaTitle')}>
+                        {quotaBadge.text}
+                      </span>
+                    )}
                   </span>
                 );
               })}

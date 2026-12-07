@@ -3043,6 +3043,40 @@ export interface ProviderQuotaAudit {
   load_error?: string;
 }
 
+export interface ProviderQuotaRemaining {
+  provider: string;
+  tokens_hour?: number | null;
+  req_day?: number | null;
+  daily_cost_cap_usd?: number | null;
+  used_tokens_hour?: number;
+  used_req_day?: number;
+  used_cost_day_usd?: number;
+  free?: boolean;
+  hard_stopped?: boolean;
+  reason?: string;
+  limits?: { tokens_hour?: number | null; req_day?: number | null };
+  load_error?: string;
+}
+
+export interface ProviderAvailability {
+  id: string;
+  kind: string;
+  base_url?: string;
+  enabled?: boolean;
+  api_key_configured?: boolean;
+  quota?: { tokens_hour?: number | null; req_day?: number | null; free?: boolean } | null;
+  status?: string;
+  remaining?: ProviderQuotaRemaining | null;
+}
+
+export interface ProvidersAvailability {
+  success: boolean;
+  policy?: { allow_cloud?: boolean; no_cloud?: boolean | null };
+  cloud?: ProviderAvailability[];
+  local_engines?: { id: string; kind: string; binary?: boolean; base_url?: string }[];
+  error?: string;
+}
+
 export interface ProvidersQuotaAuditResponse {
   success: boolean;
   audit: ProviderQuotaAudit[];

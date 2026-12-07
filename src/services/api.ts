@@ -1,4 +1,4 @@
-import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult, UpdateVersions, MemoryExportResponse, MemoryForgetResponse, MemoryImportResponse, MemoryProfileWriteResponse, MemoryProfilesResponse, PrConflictsResult, PrFileResolution, ResolvePrResult } from '../types';
+import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult, UpdateVersions, MemoryExportResponse, MemoryForgetResponse, MemoryImportResponse, MemoryProfileWriteResponse, MemoryProfilesResponse, PrConflictsResult, PrFileResolution, ResolvePrResult, ProvidersAvailability } from '../types';
 
 // ============================================================================
 // Агенты
@@ -904,6 +904,16 @@ export async function setMicLevel(level: number): Promise<boolean> {
 export interface UpdateVersionsPayload {
   success: boolean;
   versions?: UpdateVersions;
+}
+
+export async function fetchProvidersAvailability(): Promise<ProvidersAvailability | null> {
+  try {
+    const res = await fetch('/api/providers/availability', { cache: 'no-store' });
+    if (!res.ok) return null;
+    return (await res.json()) as ProvidersAvailability;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchUpdateVersions(forcePrs = false): Promise<UpdateVersions | null> {

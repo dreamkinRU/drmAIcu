@@ -156,6 +156,19 @@ def test_pr_merge_feature_wired():
     assert "openPrsError" in _read("src/hooks/useVersionWatch.ts") and "refreshNow" in _read("src/hooks/useVersionWatch.ts")
 
 
+def test_r183_provider_quota_badge_wired():
+    routes = _read("api/routes_providers.py")
+    assert "@router.get('/api/providers/availability')" in routes and "'remaining': rq.remaining(pid)" in routes
+    api = _read("src/services/api.ts")
+    assert "fetchProvidersAvailability" in api and "/api/providers/availability" in api
+    tab = _read("src/components/tabs/ProvidersTab.tsx")
+    assert "fetchProvidersAvailability" in tab and "pa-quota-" in tab and "availById" in tab
+    types = _read("src/types/index.ts")
+    assert "ProviderQuotaRemaining" in types and "ProvidersAvailability" in types
+    i18n = _read("src/i18n.ts")
+    assert i18n.count("pa.quotaTitle") == 2
+
+
 def test_adr17_conflict_resolver_wired():
     routes = _read("api/routes_updates.py")
     assert '@router.post("/api/updates/pr-conflicts")' in routes and '@router.post("/api/updates/resolve-pr")' in routes
