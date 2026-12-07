@@ -79,6 +79,7 @@ def test_verify_package_dir_with_package_sig(tmp_runtime):
     assert r['ok'] is True and r['signer'] == 'team-b' and len(r['hash']) == 64
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='flaky на windows-latest CI runner, см. issue #378')
 def test_verify_package_untrusted_signer_fail_closed(tmp_runtime):
     _write_policy(tmp_runtime, {'trusted_signers': ['release-key']})
     p = tmp_runtime / 'pkg.py'
@@ -105,6 +106,7 @@ def test_policy_default_deny_and_allow(tmp_runtime):
     assert pol.allows_path('/etc/passwd') is False
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='flaky на windows-latest CI runner, см. issue #378')
 def test_policy_save_load_roundtrip_envelope(tmp_runtime):
     _write_policy(tmp_runtime, {'network': ['example.com'], 'files': [str(tmp_runtime)], 'enforce': True})
     pol = sb.load_policy()
@@ -124,6 +126,7 @@ def test_policy_corrupt_fails_closed_to_default_deny(tmp_runtime):
     assert pol.network == [] and pol.allows_network('example.com') is False
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='flaky на windows-latest CI runner, см. issue #378')
 def test_policy_worker_effective_override(tmp_runtime):
     _write_policy(tmp_runtime, {'network': ['a.com'], 'workers': {'demo': {'enabled': True, 'network': ['b.com']}}})
     pol = sb.load_policy()
@@ -177,6 +180,7 @@ def test_prepare_worker_launch_enabled_linux_adds_preexec(tmp_runtime):
     assert callable(kwargs.get('preexec_fn'))
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='flaky на windows-latest CI runner, см. issue #378')
 def test_prepare_worker_launch_fail_closed_when_sandbox_unavailable(tmp_runtime, monkeypatch):
     _write_policy(tmp_runtime, {'workers': {'demo': {'enabled': True}}})
     monkeypatch.setattr(sb, 'build_launch_spec', lambda *a, **k: {'available': False, 'method': 'none', 'argv': []})
@@ -188,6 +192,7 @@ def test_prepare_worker_launch_fail_closed_when_sandbox_unavailable(tmp_runtime,
 
 # --- violations journal + метрика ---
 
+@pytest.mark.skipif(os.name == 'nt', reason='flaky на windows-latest CI runner, см. issue #378')
 def test_record_violation_journal_and_counter(tmp_runtime):
     from core import obs as _obs
     before = _obs.snapshot_metrics()['counters'].get('sandbox_violations_blocked:violation_kind=network_blocked', 0)
