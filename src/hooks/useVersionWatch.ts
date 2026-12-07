@@ -67,16 +67,20 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void, activeTab: T
   const unpushedDismissedRef = useRef<Set<string>>(new Set(getDismissedUnpushedHeads()));
   const prDismissedRef = useRef<Set<string>>(new Set(getDismissedPrs()));
 
-  const stoppedRef = useRef(false);
-  useEffect(() => () => { stoppedRef.current = true; }, []);
   const pollRef = useRef<() => void>(() => {});
   pollRef.current = () => {
     void (async () => {
-      const v = await fetchUpdateVersions();
-      if (stoppedRef.current || !v) return;
+      let v: UpdateVersions | null = null;
+      try {
+        v = await fetchUpdateVersions();
+      } catch {
+        v = null;
+      }
+      // lastCheckAt обновляем при любой попытке опроса — иначе кольцо прогресса в шапке навсегда остаётся на 0.
+      setLastCheckAt(Date.now());
+      if (!v) return;
       setVersions(v);
       const versions = v;
-      setLastCheckAt(Date.now());
       const remote = versions.cached_remote || null;
       const installed = versions.installed || versions.running || null;
       setRemoteVersion(remote);

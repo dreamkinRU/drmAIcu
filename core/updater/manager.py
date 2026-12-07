@@ -410,10 +410,23 @@ def _http_json(url, timeout=12):
         return json.load(response)
 
 
+_BUCKET_ALIASES = {
+    "success": "success", "pass": "success",
+    "failure": "failure", "fail": "failure",
+    "neutral": "neutral", "skipping": "neutral", "skipped": "neutral", "cancelled": "neutral",
+    "pending": "pending", "in_progress": "pending", "queued": "pending",
+}
+
+
+def _normalize_bucket(bucket):
+    # gh CLI новых версий отдаёт pass/fail/skipping, старый/API — success/failure/neutral
+    return _BUCKET_ALIASES.get(str(bucket or "pending").lower(), "pending")
+
+
 def _pr_status_from_checks(checks):
     if not checks:
         return "none"
-    buckets = {bucket for _name, bucket in checks}
+    buckets = {_normalize_bucket(bucket) for _name, bucket in checks}
     if buckets <= {"success", "neutral"}:
         return "green"
     if "failure" in buckets:
@@ -475,14 +488,12 @@ def _prs_via_gh():
         except (TypeError, ValueError):
             continue
         checks = []
-        checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket", "--limit", "100"])
+        # gh pr checks не поддерживает --limit (unknown flag -> exit != 0 -> тихий None); без него команда валидна
+        checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket"])
         if checks_raw is not None:
             try:
                 for chk in json.loads(checks_raw):
-                    bucket = str(chk.get("bucket") or "pending").lower()
-                    if bucket not in ("success", "failure", "pending", "neutral"):
-                        bucket = "pending"
-                    checks.append((str(chk.get("name") or "check"), bucket))
+                    checks.append((str(chk.get("name") or "check"), _normalize_bucket(chk.get("bucket"))))
             except ValueError:
                 checks = []
         if not checks:

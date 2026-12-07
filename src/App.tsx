@@ -22,6 +22,7 @@ import { footerHeightPx } from './utils/layout';
 import { canMergePr } from './components/tabs/updatePresentation';
 import { useVersionWatch } from './hooks/useVersionWatch';
 import { t } from './i18n';
+import { mergePrError } from './components/updates/mergeError';
 import ConsoleTab from './components/tabs/ConsoleTab';
 import PanelTab from './components/tabs/PanelTab';
 import ProjectTab from './components/tabs/ProjectTab';
@@ -592,7 +593,7 @@ export default function App() {
             <p className={`text-xs font-mono break-all ${versionWatch.mergeResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
               {versionWatch.mergeResult.success
                 ? `✓ ${t('shell.mergedOk')} #${versionWatch.mergeResult.number} (${String(versionWatch.mergeResult.head || '').slice(0, 7)})`
-                : `✗ ${versionWatch.mergeResult.error || t('shell.mergeFailed')}${versionWatch.mergeResult.code ? ` [${versionWatch.mergeResult.code}]` : ''}`}
+                : `✗ ${mergePrError(versionWatch.mergeResult)}`}
             </p>
           )}
           {prMergeFailed && (

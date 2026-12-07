@@ -64,6 +64,10 @@ export interface UiPrefs {
   resourcesPollSec: number;
   logsPollSec: number;
   otpPollSec: number;
+  modelsPollSec: number;
+  providersPollSec: number;
+  agentsPollSec: number;
+  panelsPollSec: number;
   logsTailLines: number;
   pluginsPollSec: number;
   ollamaPollSec: number;
@@ -102,6 +106,10 @@ export const DEFAULT_PREFS: UiPrefs = {
   resourcesPollSec: 30,
   logsPollSec: 30,
   otpPollSec: 30,
+  modelsPollSec: 30,
+  providersPollSec: 30,
+  agentsPollSec: 30,
+  panelsPollSec: 30,
   logsTailLines: 200,
   pluginsPollSec: 30,
   ollamaPollSec: 30,
@@ -163,6 +171,10 @@ function loadPrefs(): UiPrefs {
       ['resourcesPollSec', 5, 300],
       ['logsPollSec', 5, 300],
       ['otpPollSec', 5, 300],
+      ['modelsPollSec', 5, 300],
+      ['providersPollSec', 5, 300],
+      ['agentsPollSec', 5, 300],
+      ['panelsPollSec', 5, 300],
       ['logsTailLines', 50, 2000],
       ['pluginsPollSec', 5, 300],
       ['ollamaPollSec', 5, 300],

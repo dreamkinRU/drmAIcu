@@ -194,19 +194,22 @@ export default function Header(props: HeaderProps) {
           <EditWrap group="header" k="headerVersion" className="inline-flex"><span className="h-6 px-2 inline-flex items-center rounded-md border border-emerald-500/50 bg-emerald-500/10 text-[10px] font-mono font-bold text-emerald-300" title={version ?? ''}>
               {version ? `v${version}` : '…'}
             </span></EditWrap>
-          <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
-            <button
-              type="button"
-              onClick={onIncomingUpdate}
-              disabled={incomingBusy || applyingPatch}
-              aria-label={t('header.incomingUpdate')} data-testid="open-updates-btn"
-              className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center focus:outline-none"
-            >
-              <BorderArc frac={checkFrac} />
-              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
-            </button>
-          </Tooltip>
-          <EditWrap group="header" k="headerUpdate" className="inline-flex"><span className="flex items-center gap-1">
+          {!updateCase && (
+            <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
+              <button
+                type="button"
+                onClick={onIncomingUpdate}
+                disabled={incomingBusy || applyingPatch}
+                aria-label={t('header.incomingUpdate')} data-testid="open-updates-btn"
+                className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center focus:outline-none"
+              >
+                <BorderArc frac={checkFrac} />
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+              </button>
+            </Tooltip>
+          )}
+          <EditWrap group="header" k="headerUpdate" className="inline-flex">{showUpdateBadge && (
+            <span className="flex items-center gap-1">
               <Tooltip text={badgeTooltip} position="bottom">
                 <button
                   type="button"

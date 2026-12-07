@@ -37,7 +37,7 @@ export default function DomainStatusPanel({ title, url, intervalMs }: DomainStat
       }
     };
     void load();
-    const iv = setInterval(() => void load(), intervalMs ?? getPrefs().domainStatusPollSec * 1000);
+    const iv = setInterval(() => { if (!document.hidden) void load(); }, intervalMs ?? POLL_INTERVALS.DOMAIN_STATUS);
     return () => {
       alive = false;
       clearInterval(iv);
