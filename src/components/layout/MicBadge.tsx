@@ -234,7 +234,7 @@ export default function MicBadge() {
 
   return (
     <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => { setHover(false); setDragging(false); }}>
-    <Tooltip text={`${tooltip} · ${hover ? `ур. ${micLevel}%` : `${pct}%`}${sysErr ? ` [${sysErr}]` : ''} · ${statusLine}`} position="bottom">
+    <Tooltip text={`${tooltip} · ${hover ? t('shell.micLevel').replace('{p}', String(micLevel)) : t('shell.micLive').replace('{p}', String(pct))}${sysErr ? ` [${sysErr}]` : ''} · ${statusLine}`} position="bottom">
       <button
         type="button"
         onClick={onToggle}
@@ -259,7 +259,7 @@ export default function MicBadge() {
           data-testid="mic-level-slider"
           role={hover ? 'slider' : undefined}
           aria-hidden={!hover}
-          aria-label="уровень микрофона"
+          aria-label={t('shell.micSliderLabel')}
           aria-valuemin={hover ? 0 : undefined}
           aria-valuemax={hover ? 100 : undefined}
           aria-valuenow={hover ? micLevel : undefined}
