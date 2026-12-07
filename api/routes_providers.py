@@ -300,6 +300,8 @@ def s_providers_availability():
             'id': pid, 'kind': 'cloud', 'base_url': p.get('base_url', ''),
             'enabled': enabled, 'api_key_configured': configured,
             'quota': rq.PROVIDER_LIMITS.get(pid), 'status': status,
+            # R-183: dynamic остаток free-tier (учтены x-ratelimit-* headers + локальные счётчики)
+            'remaining': rq.remaining(pid),
         })
     local = []
     binary_map = {'ollama': 'ollama', 'lmstudio': 'lmstudio', 'llamacpp': 'llama-server'}
