@@ -500,7 +500,8 @@ def test_updates_wizard_poll_intervals_are_fast():
 def test_updates_read_path_caching_wiring():
     routes = _read("api/routes_updates.py")
     panel_backend = _read("core/updater/manager.py")
-    assert "manager.ensure_versions_poller()" in routes
+    assert "ensure_versions_poller()" in routes
+    assert "manager.ensure_versions_poller" not in routes, "poller — module-level функция, у UpdateManager этого метода нет (AttributeError → 500)"
     assert "/api/updates/events" in routes and "text/event-stream" in routes
     assert "_etag_matches" in routes and "if-none-match" in routes
     assert "def _etag_matches(" in panel_backend and "def _store_versions_snapshot(" in panel_backend

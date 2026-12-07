@@ -978,3 +978,21 @@ def test_versions_snapshot_503_when_compute_fails_without_data(monkeypatch):
         updater.manager.versions_snapshot()
     assert excinfo.value.status == 503
     assert excinfo.value.code == "snapshot_unavailable"
+
+
+def test_versions_route_serves_snapshot_and_etag(monkeypatch):
+    """Реальный роут GET /api/updates/versions: 200 + ETag из rev (регрессия AttributeError
+    на manager.ensure_versions_poller — poller живёт module-level, у UpdateManager метода нет)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api import routes_updates as ru
+
+    monkeypatch.setattr(ru, "ensure_versions_poller", lambda: None)
+    monkeypatch.setattr(ru.manager, "versions_snapshot", lambda: (7, {"success": True, "versions": {}}))
+    app = FastAPI()
+    app.include_router(ru.router)
+    client = TestClient(app, base_url="http://localhost:8080", client=("127.0.0.1", 50000))
+    resp = client.get("/api/updates/versions")
+    assert resp.status_code == 200
+    assert resp.headers.get("etag") == '"v7"'
+    assert resp.json()["success"] is True
