@@ -272,7 +272,6 @@ def test_behind_commits_count_matches_list(monkeypatch):
     assert res["count"] == len(res["commits"])
 
 
->>>>>>> Stashed changes
 def test_push_main_refuses_non_main_branch(monkeypatch):
     monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("vibe/x", "origin/x", "origin", "x"))
     try:
