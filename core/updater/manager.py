@@ -5,6 +5,7 @@ Update Manager намеренно отделён от Repos Sync: он нико�
 commit, push, rebase или reset. Локальные изменения сохраняются в отдельную
 refs/drmaicu/update-backups/<id> и восстанавливаются через stash apply --index.
 """
+import copy
 import json
 import ast
 from core.updater import history as _upd_history
@@ -41,6 +42,40 @@ _PR_MIN_INTERVAL = 30.0
 _CHECKS_CACHE = {}  # head sha -> {"checks": [(name, bucket)], "ts": monotonic, "pending": bool}
 _CHECKS_DONE_TTL = 60.0
 _CHECKS_PENDING_TTL = 15.0
+_VERSIONS_SNAPSHOT = {"data": None, "ts": 0.0, "busy": False}
+_VERSIONS_SNAPSHOT_LOCK = threading.Lock()
+_VERSIONS_SNAPSHOT_TTL = 3.0
+
+
+def _store_versions_snapshot(result):
+    """Атомарная запись снапшота; rev растёт только при фактическом изменении данных
+    (это ETag собственного API и триггер SSE)."""
+    with _VERSIONS_SNAPSHOT_LOCK:
+        snap = _VERSIONS_SNAPSHOT
+        try:
+            changed = json.dumps(result, sort_keys=True) != json.dumps(snap["data"], sort_keys=True)
+        except (TypeError, ValueError):
+            changed = True
+        if changed:
+            snap["rev"] = int(snap.get("rev", 0)) + 1
+        snap.update({"data": result, "ts": time.monotonic(), "busy": False})
+
+
+def _versions_snapshot_rev():
+    with _VERSIONS_SNAPSHOT_LOCK:
+        return int(_VERSIONS_SNAPSHOT.get("rev", 0))
+
+
+def _etag_matches(header_value, etag):
+    """RFC 7232 If-None-Match: список тегов, W/-префикс слабости, сравнение без кавычек."""
+    if not header_value:
+        return False
+    def norm(tag):
+        tag = tag.strip()
+        if tag.startswith("W/"):
+            tag = tag[2:]
+        return tag.strip('"')
+    return norm(etag) in {norm(candidate) for candidate in header_value.split(",")}
 _MERGED_PR_CACHE = {"ts": 0.0, "data": None}
 _MERGED_PR_MIN_INTERVAL = 30.0
 _REPO_SLUG = _ALLOWED_REMOTE_PATH.lstrip("/").removesuffix(".git")
@@ -1883,8 +1918,32 @@ class UpdateManager:
     def versions(self, refresh_remote=False, force_prs=False):
         """Read local version facts without waiting for the update operation lock.
         origin/main is a cached Git ref, not a fresh network query.
-        With refresh_remote=True a throttled ls-remote probe runs first (auto-poll path).
+        With refresh_remote=True a throttled probe runs first (auto-poll path); that hot
+        path is wrapped in a short-TTL stale-while-revalidate snapshot: repeated polls
+        (extra browser tabs, overlapping UI timers) share one computation instead of
+        each spawning a dozen git subprocesses. force_prs always computes fresh.
         Включает фактическую версию статического frontend (dist/)."""
+        if force_prs or not refresh_remote:
+            return self._versions_uncached(refresh_remote=refresh_remote, force_prs=force_prs)
+        now = time.monotonic()
+        with _VERSIONS_SNAPSHOT_LOCK:
+            snap = _VERSIONS_SNAPSHOT
+            if snap["data"] is not None:
+                if (now - snap["ts"]) < _VERSIONS_SNAPSHOT_TTL:
+                    return copy.deepcopy(snap["data"])
+                if snap["busy"]:
+                    return copy.deepcopy(snap["data"])
+            snap["busy"] = True
+        try:
+            result = self._versions_uncached(refresh_remote=True, force_prs=False)
+        except BaseException:
+            with _VERSIONS_SNAPSHOT_LOCK:
+                _VERSIONS_SNAPSHOT["busy"] = False
+            raise
+        _store_versions_snapshot(result)
+        return copy.deepcopy(result)
+
+    def _versions_uncached(self, refresh_remote=False, force_prs=False):
         if refresh_remote:
             self.refresh_remote()
         # force_prs=True bypasses the open-PR cache TTL (manual "обновить" button in the panel).

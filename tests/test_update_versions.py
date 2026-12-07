@@ -14,8 +14,10 @@ _REAL_OPEN_PRS = updater._open_prs
 @pytest.fixture(autouse=True)
 def _reset_pr_module_caches():
     updater._CHECKS_CACHE.clear()
+    updater._VERSIONS_SNAPSHOT.update({"data": None, "ts": 0.0, "busy": False, "rev": 0})
     yield
     updater._CHECKS_CACHE.clear()
+    updater._VERSIONS_SNAPSHOT.update({"data": None, "ts": 0.0, "busy": False, "rev": 0})
 
 
 @pytest.fixture(autouse=True)
@@ -732,3 +734,72 @@ def test_force_prs_invalidates_checks_cache(monkeypatch):
     updater._CHECKS_CACHE["d" * 40] = {"checks": [("ci", "success")], "ts": time.monotonic(), "pending": False}
     updater.manager.versions(force_prs=True)
     assert updater._CHECKS_CACHE == {}, "manual refresh must re-check CI statuses"
+
+
+def test_versions_snapshot_dedupes_repeated_polls(monkeypatch):
+    # Горячий путь versions(refresh_remote=True) за TTL снапшота исполняется один раз:
+    # вторая вкладка/тик получает deepcopy кэша без git-subprocess'ов.
+    monkeypatch.setattr(updater, "_open_prs", _REAL_OPEN_PRS)
+    monkeypatch.setattr(updater, "_PR_CACHE", {"ts": time.monotonic(), "busy": False, "data": []})
+    monkeypatch.setattr(updater, "_list_open_prs", lambda: [])
+    monkeypatch.setattr(updater, "_REMOTE_REFRESH", {"ts": time.monotonic(), "busy": False})
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    git_calls = []
+    def git(args, timeout=30):
+        git_calls.append(list(args))
+        if args[0] == "fetch":
+            return ""
+        return "4.1.0sha"
+    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: "4.1.0")
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
+    monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
+    monkeypatch.setattr(updater, "_behind_commits", lambda: None)
+    monkeypatch.setattr(updater, "_last_pr_for_ref", lambda ref: None)
+    monkeypatch.setattr(updater, "_dirty_count", lambda: 0)
+    monkeypatch.setattr(updater, "_branches", lambda: [])
+    monkeypatch.setattr(updater, "_merged_prs", lambda: [])
+    first = updater.manager.versions(refresh_remote=True)["versions"]
+    calls_after_first = len(git_calls)
+    second = updater.manager.versions(refresh_remote=True)["versions"]
+    assert second == first
+    assert len(git_calls) == calls_after_first, "snapshot hit must not re-run git subprocesses"
+
+
+def test_versions_snapshot_stale_after_ttl(monkeypatch):
+    monkeypatch.setattr(updater, "_open_prs", _REAL_OPEN_PRS)
+    monkeypatch.setattr(updater, "_PR_CACHE", {"ts": time.monotonic(), "busy": False, "data": []})
+    monkeypatch.setattr(updater, "_list_open_prs", lambda: [])
+    monkeypatch.setattr(updater, "_REMOTE_REFRESH", {"ts": time.monotonic(), "busy": False})
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    compute = []
+    real_uncached = updater.UpdateManager._versions_uncached
+    def counting_uncached(self, refresh_remote=False, force_prs=False):
+        compute.append(1)
+        return real_uncached(self, refresh_remote=refresh_remote, force_prs=force_prs)
+    monkeypatch.setattr(updater.UpdateManager, "_versions_uncached", counting_uncached)
+    monkeypatch.setattr(updater, "_git_ok", lambda args, timeout=30: "4.1.0sha")
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: "4.1.0")
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
+    monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
+    monkeypatch.setattr(updater, "_behind_commits", lambda: None)
+    monkeypatch.setattr(updater, "_last_pr_for_ref", lambda ref: None)
+    monkeypatch.setattr(updater, "_dirty_count", lambda: 0)
+    monkeypatch.setattr(updater, "_branches", lambda: [])
+    monkeypatch.setattr(updater, "_merged_prs", lambda: [])
+    updater.manager.versions(refresh_remote=True)
+    updater._VERSIONS_SNAPSHOT["ts"] -= updater._VERSIONS_SNAPSHOT_TTL + 0.1
+    updater.manager.versions(refresh_remote=True)
+    assert len(compute) == 2, "stale snapshot must trigger recompute"
+
+
+def test_etag_matches_rfc7232_variants():
+    assert updater._etag_matches('"v5"', '"v5"')
+    assert updater._etag_matches('W/"v5"', '"v5"')
+    assert updater._etag_matches('"v1", "v5"', '"v5"')
+    assert updater._etag_matches('"v5"', '"v6"') is False
+    assert updater._etag_matches('', '"v5"') is False
