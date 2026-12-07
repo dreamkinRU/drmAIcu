@@ -17,7 +17,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _records():
-    """journal.jsonl если cutover и файл есть, иначе §13 md (pre-cutover)."""
+    """journal.jsonl если cutover и файл есть, иначе §13 md (pre-cutover).
+    P4: если §13 заморожена (нет RELEASE-строк) — читаем рендер docs/ROADMAP_JOURNAL.md."""
     try:
         cfg = rj.load_config(ROOT)
     except Exception:
@@ -27,7 +28,11 @@ def _records():
         return rj.read_records(ROOT), 'journal.jsonl'
     import io
     with io.open(os.path.join(ROOT, 'docs', 'ROADMAP_CONSOLIDATED.md'), encoding='utf-8', newline='') as f:
-        return parse_sec13(f.read()), 'sec13-md'
+        roadmap_text = f.read()
+    if '| RELEASE-' in roadmap_text:
+        return parse_sec13(roadmap_text), 'sec13-md'
+    with io.open(os.path.join(ROOT, 'docs', 'ROADMAP_JOURNAL.md'), encoding='utf-8', newline='') as f:
+        return parse_sec13('## 13. Journal\n\n' + f.read()), 'journal-md'
 
 
 @router.get('/api/roadmap/journal')
