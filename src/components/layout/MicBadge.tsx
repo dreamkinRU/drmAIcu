@@ -164,7 +164,7 @@ export default function MicBadge() {
       }
     };
     void poll();
-    const id = window.setInterval(() => { void poll(); }, 5000);
+    const id = window.setInterval(() => { if (!document.hidden) void poll(); }, 5000);
     return () => {
       cancelled = true;
       window.clearInterval(id);

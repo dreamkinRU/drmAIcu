@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy, ProviderQuotaAudit, ProvidersProfileSnapshotWithAudit, QuotaSummaryResponse, QuotaResetResponse } from '../../types';
 import { t } from '../../i18n';
+import { usePoll } from '../../utils/poll';
+import { usePrefs } from '../../utils/prefs';
 
 interface ProvidersTabProps {
   providers: Provider[];
@@ -190,11 +192,8 @@ export default function ProvidersTab(props: ProvidersTabProps) {
     } catch {}
   }, [forms]);
 
-  useEffect(() => {
-    pollStatuses();
-    const id = setInterval(pollStatuses, 5000);
-    return () => clearInterval(id);
-  }, [pollStatuses]);
+  const prefs = usePrefs();
+  usePoll(() => { void pollStatuses(); }, prefs.providersPollSec * 1000);
 
   const activeDef = PROVIDER_DEFS.find(d => d.id === selectedId) || PROVIDER_DEFS[0];
   const activeForm = forms[selectedId];
@@ -902,11 +901,8 @@ function LocalCorePanel() {
     } catch { /* панель остаётся пустой */ }
   }, []);
 
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 15000);
-    return () => clearInterval(id);
-  }, [load]);
+  const prefs = usePrefs();
+  usePoll(() => { void load(); }, prefs.providersPollSec * 1000);
 
   const postJson = async (url: string, body: unknown) => {
     const r = await fetch(url, {
@@ -1147,11 +1143,8 @@ function QuotaLedgerPanel() {
     } catch { /* панель остаётся пустой */ }
   }, []);
 
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 15000);
-    return () => clearInterval(id);
-  }, [load]);
+  const prefs = usePrefs();
+  usePoll(() => { void load(); }, prefs.providersPollSec * 1000);
 
   const resetLedger = async () => {
     setBusy(true);

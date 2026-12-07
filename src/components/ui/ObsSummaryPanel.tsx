@@ -47,7 +47,7 @@ export default function ObsSummaryPanel() {
       }
     };
     void load();
-    const iv = setInterval(() => void load(), POLL_INTERVALS.OBS_SUMMARY);
+    const iv = setInterval(() => { if (!document.hidden) void load(); }, POLL_INTERVALS.OBS_SUMMARY);
     return () => {
       alive = false;
       clearInterval(iv);

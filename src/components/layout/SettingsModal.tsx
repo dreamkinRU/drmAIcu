@@ -190,6 +190,10 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
               <NumberSetting label={t('settings.resourcesPollSec')} value={prefs.resourcesPollSec} min={5} max={300} onCommit={v => updatePrefs({ resourcesPollSec: v })} />
               <NumberSetting label={t('settings.logsPollSec')} value={prefs.logsPollSec} min={5} max={300} onCommit={v => updatePrefs({ logsPollSec: v })} />
               <NumberSetting label={t('settings.otpPollSec')} value={prefs.otpPollSec} min={5} max={300} onCommit={v => updatePrefs({ otpPollSec: v })} />
+              <NumberSetting label={t('settings.modelsPollSec')} value={prefs.modelsPollSec} min={5} max={300} onCommit={v => updatePrefs({ modelsPollSec: v })} />
+              <NumberSetting label={t('settings.providersPollSec')} value={prefs.providersPollSec} min={5} max={300} onCommit={v => updatePrefs({ providersPollSec: v })} />
+              <NumberSetting label={t('settings.agentsPollSec')} value={prefs.agentsPollSec} min={5} max={300} onCommit={v => updatePrefs({ agentsPollSec: v })} />
+              <NumberSetting label={t('settings.panelsPollSec')} value={prefs.panelsPollSec} min={5} max={300} onCommit={v => updatePrefs({ panelsPollSec: v })} />
               <NumberSetting label={t('settings.logsTailLines')} value={prefs.logsTailLines} min={50} max={2000} onCommit={v => updatePrefs({ logsTailLines: v })} />
               <NumberSetting
                 label={t('settings.mergedPrCacheSec')}
