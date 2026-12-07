@@ -6,6 +6,7 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unblock_updater.ps1
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unblock_updater.ps1 -DryRun
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unblock_updater.ps1 -NoFetch   # skip network fetch, use cached origin/main
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unblock_updater.ps1 -DiagOnly # read-only: collect a compact diag bundle into logs\diag-*.txt and exit
 
     Safety rules that prevent the old "call depth overflow" crash:
     1) never define a function named like an external exe (e.g. 'Git' shadows native
@@ -20,6 +21,7 @@
 param(
     [string]$RepoPath = '',
     [switch]$DryRun,
+    [switch]$DiagOnly,
     [switch]$NoIncoming,
     [switch]$NoBuild,
     [switch]$NoFetch,
@@ -37,6 +39,7 @@ $Headers = @{ Origin = 'http://127.0.0.1:8080'; Accept = 'application/json' }
 $LogDir = Join-Path $Repo 'logs'
 if (-not (Test-Path $LogDir)) { $null = New-Item -ItemType Directory -Path $LogDir -Force }
 $Log = Join-Path $LogDir ('unblock-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+$script:DiagArgs = ($PSBoundParameters.Keys -join ',')
 $script:Sw = [System.Diagnostics.Stopwatch]::StartNew()
 
 function Say {
@@ -170,6 +173,91 @@ function Owned {
     }
     return $false
 }
+function Join-Lines { param([string]$Text, [int]$Max = 1500)
+    # flatten multi-line command output into one compact ' | '-joined line
+    if ($null -eq $Text) { return '' }
+    $flat = ((@([string]$Text -split "`r?`n") | Where-Object { $_ -ne '' }) -join ' | ')
+    return Short $flat $Max
+}
+function Collect-Diag {
+    # Read-only snapshot of everything needed to diagnose a stuck update master.
+    # One compact ASCII bundle: key=value lines + single-line JSON blobs. Returns the bundle path.
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $bundle = Join-Path $LogDir ('diag-' + $stamp + '.txt')
+    function WL { param([string]$Line) Add-Content -LiteralPath $bundle -Value $Line -Encoding ASCII }
+    WL ('diag-bundle v1 stamp=' + $stamp)
+    WL ('repo=' + $Repo)
+    WL ('script=' + $PSCommandPath + ' args=' + $script:DiagArgs)
+    WL ('admin=' + (Test-Admin))
+    WL '--- git ---'
+    $gitDir = (Run-Git @('rev-parse', '--git-dir') | Select-Object -First 1)
+    WL ('git_dir=' + (Join-Lines $gitDir.Out 200) + ' ' + (Format-Run $gitDir))
+    $headR = Run-Git @('rev-parse', 'HEAD'); WL ('head=' + (Join-Lines $headR.Out 80) + ' ' + (Format-Run $headR))
+    $originR = Run-Git @('rev-parse', '--verify', 'origin/main'); WL ('origin_main=' + (Join-Lines $originR.Out 80) + ' ' + (Format-Run $originR))
+    $countsR = Run-Git @('rev-list', '--left-right', '--count', 'HEAD...origin/main'); WL ('ahead_behind=' + (Join-Lines $countsR.Out 40) + ' ' + (Format-Run $countsR))
+    $stR = Run-Git @('status', '--porcelain'); WL ('status=' + (Join-Lines $stR.Out 1200))
+    $stashR = Run-Git @('stash', 'list', '--format=%gd %h %gs'); WL ('stash=' + (Join-Lines $stashR.Out 800))
+    $refsR = Run-Git @('for-each-ref', 'refs/drmaicu/update-backups/', '--format=%(refname) %(objectname:short)'); WL ('backup_refs=' + (Join-Lines $refsR.Out 800))
+    $logR = Run-Git @('reflog', '-n', '10', '--format=%h %gd %gs'); WL ('reflog=' + (Join-Lines $logR.Out 800))
+    $unmR = Run-Git @('ls-files', '-u'); WL ('unmerged=' + (Join-Lines $unmR.Out 800) + ' ' + (Format-Run $unmR))
+    $gitRoot = if ($gitDir.Code -eq 0) { (Join-Path $Repo ([string]$gitDir.Out).Trim()) } else { (Join-Path $Repo '.git') }
+    $lockFlags = @()
+    foreach ($f in @('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'index.lock', 'config.lock', 'shallow.lock')) {
+        if (Test-Path (Join-Path $gitRoot $f)) { $lockFlags += $f }
+    }
+    WL ('git_in_progress_files=' + ($lockFlags -join ','))
+    WL '--- updater data dir ---'
+    $updDir = Join-Path $Repo 'data\updater'
+    if (Test-Path $updDir) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $updDir -Force -ErrorAction SilentlyContinue)) {
+            $sz = if ($f.PSIsContainer) { '<dir>' } else { [string]$f.Length }
+            WL ('file=' + $f.Name + ' size=' + $sz)
+        }
+        $jPath = Join-Path $updDir 'journal.json'
+        if (Test-Path $jPath) {
+            try { WL ('journal.json=' + ((Get-Content -LiteralPath $jPath -Raw) -replace "`r?`n", ' ')) } catch { WL ('journal.json=<unreadable: ' + $_.Exception.Message + '>') }
+        } else { WL 'journal.json=<absent>' }
+        WL ('journal.tmp_present=' + [int](Test-Path ($jPath + '.tmp')))
+        if (Test-Path ($jPath + '.tmp')) { try { WL ('journal.tmp=' + ((Get-Content -LiteralPath ($jPath + '.tmp') -Raw) -replace "`r?`n", ' ')) } catch { } }
+        $holder = Join-Path $updDir 'operation.lock.holder'
+        if (Test-Path $holder) { try { WL ('lock_holder=' + (Get-Content -LiteralPath $holder -Raw).Trim()) } catch { WL 'lock_holder=<unreadable>' } } else { WL 'lock_holder=<absent>' }
+        $backups = Join-Path $updDir 'backups'
+        if (Test-Path $backups) {
+            $b = @(Get-ChildItem -LiteralPath $backups -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + ':' + $_.Length })
+            WL ('backups=' + ($b -join ' '))
+        } else { WL 'backups=<absent>' }
+        $hist = Join-Path $updDir 'history'
+        if (Test-Path $hist) { WL ('history_records=' + @(Get-ChildItem -LiteralPath $hist -Force -ErrorAction SilentlyContinue).Count) } else { WL 'history=<absent>' }
+    } else { WL ('data/updater=<absent>') }
+    foreach ($f in @('restart.flag', 'restart-elevated.flag')) { WL ($f + '_present=' + [int](Test-Path (Join-Path $Repo $f))) }
+    WL '--- api (core :8080) ---'
+    foreach ($ep in @('/api/updates/state', '/api/updates/progress', '/api/updates/diagnostics', '/api/updates/overview', '/api/updates/history', '/api/updates/versions')) {
+        $r = Journal 'GET' $ep $null 15
+        $tag = 'api' + ($ep -replace '/', '_')
+        if ($r.Ok) {
+            try { WL ($tag + '=' + ($r.Data | ConvertTo-Json -Compress -Depth 10)) } catch { WL ($tag + '=<json fail: ' + $_.Exception.Message + '>') }
+        } else { WL ($tag + '=ERROR ' + (Short ($r.Body -replace "`r?`n", ' ') 300)) }
+    }
+    WL '--- ports/processes ---'
+    $owners = PortOwners
+    if ($owners.Count -eq 0) { WL 'ports=free' }
+    foreach ($port in @($owners.Keys)) {
+        foreach ($procId in @($owners[$port])) {
+            $pi = Get-ProcInfo -TargetId $procId
+            WL ('port=' + $port + ' pid=' + $procId + ' name=' + $pi.Name + ' cmd=' + (Short $pi.Cl 300))
+        }
+    }
+    WL '--- logs dir ---'
+    $logFiles = @(Get-ChildItem -LiteralPath $LogDir -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+    foreach ($lf in @($logFiles | Select-Object -First 20)) { WL ('log=' + $lf.Name + ' size=' + $lf.Length + ' mtime=' + $lf.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')) }
+    $newest = @($logFiles | Where-Object { $_.FullName -ne $Log } | Select-Object -First 1)
+    if ($newest) {
+        WL ('--- tail ' + $newest.Name + ' (last 40 lines) ---')
+        try { WL ((@($newest | Get-Content -Tail 40) -join "`n")) } catch { WL '<tail failed>' }
+    }
+    WL 'diag-bundle end'
+    return $bundle
+}
 
 Say 'INFO' ('repo: ' + $Repo + '  (log: ' + $Log + ')')
 if (-not (Test-Admin)) { Say 'WARN' 'not running elevated - processes of elevated/other-user sessions cannot be stopped here (access denied); consider Run as administrator' }
@@ -230,6 +318,11 @@ else { Say 'INFO' 'journal: absent' }
 Say 'INFO' 'diag: ports :8080/:5173 (netstat -ano)'
 $owners = PortOwners
 foreach ($port in @($owners.Keys)) { Say 'INFO' ('port :' + $port + ' pid ' + (@($owners[$port]) -join ',')) }
+
+Say 'STEP' 'diag bundle (read-only snapshot -> logs\diag-*.txt)'
+$bundlePath = Collect-Diag
+Say 'OK' ('diag bundle written: ' + $bundlePath)
+if ($DiagOnly) { Say 'OK' 'DiagOnly: nothing was changed; send this bundle for analysis'; exit 0 }
 
 if (-not ($Yes -or $DryRun)) {
     $answer = Read-Host 'Stop drmAIcu, set the journal aside, restart the panel and run the update? [Y/n]'
