@@ -1,4 +1,5 @@
 import importlib
+import json
 import time
 
 import pytest
@@ -644,3 +645,49 @@ def test_merged_prs_never_raises_on_unexpected_git(monkeypatch):
     updater._MERGED_PR_CACHE["ts"] = 0.0
     updater._MERGED_PR_CACHE["data"] = None
     assert updater._merged_prs() == []
+
+
+def test_versions_auto_refresh_does_not_force_pr_fetch(monkeypatch):
+    # Авто-опрос versions(refresh_remote=True) не должен пробивать TTL кэша PR:
+    # каждое движение origin/main не превращается в лавину gh-вызовов.
+    monkeypatch.setattr(updater, "_open_prs", _REAL_OPEN_PRS)
+    monkeypatch.setattr(updater, "_PR_CACHE", {"ts": time.monotonic(), "busy": False, "data": [{"number": 1}]})
+    calls = []
+    monkeypatch.setattr(updater, "_list_open_prs", lambda: calls.append(1) or [{"number": 2}])
+    monkeypatch.setattr(updater, "_git_ok", lambda args, timeout=30: "0" * 40)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: "4.1.0")
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
+    monkeypatch.setattr(updater, "_behind_commits", lambda: None)
+    monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
+    monkeypatch.setattr(updater, "_last_pr_for_ref", lambda ref: None)
+    monkeypatch.setattr(updater, "_dirty_count", lambda: 0)
+    monkeypatch.setattr(updater, "_branches", lambda: [])
+    monkeypatch.setattr(updater, "_merged_prs", lambda: [])
+    v = updater.manager.versions(refresh_remote=True)["versions"]
+    assert v["open_prs"] == [{"number": 1}]
+    assert calls == [], "auto-poll must reuse cached PRs within TTL"
+
+
+def test_prs_via_gh_dates_from_single_list_call(monkeypatch):
+    # createdAt/updatedAt/files приходят в том же gh pr list — отдельный
+    # "gh pr view" на каждый PR не выполняется (N+1 -> 1).
+    calls = []
+    def gh(args, timeout=20):
+        calls.append(list(args))
+        if args[0] == "pr" and args[1] == "list":
+            return json.dumps([{
+                "number": 7, "title": "t", "headRefName": "b", "url": "u",
+                "headRefOid": "c" * 40, "isDraft": False,
+                "createdAt": "2026-11-30T10:00:00Z", "updatedAt": "2026-12-01T12:00:00Z",
+                "files": [{"path": "src/App.tsx"}, {"path": "api/routes_system.py"}],
+            }])
+        if args[1] == "checks":
+            return '[{"name": "ci", "bucket": "success"}]'
+        return None
+    monkeypatch.setattr(updater, "_gh_run", gh)
+    prs = updater._prs_via_gh()
+    pr = prs[0]
+    assert pr["created_at"] == "2026-11-30T10:00:00Z" and pr["updated_at"] == "2026-12-01T12:00:00Z"
+    assert pr["areas"] == ["backend", "frontend"]
+    assert not [c for c in calls if c[:2] == ["pr", "view"]], "gh pr view must not be called when pr list carries dates/files"

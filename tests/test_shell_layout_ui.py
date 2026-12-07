@@ -146,7 +146,8 @@ def test_pr_merge_feature_wired():
     routes = _read("api/routes_updates.py")
     assert '@router.post("/api/updates/merge-pr")' in routes
     manager = _read("core/updater/manager.py")
-    assert "def merge_pr(self, number, force=False)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs(force=refreshed or force_prs)' in manager
+    assert "def merge_pr(self, number, force=False)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs(force=force_prs)' in manager
+    assert "self.refresh_remote() if refresh_remote" not in manager  # автоопрос не пробивает TTL кэша PR (thundering herd)
     assert '"open_prs_error": _open_prs_meta()["error"]' in manager and "_PR_MIN_INTERVAL = 30.0" in manager
     routes = _read("api/routes_updates.py")
     assert 'force_prs' in routes and "force_prs=1" in _read("src/services/api.ts")

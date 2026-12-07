@@ -614,8 +614,10 @@ def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at
 
 
 def _prs_via_gh():
+    # createdAt/updatedAt/files запрашиваются здесь же, одним вызовом: отдельный
+    # "gh pr view" на каждый PR давал N+1 subprocess'ов и лавину latency при пачке PR.
     raw = _gh_run(["pr", "list", "--repo", _REPO_SLUG, "--state", "open", "--limit", "30",
-                   "--json", "number,title,headRefName,url,headRefOid,isDraft"])
+                   "--json", "number,title,headRefName,url,headRefOid,isDraft,createdAt,updatedAt,files"])
     if raw is None:
         return None
     try:
@@ -663,19 +665,23 @@ def _prs_via_gh():
                         checks.append((str(cr.get("name") or "check"), bucket))
                 except ValueError:
                     checks = []
-        view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "createdAt,updatedAt,files"])
-        created_at = updated_at = None
+        created_at = item.get("createdAt") if isinstance(item.get("createdAt"), str) else None
+        updated_at = item.get("updatedAt") if isinstance(item.get("updatedAt"), str) else None
+        files = item.get("files")
+        if created_at is None or updated_at is None or not isinstance(files, list):
+            # fallback для старых gh, не отдающих эти поля в pr list
+            view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "createdAt,updatedAt,files"])
+            if view_raw is not None:
+                try:
+                    view = json.loads(view_raw)
+                    created_at = created_at or view.get("createdAt")
+                    updated_at = updated_at or view.get("updatedAt")
+                    files = view.get("files")
+                except ValueError:
+                    files = files if isinstance(files, list) else []
         paths = []
-        if view_raw is not None:
-            try:
-                view = json.loads(view_raw)
-                created_at = view.get("createdAt")
-                updated_at = view.get("updatedAt")
-                files = view.get("files")
-                if isinstance(files, list):
-                    paths = [f.get("path") for f in files if isinstance(f, dict)]
-            except ValueError:
-                pass
+        if isinstance(files, list):
+            paths = [f.get("path") for f in files if isinstance(f, dict)]
         result.append(_pr_entry(number, item.get("title"), item.get("headRefName"),
                                 item.get("url"), item.get("headRefOid"), checks,
                                 created_at, updated_at, _pr_areas(paths), item.get("isDraft")))
@@ -1848,8 +1854,12 @@ class UpdateManager:
         origin/main is a cached Git ref, not a fresh network query.
         With refresh_remote=True a throttled ls-remote probe runs first (auto-poll path).
         Включает фактическую версию статического frontend (dist/)."""
-        refreshed = self.refresh_remote() if refresh_remote else False
-        # force_prs=True bypasses the open-PR cache TTL (manual "обновить" button in the panel)
+        if refresh_remote:
+            self.refresh_remote()
+        # force_prs=True bypasses the open-PR cache TTL (manual "обновить" button in the panel).
+        # Автоопрос (refresh_remote) НЕ пробивает TTL: иначе каждое движение origin/main
+        # превращало бы следующий versions() в лавину gh-вызовов (thundering herd).
+        # Свежесть open_prs на автоопросе гарантирует обычный TTL _PR_MIN_INTERVAL.
         def read_ref(ref):
             try:
                 return _version_or_none(_git_ok(["rev-parse", "--verify", ref]))
@@ -1873,7 +1883,7 @@ class UpdateManager:
             "frontend": _frontend_facts(),
             "unpushed": _unpushed_commits(),
             "behind": _behind_commits(),
-            "open_prs": _open_prs(force=refreshed or force_prs),
+            "open_prs": _open_prs(force=force_prs),
             "open_prs_error": _open_prs_meta()["error"],
             "open_prs_age_sec": _open_prs_meta()["age_sec"],
             "merged_prs": _merged_prs(),
