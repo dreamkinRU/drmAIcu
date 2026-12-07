@@ -54,6 +54,9 @@ patch_manifest.json
 patch_journal.json
 restart.flag
 
+# === Mic runtime (POST /api/system/mic-level пишет уровень в data/mic_level.json — не коммитить) ===
+data/mic_level.json
+
 # === Plugin System runtime (secrets, registry, journal) ===
 data/plugins/
 data/updater/
