@@ -102,14 +102,14 @@ def test_sandbox_doc_present():
 
 
 def test_roadmap_consolidated_marks_r060_r061_done_and_journal_row():
-    # выполненное (Phase D) — в ROADMAP_ARCHIVE.md; §13 журнал — в ROADMAP_CONSOLIDATED
+    # выполненное (Phase D) — в ROADMAP_ARCHIVE.md; журнал (бывший §13) — в ROADMAP_JOURNAL.md (P4 cutover)
     text = _read('docs/ROADMAP_ARCHIVE.md')
     for rid in ('R-060', 'R-061'):
         row = next((ln for ln in text.split('\n') if ln.startswith(f'#### {rid} ')), '')
         assert row, f'нет строки {rid} в архиве §6'
         assert 'DONE (lane5 SANDBOX, issue #116)' in row, f'{rid} не DONE: {row[:120]}'
-    text = _read('docs/ROADMAP_CONSOLIDATED.md')
-    assert '| LANE5-SANDBOX |' in text, '§13: нет строки LANE5-SANDBOX'
+    text = _read('docs/ROADMAP_JOURNAL.md')
+    assert '| LANE5-SANDBOX |' in text, 'journal: нет строки LANE5-SANDBOX'
 
 
 def test_changelog_has_lane5_section_crlf():

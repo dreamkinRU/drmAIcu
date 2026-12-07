@@ -258,11 +258,21 @@ def parse_sec13(text):
 
 
 def records_from_roadmap_md(root=None):
-    """Pre-cutover источник: §13 из docs/ROADMAP_CONSOLIDATED.md."""
+    """Pre-cutover источник: §13 из docs/ROADMAP_CONSOLIDATED.md.
+    P4 cutover: если §13 заморожена (нет строк RELEASE-/LANE) — рендер docs/ROADMAP_JOURNAL.md."""
     import io
-    path = os.path.join(_root(root), 'docs', 'ROADMAP_CONSOLIDATED.md')
+    root = _root(root)
+    path = os.path.join(root, 'docs', 'ROADMAP_CONSOLIDATED.md')
     with io.open(path, encoding='utf-8', newline='') as f:
-        return parse_sec13(f.read())
+        text = f.read()
+    try:
+        rows = [ln for ln in sec13_lines(text) if ln.startswith(('| RELEASE-', '| LANE'))]
+    except AssertionError:
+        rows = []
+    if rows:
+        return parse_sec13(text)
+    with io.open(os.path.join(root, 'docs', 'ROADMAP_JOURNAL.md'), encoding='utf-8', newline='') as f:
+        return parse_sec13('## 13. Journal\n\n' + f.read())
 
 
 def recent_records(root=None, limit=30):

@@ -54,11 +54,11 @@ def journal_drift(root, v):
         return drift
     if not rj.has_record(root, 'RELEASE-%s' % v):
         drift.append(rj.JOURNAL_FILE + ' (shadow: нет RELEASE-%s)' % v)
-    sec13 = versioning.roadmap_sec13(versioning._read(root, versioning.ROADMAP))
-    md_ids = {ln.split('|')[1].strip() for ln in sec13.split('\n') if ln.startswith('|') and len(ln.split('|')) > 1}
+    # P4 cutover: md-сторона сравнения — §13, если она живая, иначе рендер docs/ROADMAP_JOURNAL.md.
+    md_ids = {r['id'] for r in rj.records_from_roadmap_md(root)}
     for rec in rj.read_records(root):
         if rec.get('id') not in md_ids:
-            drift.append('%s: id %s нет в §13 md' % (rj.JOURNAL_FILE, rec.get('id')))
+            drift.append('%s: id %s нет в md-журнале' % (rj.JOURNAL_FILE, rec.get('id')))
             break
     return drift
 
@@ -73,8 +73,14 @@ def check():
         head = '\n'.join(versioning._header_lines(versioning._read(ROOT, rel)))
         if v not in head:
             drift.append(rel)
-    if ('| RELEASE-%s |' % v) not in versioning.roadmap_sec13(versioning._read(ROOT, versioning.ROADMAP)):
-        drift.append(versioning.ROADMAP + ' §13')
+    # P4 cutover: RELEASE-строка живёт в активном источнике журнала — journal.jsonl или md (§13 / ROADMAP_JOURNAL.md).
+    from core import roadmap_journal as rj
+    ids = set()
+    if os.path.exists(rj.journal_path(ROOT)):
+        ids |= {r['id'] for r in rj.read_records(ROOT)}
+    ids |= {r['id'] for r in rj.records_from_roadmap_md(ROOT)}
+    if 'RELEASE-%s' % v not in ids:
+        drift.append('journal (RELEASE-%s)' % v)
     drift += journal_drift(ROOT, v)
     if drift:
         print('DRIFT: %s not in sync with version.py=%s; run: python scripts/sync_version.py --auto' % (', '.join(drift), v))
