@@ -2716,7 +2716,11 @@ class UpdateManager:
             ):
                 raise UpdateError("Нет операции, требующей восстановления.", "invalid_state")
             current_head = _git_ok(["rev-parse", "HEAD"])
-            if current_head not in (journal.get("old_head"), journal.get("remote_head")):
+            remote_head = journal.get("remote_head")
+            # HEAD may legitimately be AHEAD of the journal's remote_head: after a crash the
+            # repo can be fast-forwarded manually (git pull/merge) past remote_head.
+            head_past_remote = bool(remote_head) and _run_git(["merge-base", "--is-ancestor", remote_head, current_head])["ok"]
+            if current_head not in (journal.get("old_head"), remote_head) and not head_past_remote:
                 if discard_backup and journal.get("backup_ref"):
                     # escape hatch: владелец решил принять текущее состояние; backup_ref оставляем в journal для аудита
                     journal["state"] = "FAILED"
@@ -2738,7 +2742,7 @@ class UpdateManager:
             backup_ref = journal.get("backup_ref")
             if not backup_ref:
                 current_head = _git_ok(["rev-parse", "HEAD"])
-                if current_head == journal.get("remote_head"):
+                if current_head == journal.get("remote_head") or head_past_remote:
                     journal["new_head"] = current_head
                     journal["change_summary"] = journal.get("change_summary") or _read_update_diff(journal["old_head"], current_head)
                     journal["state"] = "CODE_UPDATED"
@@ -2797,7 +2801,7 @@ class UpdateManager:
                 if restore["conflicts"]:
                     journal["restore_conflicts"] = restore["conflicts"]
             current_head = _git_ok(["rev-parse", "HEAD"])
-            if current_head == journal.get("remote_head"):
+            if current_head == journal.get("remote_head") or head_past_remote:
                 journal["new_head"] = current_head
                 journal["change_summary"] = _read_update_diff(journal["old_head"], current_head)
                 journal["state"] = "CODE_UPDATED"
