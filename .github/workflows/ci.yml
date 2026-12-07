@@ -33,6 +33,7 @@ jobs:
       mode: ${{ steps.scope.outputs.mode }}
       docs_only: ${{ steps.scope.outputs.docs_only }}
       engine_matrix: ${{ steps.scope.outputs.engine_matrix }}
+      shard_total: ${{ steps.scope.outputs.shard_total }}
     steps:
       - uses: actions/checkout@v4
         with:
