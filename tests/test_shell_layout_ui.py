@@ -289,6 +289,12 @@ def test_pr_areas_and_emoji_icon_wired():
     assert i18n.count("shell.prUpdated") == 2
     for a in ("backend", "frontend", "design", "updater", "docs", "studio"):
         assert i18n.count("shell.area.%s" % a) == 2
+def test_gitignore_covers_mic_level_runtime():
+    with io.open(os.path.join(ROOT, '.gitignore'), encoding='utf-8') as f:
+        lines = [ln.strip() for ln in f.read().splitlines()]
+    assert 'data/mic_level.json' in lines, '.gitignore должен содержать data/mic_level.json (runtime-уровень микрофона не коммитится)'
+
+
 def test_mic_admin_hint_wired():
     routes = _read("api/routes_system.py")
     assert "гарнитура" in routes and "headset" in routes and "'admin': _is_admin()" in routes
