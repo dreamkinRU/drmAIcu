@@ -489,3 +489,15 @@ def test_updates_wizard_poll_intervals_are_fast():
     assert "setTimeout(poll, 1000)" in wiz and "setTimeout(poll, 1500)" not in wiz  # restart
     mgr = _read("core/updater/manager.py")
     assert "def refresh_remote(self, min_interval=5.0):" in mgr
+
+
+def test_updates_read_path_caching_wiring():
+    routes = _read("api/routes_updates.py")
+    panel_backend = _read("core/updater/manager.py")
+    assert "manager.ensure_versions_poller()" in routes
+    assert "/api/updates/events" in routes and "text/event-stream" in routes
+    assert "_etag_matches" in routes and "if-none-match" in routes
+    assert "def _etag_matches(" in panel_backend and "def _store_versions_snapshot(" in panel_backend
+    assert "def ensure_versions_poller(" in panel_backend and "_VERSIONS_POLLER_IDLE_AFTER" in panel_backend
+    assert "EventSource('/api/updates/events')" in _read("src/hooks/useVersionWatch.ts")
+    assert "'If-None-Match'" in _read("src/services/api.ts")

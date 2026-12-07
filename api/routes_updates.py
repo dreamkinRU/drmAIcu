@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """REST API для трёхэтапного Update Wizard."""
+import asyncio
 import ipaddress
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import StreamingResponse
 
 import json
 
@@ -84,6 +86,32 @@ def update_versions(request: Request):
         return JSONResponse(manager.versions(refresh_remote=True, force_prs=True), headers={"Cache-Control": "no-store"})
     except Exception as exc:
         return _error(exc)
+
+
+@router.get("/api/updates/events")
+async def update_events(request: Request):
+    """SSE-лента изменений версий: пуши только {rev} при фактическом изменении снапшота;
+    клиент дергает /versions условным GET (ETag) — 304 бесплатен. Keepalive против прокси-таймаутов."""
+    _check_local_browser_request(request, require_origin=False)
+    manager.ensure_versions_poller()
+
+    async def stream():
+        last_rev = -1
+        idle_ticks = 0
+        while True:
+            rev = manager.versions_snapshot_rev()
+            if rev != last_rev:
+                last_rev = rev
+                idle_ticks = 0
+                yield "data: %s\n\n" % json.dumps({"rev": rev})
+            else:
+                idle_ticks += 1
+                if idle_ticks % 15 == 0:
+                    yield ": keepalive\n\n"
+            await asyncio.sleep(1.0)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @router.get("/api/updates/state")
