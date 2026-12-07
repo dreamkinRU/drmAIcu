@@ -26,13 +26,16 @@ if %errorlevel% neq 0 (
 )
 
 rem --- npm cache: node_modules кэшируется по sha256(package-lock.json) ---
-rem .cache\nm-<hash16>\ — валидный кэш (файл .ok); node_modules — junction на него.
+rem %LOCALAPPDATA%\drmAIcu\nm-cache\nm-<hash16>\ — валидный кэш (файл .ok); node_modules — junction на него.
+rem Кэш живёт ВНЕ папки проекта: облак-синк (Mega и пр.) не трогает его во время сборки.
 rem При смене lockfile кэш пересоздаётся (npm ci), иначе junction переиспользуется.
+set "NMBASE=%LOCALAPPDATA%\drmAIcu\nm-cache"
+if "%LOCALAPPDATA%"=="" set "NMBASE=%CD%\.cache"
 set "LOCKHASH="
 for /f "delims=" %%H in ('powershell -NoProfile -NonInteractive -Command "try { (Get-FileHash 'package-lock.json' -Algorithm SHA256).Hash.ToLower() } catch { '' }"') do set "LOCKHASH=%%H"
 if not "%LOCKHASH%"=="" (
     set "NMHASH16=%LOCKHASH:~0,16%"
-    set "NMCACHE=.cache\nm-!NMHASH16!"
+    set "NMCACHE=!NMBASE!\nm-!NMHASH16!"
     rem --- integrity: версия react в кэше должна совпадать с lock (защита от протухшего nm-кэша) ---
     if exist "!NMCACHE!\.ok" (
         set "LOCKREACT="
@@ -46,16 +49,18 @@ if not "%LOCKHASH%"=="" (
     )
     if exist "!NMCACHE!\.ok" (
         if not exist "node_modules" (
-            mklink /J "node_modules" "%CD%\!NMCACHE!" >nul 2>&1
+            mklink /J "node_modules" "!NMCACHE!" >nul 2>&1
         ) else (
             findstr /x /c:"!NMHASH16!" "node_modules\.nm-lock" >nul 2>&1
             if !errorlevel! neq 0 (
                 rmdir /s /q "node_modules" >nul 2>&1
-                mklink /J "node_modules" "%CD%\!NMCACHE!" >nul 2>&1
+                mklink /J "node_modules" "!NMCACHE!" >nul 2>&1
             )
         )
         if exist "node_modules" echo !NMHASH16!> "node_modules\.nm-lock"
     ) else (
+        rem junction переносить нельзя (перестанет разрешаться) — снимаем ссылку, реальный каталог остаётся
+        rmdir "node_modules" >nul 2>&1
         if not exist "node_modules" (
             call npm ci --no-audit --no-fund
             if !errorlevel! neq 0 (
@@ -66,11 +71,11 @@ if not "%LOCKHASH%"=="" (
         )
         if exist "node_modules" (
             if exist "!NMCACHE!" rmdir /s /q "!NMCACHE!" >nul 2>&1
-            mkdir ".cache" >nul 2>&1
+            if not exist "!NMBASE!" mkdir "!NMBASE!" >nul 2>&1
             move "node_modules" "!NMCACHE!" >nul 2>&1
             if exist "!NMCACHE!" (
                 echo !NMHASH16!> "!NMCACHE!\.ok"
-                mklink /J "node_modules" "%CD%\!NMCACHE!" >nul 2>&1
+                mklink /J "node_modules" "!NMCACHE!" >nul 2>&1
             ) else (
                 call npm ci --no-audit --no-fund
             )
