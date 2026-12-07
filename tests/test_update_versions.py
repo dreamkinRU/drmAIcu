@@ -12,6 +12,13 @@ _REAL_OPEN_PRS = updater._open_prs
 
 
 @pytest.fixture(autouse=True)
+def _reset_pr_module_caches():
+    updater._CHECKS_CACHE.clear()
+    yield
+    updater._CHECKS_CACHE.clear()
+
+
+@pytest.fixture(autouse=True)
 def _stub_open_prs(monkeypatch):
     monkeypatch.setattr(updater, "_open_prs", lambda force=False: [])
     monkeypatch.setattr(updater, "_PR_CACHE", {"ts": 0.0, "busy": False, "data": []})
@@ -691,3 +698,37 @@ def test_prs_via_gh_dates_from_single_list_call(monkeypatch):
     assert pr["created_at"] == "2026-11-30T10:00:00Z" and pr["updated_at"] == "2026-12-01T12:00:00Z"
     assert pr["areas"] == ["backend", "frontend"]
     assert not [c for c in calls if c[:2] == ["pr", "view"]], "gh pr view must not be called when pr list carries dates/files"
+
+
+def test_checks_cached_per_sha_across_refetches(monkeypatch):
+    # Завершённые checks иммутабельны для head SHA: повторный _prs_via_gh в пределах TTL
+    # не должен снова вызывать gh pr checks (минус N subprocess'ов за цикл).
+    checks_calls = []
+    def gh(args, timeout=20):
+        calls = list(args)
+        if calls[:2] == ["pr", "list"]:
+            return json.dumps([{
+                "number": 7, "title": "t", "headRefName": "b", "url": "u",
+                "headRefOid": "d" * 40, "isDraft": False,
+                "createdAt": "2026-11-30T10:00:00Z", "updatedAt": "2026-12-01T12:00:00Z",
+                "files": [],
+            }])
+        if calls[:2] == ["pr", "checks"]:
+            checks_calls.append(1)
+            return '[{"name": "ci", "bucket": "success"}]'
+        return None
+    monkeypatch.setattr(updater, "_gh_run", gh)
+    first = updater._prs_via_gh()
+    second = updater._prs_via_gh()
+    assert first[0]["checks"] == "green" and second[0]["checks"] == "green"
+    assert len(checks_calls) == 1
+
+
+def test_force_prs_invalidates_checks_cache(monkeypatch):
+    monkeypatch.setattr(updater, "_open_prs", _REAL_OPEN_PRS)
+    monkeypatch.setattr(updater, "_PR_CACHE", {"ts": 0.0, "busy": False, "data": None})
+    calls = []
+    monkeypatch.setattr(updater, "_list_open_prs", lambda: calls.append(1) or [])
+    updater._CHECKS_CACHE["d" * 40] = {"checks": [("ci", "success")], "ts": time.monotonic(), "pending": False}
+    updater.manager.versions(force_prs=True)
+    assert updater._CHECKS_CACHE == {}, "manual refresh must re-check CI statuses"

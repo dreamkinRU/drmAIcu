@@ -38,6 +38,9 @@ _PR_LOCK = threading.Lock()
 _PR_CACHE = {"ts": 0.0, "busy": False, "data": None, "error": None, "source": None}
 _PR_FETCH_ERROR = {"msg": None, "source": None}
 _PR_MIN_INTERVAL = 30.0
+_CHECKS_CACHE = {}  # head sha -> {"checks": [(name, bucket)], "ts": monotonic, "pending": bool}
+_CHECKS_DONE_TTL = 60.0
+_CHECKS_PENDING_TTL = 15.0
 _MERGED_PR_CACHE = {"ts": 0.0, "data": None}
 _MERGED_PR_MIN_INTERVAL = 30.0
 _REPO_SLUG = _ALLOWED_REMOTE_PATH.lstrip("/").removesuffix(".git")
@@ -613,6 +616,64 @@ def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at
     }
 
 
+def _fetch_pr_checks(number):
+    checks = []
+    # gh pr checks не поддерживает --limit (unknown flag -> exit != 0 -> тихий None); без него команда валидна
+    checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket"])
+    if checks_raw is not None:
+        try:
+            for chk in json.loads(checks_raw):
+                checks.append((str(chk.get("name") or "check"), _normalize_bucket(chk.get("bucket"))))
+        except ValueError:
+            checks = []
+    if not checks:
+        # fallback: statusCheckRollup (шардированный CI даёт много check-runs; gh pr checks может не отдать все)
+        view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "statusCheckRollup"])
+        if view_raw is not None:
+            try:
+                rollup = (json.loads(view_raw) or {}).get("statusCheckRollup") or []
+                for cr in rollup:
+                    if not isinstance(cr, dict):
+                        continue
+                    status = str(cr.get("status") or "").lower()
+                    conclusion = str(cr.get("conclusion") or "").lower()
+                    if status != "completed":
+                        bucket = "pending"
+                    elif conclusion == "success":
+                        bucket = "success"
+                    elif conclusion in ("skipped", "neutral"):
+                        bucket = "neutral"
+                    elif conclusion == "failure":
+                        bucket = "failure"
+                    else:
+                        bucket = "pending"
+                    checks.append((str(cr.get("name") or "check"), bucket))
+            except ValueError:
+                checks = []
+    return checks
+
+
+def _cached_checks(sha, number):
+    """CI-статус привязан к head SHA: завершённые проверки иммутабельны (re-run перекрывается TTL),
+    pending — короткий TTL. Экономит gh pr checks x N при каждом обновлении кэша PR."""
+    now = time.monotonic()
+    with _PR_LOCK:
+        hit = _CHECKS_CACHE.get(sha)
+        if hit is not None:
+            ttl = _CHECKS_PENDING_TTL if hit["pending"] else _CHECKS_DONE_TTL
+            if (now - hit["ts"]) < ttl:
+                return hit["checks"]
+    checks = _fetch_pr_checks(number)
+    with _PR_LOCK:
+        _CHECKS_CACHE[sha] = {"checks": checks, "ts": now, "pending": _pr_status_from_checks(checks) == "pending"}
+    return checks
+
+
+def _invalidate_checks_cache():
+    with _PR_LOCK:
+        _CHECKS_CACHE.clear()
+
+
 def _prs_via_gh():
     # createdAt/updatedAt/files запрашиваются здесь же, одним вызовом: отдельный
     # "gh pr view" на каждый PR давал N+1 subprocess'ов и лавину latency при пачке PR.
@@ -632,39 +693,9 @@ def _prs_via_gh():
             number = int(item.get("number"))
         except (TypeError, ValueError):
             continue
-        checks = []
-        # gh pr checks не поддерживает --limit (unknown flag -> exit != 0 -> тихий None); без него команда валидна
-        checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket"])
-        if checks_raw is not None:
-            try:
-                for chk in json.loads(checks_raw):
-                    checks.append((str(chk.get("name") or "check"), _normalize_bucket(chk.get("bucket"))))
-            except ValueError:
-                checks = []
-        if not checks:
-            # fallback: statusCheckRollup (шардированный CI даёт много check-runs; gh pr checks может не отдать все)
-            view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "statusCheckRollup"])
-            if view_raw is not None:
-                try:
-                    rollup = (json.loads(view_raw) or {}).get("statusCheckRollup") or []
-                    for cr in rollup:
-                        if not isinstance(cr, dict):
-                            continue
-                        status = str(cr.get("status") or "").lower()
-                        conclusion = str(cr.get("conclusion") or "").lower()
-                        if status != "completed":
-                            bucket = "pending"
-                        elif conclusion == "success":
-                            bucket = "success"
-                        elif conclusion in ("skipped", "neutral"):
-                            bucket = "neutral"
-                        elif conclusion == "failure":
-                            bucket = "failure"
-                        else:
-                            bucket = "pending"
-                        checks.append((str(cr.get("name") or "check"), bucket))
-                except ValueError:
-                    checks = []
+        sha_key = item.get("headRefOid")
+        sha_key = sha_key if isinstance(sha_key, str) and sha_key else "pr-%d" % number
+        checks = _cached_checks(sha_key, number)
         created_at = item.get("createdAt") if isinstance(item.get("createdAt"), str) else None
         updated_at = item.get("updatedAt") if isinstance(item.get("updatedAt"), str) else None
         files = item.get("files")
@@ -1860,6 +1891,9 @@ class UpdateManager:
         # Автоопрос (refresh_remote) НЕ пробивает TTL: иначе каждое движение origin/main
         # превращало бы следующий versions() в лавину gh-вызовов (thundering herd).
         # Свежесть open_prs на автоопросе гарантирует обычный TTL _PR_MIN_INTERVAL.
+        if force_prs:
+            _invalidate_checks_cache()
+
         def read_ref(ref):
             try:
                 return _version_or_none(_git_ok(["rev-parse", "--verify", ref]))
