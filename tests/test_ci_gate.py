@@ -48,7 +48,8 @@ def test_engine_job_has_adaptive_docs_only_gate_and_full_suite():
     # шарды по предвычисленным спискам файлов: шард не платит за full collection всего tests/
     assert 'python -m pytest ${{ matrix.files }} -v' in engine, 'full step must run precomputed shard file list'
     assert '--splits' not in engine and '--group' not in engine, 'pytest-split уходит: каждый шард видел весь tests/'
-    assert 'cache: pip' in engine, 'setup-python должен кэшировать pip между шардами'
+    assert ('cache: pip' in engine) or ('actions/cache/restore' in engine and 'pydeps' in engine), \
+        'deps должны кэшироваться между шардами: cache: pip в engine ИЛИ shared .ci-pydeps (engine-env + cache/restore)'
     assert 'fromJSON(needs.change-scope.outputs.engine_matrix)' in engine, 'adaptive matrix missing'
     integration = _job_block(text, 'integration')
     assert "needs.change-scope.outputs.mode == 'full'" in integration, 'integration must run only in full mode'
