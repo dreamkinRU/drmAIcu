@@ -29,7 +29,11 @@ def _records():
     import io
     with io.open(os.path.join(ROOT, 'docs', 'ROADMAP_CONSOLIDATED.md'), encoding='utf-8', newline='') as f:
         roadmap_text = f.read()
-    if '| RELEASE-' in roadmap_text:
+    try:
+        sec13_rows = [ln for ln in rj.sec13_lines(roadmap_text) if ln.startswith(('| RELEASE-', '| LANE'))]
+    except AssertionError:
+        sec13_rows = []
+    if sec13_rows:
         return parse_sec13(roadmap_text), 'sec13-md'
     with io.open(os.path.join(ROOT, 'docs', 'ROADMAP_JOURNAL.md'), encoding='utf-8', newline='') as f:
         return parse_sec13('## 13. Journal\n\n' + f.read()), 'journal-md'

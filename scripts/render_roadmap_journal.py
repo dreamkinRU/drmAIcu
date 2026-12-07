@@ -35,7 +35,11 @@ def main():
     else:
         with io.open(ROADMAP, encoding='utf-8', newline='') as f:
             roadmap_text = f.read()
-        if '## 13.' not in roadmap_text or '| RELEASE-' not in roadmap_text:
+        try:
+            sec13_rows = [ln for ln in rj.sec13_lines(roadmap_text) if ln.startswith(('| RELEASE-', '| LANE'))]
+        except AssertionError:
+            sec13_rows = []
+        if not sec13_rows:
             # P4 cutover: §13 заморожена — без journal.jsonl рендерить нечего, существующий
             # ROADMAP_JOURNAL.md не затираем пустым выводом.
             print('no journal source (jsonl missing, §13 frozen); keeping existing %s' % OUT)
