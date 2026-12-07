@@ -2,6 +2,8 @@
 """REST API для трёхэтапного Update Wizard."""
 import asyncio
 import ipaddress
+import sys
+import traceback
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request
@@ -65,8 +67,9 @@ def _error(exc):
             {"success": False, "error": str(exc), "code": exc.code, "details": getattr(exc, "details", {})},
             status_code=exc.status,
         )
+    traceback.print_exception(type(exc), exc, exc.__traceback__, file=sys.stderr)
     return JSONResponse(
-        {"success": False, "error": "Внутренняя ошибка Update Manager.", "code": "internal_error"},
+        {"success": False, "error": "Внутренняя ошибка Update Manager.", "code": "internal_error", "details": {"exception": type(exc).__name__}},
         status_code=500,
     )
 

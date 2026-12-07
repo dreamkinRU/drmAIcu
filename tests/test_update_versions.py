@@ -939,3 +939,42 @@ def test_ensure_versions_poller_idempotent(monkeypatch):
         assert len(created) == 1, "poller thread must start exactly once"
     finally:
         updater._POLLER_THREAD = None
+
+
+def test_ensure_versions_poller_thread_start_failure_is_safe(monkeypatch):
+    class DyingThread:
+        def __init__(self, target=None, name=None, daemon=None):
+            pass
+        def is_alive(self):
+            return False
+        def start(self):
+            raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(updater.threading, "Thread", DyingThread)
+    updater._POLLER_THREAD = None
+    try:
+        updater.ensure_versions_poller()
+        assert updater._POLLER_THREAD is None, "failed thread must not stay registered"
+        updater.ensure_versions_poller()
+    finally:
+        updater._POLLER_THREAD = None
+
+
+def test_versions_snapshot_degrades_to_stale_on_compute_failure(monkeypatch):
+    updater._VERSIONS_SNAPSHOT.update({"data": {"n": 7}, "ts": time.monotonic() - 999.0, "busy": False, "rev": 3, "consumer_ts": time.monotonic()})
+    def boom(refresh_remote=False, force_prs=False):
+        raise RuntimeError("resource exhaustion")
+    monkeypatch.setattr(updater.manager, "versions", boom)
+    rev, payload = updater.manager.versions_snapshot()
+    assert payload == {"n": 7}, "read path must serve stale snapshot instead of crashing"
+    assert rev == 3
+
+
+def test_versions_snapshot_503_when_compute_fails_without_data(monkeypatch):
+    updater._VERSIONS_SNAPSHOT.update({"data": None, "ts": 0.0, "busy": False, "rev": 0, "consumer_ts": time.monotonic()})
+    def boom(refresh_remote=False, force_prs=False):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(updater.manager, "versions", boom)
+    with pytest.raises(updater.UpdateError) as excinfo:
+        updater.manager.versions_snapshot()
+    assert excinfo.value.status == 503
+    assert excinfo.value.code == "snapshot_unavailable"
