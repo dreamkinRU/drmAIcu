@@ -94,10 +94,7 @@ export default function MicDiagPanel() {
         <p className="text-xs text-gray-500">{t('diag.mic.none')}</p>
       )}
       <div className="mt-3 flex items-center gap-2 flex-wrap">
-        <button
-          type="button"
-          data-testid="mic-device-disable"
-          onClick={() => void onToggleDevice()}
+        <button type="button" data-testid="mic-device-disable" onClick={() => void onToggleDevice()}
           disabled={devBusy || !power?.supported}
           title={t('diag.mic.deviceHint')}
           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap disabled:opacity-40 ${
