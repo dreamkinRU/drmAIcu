@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import { MDFile } from '../../types';
@@ -41,6 +41,34 @@ const mdComponents: Components = {
   h5: ({ children }) => <h5 className="text-base font-semibold text-white mt-6 mb-3">{children}</h5>,
   h6: ({ children }) => <h6 className="text-sm font-semibold text-gray-300 mt-6 mb-3">{children}</h6>,
 };
+
+// Прогрессивный рендер: большой MD (CHANGELOG 260+ КБ) react-markdown парсит целиком в main thread и
+// фризит UI на секунды. Делим документ на чанки по границам блоков "\n\n" (таблицы/код не режутся) и
+// дорисовываем по одному чанку за кадр — первый экран виден сразу, остальное догружается без фризов.
+const MD_CHUNK_MAX_LINES = 120;
+
+function splitMdChunks(src: string): string[] {
+  if (!src) return [];
+  const blocks = src.split(/\r?\n[ \t]*\r?\n/);
+  const chunks: string[] = [];
+  let cur: string[] = [];
+  let curLines = 0;
+  for (const b of blocks) {
+    const n = b.length === 0 ? 1 : b.split('\n').length;
+    if (cur.length > 0 && curLines + n > MD_CHUNK_MAX_LINES) {
+      chunks.push(cur.join('\n\n'));
+      cur = [];
+      curLines = 0;
+    }
+    cur.push(b);
+    curLines += n;
+  }
+  if (cur.length > 0) chunks.push(cur.join('\n\n'));  return chunks;
+}
+
+const MdChunk = memo(function MdChunk({ source }: { source: string }) {
+  return <ReactMarkdown remarkPlugins={[remarkBreaks]} components={mdComponents}>{source}</ReactMarkdown>;
+});
 
 // Метка кнопки/списка: docs/ARCHITECTURE.md → ARCHITECTURE.md, корневой файл (README.md) → /README.md.
 function mdButtonLabel(name: string): string {
@@ -158,17 +186,42 @@ export default function MDTab({
     if (deprecated.length) g.push(['Устаревшие', deprecated]);
     return g;
   }, [q, filtered, regular, important, deprecated]);
-  const headings = useMemo(() => {
-    const out: { level: number; text: string; id: string }[] = [];
-    for (const line of mdContent.split('\n')) {
+  const parsed = useMemo(() => {
+    const headings: { level: number; text: string; id: string }[] = [];
+    const lines = mdContent.split('\n');
+    for (const line of lines) {
       const m = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(line.trim());
       if (m) {
         const text = m[2].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '');
-        out.push({ level: m[1].length, text, id: slugify(text) });
+        headings.push({ level: m[1].length, text, id: slugify(text) });
       }
     }
-    return out;
+    return { headings, lineCount: lines.length, chunks: splitMdChunks(mdContent) };
   }, [mdContent]);
+  const headings = parsed.headings;
+  const chunks = parsed.chunks;
+  // Прогрессивное появление чанков: по одному за кадр, пока не дорендерим весь документ.
+  const [visible, setVisible] = useState(chunks.length);
+  useEffect(() => {
+    if (chunks.length <= 2) {
+      setVisible(chunks.length);
+      return;
+    }
+    setVisible(1);
+    let i = 1;
+    let raf = 0;
+    const step = () => {
+      i += 1;
+      if (i >= chunks.length) {
+        setVisible(chunks.length);
+        return;
+      }
+      setVisible(i);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [chunks]);
   const showToc = view === 'preview' && headings.length > 0;
 
   return (
@@ -333,7 +386,12 @@ export default function MDTab({
                     className="prose prose-invert max-w-none prose-headings:text-white prose-a:text-cyan-300 prose-code:text-emerald-300 prose-pre:bg-gray-900 prose-strong:text-white"
                     style={fontStyle}
                   >
-                    <ReactMarkdown remarkPlugins={[remarkBreaks]} components={mdComponents}>{mdContent}</ReactMarkdown>
+                    {chunks.slice(0, visible).map((c, i) => (
+                      <MdChunk key={i} source={c} />
+                    ))}
+                    {visible < chunks.length && (
+                      <div className="py-2 text-xs text-gray-500">Рендер… {visible}/{chunks.length} блоков</div>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -346,7 +404,7 @@ export default function MDTab({
                 />
               )}
               <div className="mt-2 text-xs text-gray-500">
-                Символов: {mdContent.length} | Строк: {mdContent.split('\n').length} | Шрифт: {fontPx}px
+                Символов: {mdContent.length} | Строк: {parsed.lineCount} | Шрифт: {fontPx}px
               </div>
             </>
           ) : (
