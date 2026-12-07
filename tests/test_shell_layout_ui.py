@@ -146,12 +146,18 @@ def test_pr_merge_feature_wired():
     routes = _read("api/routes_updates.py")
     assert '@router.post("/api/updates/merge-pr")' in routes
     manager = _read("core/updater/manager.py")
-    assert "def merge_pr(self, number, force=False)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs(force=force_prs)' in manager
+    assert "def merge_pr(self, number):" in manager and "def update_pr_branch(self, number):" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs(force=force_prs)' in manager
     assert "self.refresh_remote() if refresh_remote" not in manager  # автоопрос не пробивает TTL кэша PR (thundering herd)
     assert '"open_prs_error": _open_prs_meta()["error"]' in manager and "_PR_MIN_INTERVAL = 30.0" in manager
     routes = _read("api/routes_updates.py")
     assert 'force_prs' in routes and "force_prs=1" in _read("src/services/api.ts")
-    assert "um-force-pr-" in _read("src/components/updates/UpdateMasterPanel.tsx")
+    panel_force = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "um-force-pr-" not in panel_force, "кнопка «Залить без проверок» должна быть удалена"
+    assert "um-go-pr-" in panel_force and "um-update-pr-" in panel_force, "кнопки «го! агенту» и «обновить ветку»"
+    assert "force_removed" in _read("api/routes_updates.py"), "merge-pr с force=true отклоняется"
+    otp_routes = _read("api/routes_otp.py")
+    assert '@router.post("/approve")' in otp_routes and "approved" in otp_routes, "POST /api/otp/approve — сигнал без секрета"
+    assert 'pr-update-branch' in _read("api/routes_updates.py")
     panel0 = _read("src/components/updates/UpdateMasterPanel.tsx")
     assert "um-refresh-prs" in panel0 and "um-prs-error" in panel0 and "open_prs_error" in panel0
     assert "openPrsError" in _read("src/hooks/useVersionWatch.ts") and "refreshNow" in _read("src/hooks/useVersionWatch.ts")
@@ -478,7 +484,7 @@ def test_updates_backend_diff_stat_and_restart_verify():
 
 def test_repeat_merge_of_already_merged_pr_is_friendly_noop_and_autoapply():
     mgr = _read("core/updater/manager.py")
-    merge_block = mgr.split("def merge_pr(self, number, force=False):")[1]
+    merge_block = mgr.split("def merge_pr(self, number):")[1]
     assert '"already_merged": True' in merge_block and "_merged_prs(limit=50)" in merge_block
     assert "pr_not_open" in merge_block  # настоящий 404 остаётся для несуществующего PR
     panel = _read("src/components/updates/UpdateMasterPanel.tsx")

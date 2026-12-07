@@ -12,7 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -120,7 +120,7 @@ def _pending_entries():
             entry = {
                 "action": p.get("action"), "pr": p.get("pr"), "note": p.get("note"),
                 "requested_at": p.get("requested_at"), "exp": exp, "expired": expired,
-                "merged": False,
+                "merged": False, "approved": bool(p.get("approved")),
             }
             pr = p.get("pr")
             if isinstance(pr, int) and not expired:
@@ -169,3 +169,63 @@ async def otp_issue(request: Request):
     if not data or data.get("action") != action:
         return JSONResponse({"success": False, "error": "issued OTP not active", "code": "issue_failed"}, status_code=500)
     return {"success": True, "otp": data.get("otp"), "action": data.get("action"), "exp": data.get("exp")}
+
+
+def _gh_api_raw(args, timeout=20):
+    gh = shutil.which("gh")
+    if not gh:
+        return None, "gh_not_found", "gh not in PATH of the panel process"
+    try:
+        proc = subprocess.run([gh, "api"] + args, cwd=str(BASE), capture_output=True, text=True, timeout=timeout, shell=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, "gh_spawn_failed", str(exc)[:200]
+    if proc.returncode != 0:
+        return None, f"gh_exit_{proc.returncode}", (proc.stderr or "")[:300]
+    return proc.stdout, None, None
+
+
+def _pending_path(action: str) -> str:
+    safe = re.sub(r"[^a-z0-9:._-]", "_", (action or "").strip().lower())[:100]
+    return f"{PENDING_DIR}/{safe}.json"
+
+
+@router.post("/approve")
+async def otp_approve(request: Request):
+    """Owner approval signal («го!») for one gated action — writes a pending record with approved=true.
+
+    Loopback+Origin guarded. NO secret is involved: only action/pr/exp metadata go to the state repo,
+    and the agent reads the approval via GET /api/otp/pending. The plaintext OTP (if the gate still
+    requires one) is generated/entered locally by the owner and never passes through chat or this API."""
+    from core.updater.manager import UpdateError
+
+    try:
+        _check_local_browser_request(request)
+    except UpdateError as exc:
+        return JSONResponse({"success": False, "error": str(exc), "code": exc.code}, status_code=exc.status)
+    body = await request.json()
+    action = str((body or {}).get("action") or "").strip().lower() if isinstance(body, dict) else ""
+    pr = body.get("pr") if isinstance(body, dict) else None
+    if not _ACTION_RE.fullmatch(action):
+        return JSONResponse({"success": False, "error": "bad action (use e.g. merge:262)", "code": "bad_action"}, status_code=422)
+    if pr is not None and (not isinstance(pr, int) or isinstance(pr, bool) or not (1 <= pr <= 1000000)):
+        return JSONResponse({"success": False, "error": "bad pr number", "code": "bad_pr"}, status_code=422)
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(minutes=15)
+    payload = {
+        "action": action, "pr": pr or 0, "note": "approved via panel (го!)",
+        "requested_at": now.isoformat(), "exp": exp.isoformat(), "approved": True,
+    }
+    path = _pending_path(action)
+    content = base64.b64encode(json.dumps(payload).encode()).decode()
+    branch = _gh_api_json([f"repos/{STATE_REPO}", "--jq", ".default_branch"])
+    if not isinstance(branch, str) or not branch.strip():
+        branch = "master"
+    sha = _gh_api_json([f"repos/{STATE_REPO}/contents/{path}", "--jq", ".sha"])
+    args = ["-X", "PUT", f"repos/{STATE_REPO}/contents/{path}",
+            "-f", "message=merge_gate: panel approval (го!)", "-f", f"content={content}", "-f", f"branch={branch}"]
+    if isinstance(sha, str) and sha:
+        args += ["-f", f"sha={sha}"]
+    _out, code, err = _gh_api_raw(args)
+    if _out is None:
+        return JSONResponse({"success": False, "error": f"state repo write failed ({code})", "detail": err, "code": "approve_failed"}, status_code=502)
+    return {"success": True, "approved": True, "action": action, "pr": pr or 0, "exp": exp.isoformat()}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { BranchRow, UpdateVersions } from '../../types';
-import { mergePr } from '../../services/api';
+import { mergePr, updatePrBranch, approveOtpAction } from '../../services/api';
 import ConflictResolverModal from './ConflictResolverModal';
 import WarningIcon from '../ui/WarningIcon';
 import { useSystemResources } from '../../hooks/useSystemResources';
@@ -121,20 +121,48 @@ export default function UpdateMasterPanel({
   const [mergeBusy, setMergeBusy] = useState<number | null>(null);
   const [mergeMsg, setMergeMsg] = useState('');
   const [conflictFor, setConflictFor] = useState<number | null>(null);
-  const pourPr = async (number: number, force = false) => {
+  const pourPr = async (number: number) => {
     if (mergeBusy !== null) return;
     setMergeBusy(number);
     setMergeMsg('');
-    const res = await mergePr(number, force);  // POST /api/updates/merge-pr {number, force}
+    const res = await mergePr(number);  // POST /api/updates/merge-pr {number} — только при green CI
     setMergeBusy(null);
     if (res && !res.success && res.code === 'merge_conflict') setConflictFor(number);
     setMergeMsg(
       res?.success
-        ? `\u2713 #${res.number} ${res.forced ? '\u0437\u0430\u043b\u0438\u0442 \u0432 main \u0431\u0435\u0437 \u043f\u0440\u043e\u0432\u0435\u0440\u043e\u043a' : (res.note || '\u0432 main')}`
+        ? `\u2713 #${res.number} ${res.note || '\u0432 main'}`
         : res
           ? `\u2717 ${res.error || 'merge failed'}${res.code ? ` [${res.code}]` : ''}`
           : '\u2717 \u043d\u0435\u0442 \u043e\u0442\u0432\u0435\u0442\u0430 \u043e\u0442 API (\u0441\u0435\u0442\u044c/\u043f\u0440\u043e\u043a\u0441\u0438)'
     );
+    if (res?.success && onRefreshVersions) onRefreshVersions();
+  };
+
+  const goPr = async (number: number) => {
+    if (mergeBusy !== null) return;
+    setMergeBusy(number);
+    setMergeMsg('');
+    const res = await approveOtpAction(`merge:${number}`, number);  // «го!» — сигнал агенту, без секретов
+    setMergeBusy(null);
+    setMergeMsg(
+      res?.success
+        ? `\u2713 go! merge:${number} — \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u043e \u0434\u043b\u044f \u0430\u0433\u0435\u043d\u0442\u0430`
+        : `\u2717 ${res?.error || 'approve failed'}${res?.code ? ` [${res.code}]` : ''}`
+    );
+  };
+
+  const refreshPr = async (number: number) => {
+    if (mergeBusy !== null) return;
+    setMergeBusy(number);
+    setMergeMsg('');
+    const res = await updatePrBranch(number);  // rebase на свежий main + rerun упавших CI; merge — только при green
+    setMergeBusy(null);
+    setMergeMsg(
+      res?.success
+        ? `\u2713 #${number} ${res.note || ''}`
+        : `\u2717 ${res?.error || 'update failed'}${res?.code ? ` [${res.code}]` : ''}`
+    );
+    if (onRefreshVersions) onRefreshVersions();
   };
 
   const commitsList = (
@@ -228,18 +256,26 @@ export default function UpdateMasterPanel({
                 <WarningIcon /> конфликт
               </button>
             )}
-            {pr.checks !== 'green' && pr.checks !== 'none' && (
-              <button
-                type="button"
-                data-testid={`um-force-pr-${pr.number}`}
-                title="Слить в main несмотря на красный/ожидающий CI"
-                disabled={disabled || mergeBusy !== null}
-                onClick={e => { e.stopPropagation(); void pourPr(pr.number, true); }}
-                className="shrink-0 whitespace-nowrap rounded-md border border-amber-400/60 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-300 hover:bg-amber-400/20 disabled:opacity-40"
-              >
-                {mergeBusy === pr.number ? '…' : 'Залить без проверок'}
-              </button>
-            )}
+            <button
+              type="button"
+              data-testid={`um-update-pr-${pr.number}`}
+              title={t('um.updateBranchTitle')}
+              disabled={disabled || mergeBusy !== null}
+              onClick={e => { e.stopPropagation(); void refreshPr(pr.number); }}
+              className="shrink-0 whitespace-nowrap rounded-md border border-cyan-500/60 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-bold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
+            >
+              {mergeBusy === pr.number ? '…' : `⟳ ${t('um.updateBranch')}`}
+            </button>
+            <button
+              type="button"
+              data-testid={`um-go-pr-${pr.number}`}
+              title={t('um.goAgentTitle')}
+              disabled={disabled || mergeBusy !== null}
+              onClick={e => { e.stopPropagation(); void goPr(pr.number); }}
+              className="shrink-0 whitespace-nowrap rounded-md border border-emerald-500/60 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40"
+            >
+              {mergeBusy === pr.number ? '…' : `▶ ${t('um.goAgent')}`}
+            </button>
           </div>
         </div>
       ))}

@@ -458,41 +458,48 @@ def test_merge_pr_rejects_non_green(monkeypatch):
     assert exc.value.code == "pr_checks_not_green"
 
 
-def test_merge_pr_force_allows_red(monkeypatch):
-    pr = dict(GREEN_PR, checks="red")
-    _merge_pr_stubs(monkeypatch, [pr])
-    res = updater.manager.merge_pr(225, force=True)
-    assert res["success"] is True and res["merged"] is True and res["pushed"] is True
-    assert res["forced"] is True
+def test_merge_pr_force_removed_signature():
+    # force-параметра больше нет: merge без проверок невозможен
+    with pytest.raises(TypeError):
+        updater.manager.merge_pr(225, force=True)
 
 
-def test_merge_pr_force_allows_pending(monkeypatch):
-    pr = dict(GREEN_PR, checks="pending")
-    _merge_pr_stubs(monkeypatch, [pr])
-    res = updater.manager.merge_pr(225, force=True)
-    assert res["success"] is True and res["forced"] is True
-
-
-def test_merge_pr_force_still_rejects_dirty_tree(monkeypatch):
+def test_merge_pr_force_removed_still_rejects_dirty_tree(monkeypatch):
     monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
     monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
     monkeypatch.setattr(updater, "_git_ok", lambda args, timeout=30: " M file.py" if args[:2] == ["status", "--porcelain"] else "")
     with pytest.raises(updater.UpdateError) as exc:
-        updater.manager.merge_pr(225, force=True)
+        updater.manager.merge_pr(225)
     assert exc.value.code == "dirty_worktree"
 
 
-def test_merge_pr_force_rejects_non_bool_flag():
-    for bad in ("yes", 1, None):
-        with pytest.raises(updater.UpdateError) as exc:
-            updater.manager.merge_pr(225, force=bad)
-        assert exc.value.code == "invalid_force_flag"
-
-
-def test_merge_pr_non_forced_result_not_marked_forced(monkeypatch):
+def test_merge_pr_result_not_marked_forced(monkeypatch):
     _merge_pr_stubs(monkeypatch, [GREEN_PR])
     res = updater.manager.merge_pr(225)
-    assert res["forced"] is False
+    assert "forced" not in res
+
+
+def test_update_pr_branch_rebases_and_reruns(monkeypatch):
+    monkeypatch.setattr(updater, "_gh_run", lambda args, timeout=30: '{"headRefName": "vibe/x", "state": "OPEN"}' if args[:2] == ["pr", "view"] else "[]")
+    monkeypatch.setattr(updater, "_rebase_pr_onto_main", lambda remote, number, head_ref: True)
+    monkeypatch.setattr(updater, "_rerun_failed_ci_runs", lambda branch: (2, 5))
+    res = updater.manager.update_pr_branch(225)
+    assert res["success"] is True and res["rebased"] is True and res["rerun"] == 2 and res["runs_found"] == 5
+    assert res["branch"] == "vibe/x"
+
+
+def test_update_pr_branch_rejects_closed_pr(monkeypatch):
+    monkeypatch.setattr(updater, "_gh_run", lambda args, timeout=30: '{"headRefName": "vibe/x", "state": "CLOSED"}')
+    with pytest.raises(updater.UpdateError) as exc:
+        updater.manager.update_pr_branch(225)
+    assert exc.value.code == "pr_not_open"
+
+
+def test_update_pr_branch_invalid_number():
+    for bad in (0, -1, "225", True, None):
+        with pytest.raises(updater.UpdateError) as exc:
+            updater.manager.update_pr_branch(bad)
+        assert exc.value.code == "invalid_pr_number"
 
 
 def test_merge_pr_rejects_unknown(monkeypatch):
