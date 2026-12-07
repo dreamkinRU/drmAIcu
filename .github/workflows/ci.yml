@@ -120,7 +120,11 @@ jobs:
       matrix: ${{ fromJSON(needs.change-scope.outputs.engine_matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
+      # fetch-depth: 0 — иначе shallow HEAD и skill_gate no-divergence (origin/main...HEAD)
+      # считает всю историю main "чужой" и every shard падает с divergence.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
