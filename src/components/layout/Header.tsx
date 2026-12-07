@@ -17,6 +17,7 @@ interface HeaderProps {
   activeTab: TabId;
   version: string | null;
   remoteVersion: string | null;
+  remotePr?: number | null;
   openPrs: OpenPr[];
   updateAvailable: boolean;
   frontendStale: boolean;
@@ -115,7 +116,7 @@ function DiskCluster() {
 
 export default function Header(props: HeaderProps) {
   const {
-    activeTab, version, remoteVersion, openPrs, updateAvailable, frontendStale, onRebuildFrontend, rebuildingFrontend, rebuildResult, onSkipVersion, actionsCount,
+    activeTab, version, remoteVersion, remotePr, openPrs, updateAvailable, frontendStale, onRebuildFrontend, rebuildingFrontend, rebuildResult, onSkipVersion, actionsCount,
     incomingBusy, applyingPatch, lastCheckAt, checkIntervalMs, setActiveTab, onIncomingUpdate,
   } = props;
   const prefs = usePrefs();
@@ -141,9 +142,10 @@ export default function Header(props: HeaderProps) {
     : 0;
   const updateCase = Boolean(updateAvailable && remoteVersion);
   const showUpdateBadge = prefs.blocks.headerUpdate && (updateCase || frontendStale);
+  const remoteTag = remoteVersion ? `v${remoteVersion} #${remotePr ?? 'manual'}` : '';
   const badgeTooltip = [
     frontendStale ? '⚠ ' + t('shell.frontendStale') : '',
-    updateCase && remoteVersion ? '⬇ ' + t('shell.updateTo') + ' v' + remoteVersion : '',
+    updateCase ? '⬇ ' + remoteTag : '',
   ].filter(Boolean).join(' • ');
 
   return (
@@ -224,7 +226,7 @@ export default function Header(props: HeaderProps) {
                 >
                   <PillContour frac={checkFrac} />
                   <span className="relative">
-                    {updateCase ? <>⬇ {t('shell.updateTo')} v{remoteVersion ?? ''}</> : <><WarningIcon /> dist</>}
+                    {updateCase ? <>⬇ {remoteTag}</> : <><WarningIcon /> dist</>}
                   </span>
                 </button>
               </Tooltip>

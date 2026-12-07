@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import Tooltip from '../ui/Tooltip';
 import WarningIcon from '../ui/WarningIcon';
 import { t } from '../../i18n';
 import { issueOtp, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
@@ -32,6 +31,19 @@ export default function OtpRequestsPopover({ pending, diag, prs, badgeCount, act
   const [error, setError] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  // close with a delay so the cursor can travel from the bell across the mt-1 gap into the popover
+  const closeTimerRef = useRef<number | null>(null);
+  const cancelScheduledClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+  const scheduleClose = () => {
+    cancelScheduledClose();
+    closeTimerRef.current = window.setTimeout(() => setOpen(false), 500);
+  };
+  useEffect(() => () => cancelScheduledClose(), []);
 
   const visible = pending.filter(p => !p.expired && !p.merged);
 
@@ -91,13 +103,12 @@ export default function OtpRequestsPopover({ pending, diag, prs, badgeCount, act
   };
 
   return (
-    <div className="relative" ref={ref} onMouseLeave={() => setOpen(false)}>
-      <Tooltip text={badgeCount > 0 ? t('otp.bellTooltip') : t('shell.actionsTooltip')} position="bottom">
-        <button
-          type="button"
-          onClick={() => setOpen(o => !o)}
-          onMouseEnter={() => { setOpen(true); onRefresh(); }}
-          className={`relative w-6 h-6 rounded-md flex items-center justify-center text-xs hover:bg-gray-800 ${badgeCount > 0 ? 'text-amber-300 hover:text-amber-200' : 'text-gray-400 hover:text-white'}`}
+    <div className="relative" ref={ref} onMouseEnter={cancelScheduledClose} onMouseLeave={scheduleClose}>
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        onMouseEnter={() => { cancelScheduledClose(); setOpen(true); onRefresh(); }}
+        className={`relative w-6 h-6 rounded-md flex items-center justify-center text-xs hover:bg-gray-800 ${badgeCount > 0 ? 'text-amber-300 hover:text-amber-200' : 'text-gray-400 hover:text-white'}`}
           aria-label={t('shell.actions')}
           aria-expanded={open}
         >
@@ -118,7 +129,6 @@ export default function OtpRequestsPopover({ pending, diag, prs, badgeCount, act
             </span>
           )}
         </button>
-      </Tooltip>
       {open && (
         <div className="absolute right-0 top-full mt-1 w-96 max-w-[90vw] rounded-lg border border-gray-700 bg-gray-900 shadow-2xl p-3 z-[100] space-y-3 text-sm">
           {frontendStale && (
