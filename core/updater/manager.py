@@ -5,6 +5,7 @@ Update Manager намеренно отделён от Repos Sync: он нико�
 commit, push, rebase или reset. Локальные изменения сохраняются в отдельную
 refs/drmaicu/update-backups/<id> и восстанавливаются через stash apply --index.
 """
+import copy
 import json
 import ast
 from core.updater import history as _upd_history
@@ -38,6 +39,100 @@ _PR_LOCK = threading.Lock()
 _PR_CACHE = {"ts": 0.0, "busy": False, "data": None, "error": None, "source": None}
 _PR_FETCH_ERROR = {"msg": None, "source": None}
 _PR_MIN_INTERVAL = 30.0
+_CHECKS_CACHE = {}  # head sha -> {"checks": [(name, bucket)], "ts": monotonic, "pending": bool}
+_CHECKS_DONE_TTL = 60.0
+_CHECKS_PENDING_TTL = 15.0
+_VERSIONS_SNAPSHOT = {"data": None, "ts": 0.0, "busy": False, "rev": 0, "consumer_ts": 0.0}
+_VERSIONS_SNAPSHOT_LOCK = threading.Lock()
+_VERSIONS_SNAPSHOT_TTL = 3.0
+_VERSIONS_POLL_INTERVAL = 5.0
+_VERSIONS_POLLER_IDLE_AFTER = 60.0
+_POLLER_START_LOCK = threading.Lock()
+_POLLER_THREAD = None
+
+
+def _snapshot_ttl():
+    """TTL снапшота: пока фоновый поллер жив, он — единственный писатель, и TTL
+    растягивается на интервал поллера (каждый GET читает готовый словарь)."""
+    thread = _POLLER_THREAD
+    if thread is not None and thread.is_alive():
+        return max(_VERSIONS_SNAPSHOT_TTL, _VERSIONS_POLL_INTERVAL + 1.0)
+    return _VERSIONS_SNAPSHOT_TTL
+
+
+def _versions_poller_tick():
+    """Один тик фонового поллера: пересчитывает снапшот только пока есть живые
+    потребители UI; без них (local-first простое) — ноль работы."""
+    now = time.monotonic()
+    with _VERSIONS_SNAPSHOT_LOCK:
+        snap = _VERSIONS_SNAPSHOT
+        if snap["busy"]:
+            return
+        if not snap["consumer_ts"] or (now - snap["consumer_ts"]) > _VERSIONS_POLLER_IDLE_AFTER:
+            return
+        snap["busy"] = True
+    try:
+        result = manager._versions_uncached(refresh_remote=True, force_prs=False)
+    except Exception:
+        with _VERSIONS_SNAPSHOT_LOCK:
+            _VERSIONS_SNAPSHOT["busy"] = False
+        return
+    _store_versions_snapshot(result)
+
+
+def _versions_poller_loop():
+    while True:
+        time.sleep(_VERSIONS_POLL_INTERVAL)
+        try:
+            _versions_poller_tick()
+        except Exception:
+            pass
+
+
+def ensure_versions_poller():
+    """Ленивый старт daemon-поллера (идемпотентно); помечает активного потребителя."""
+    global _POLLER_THREAD
+    with _VERSIONS_SNAPSHOT_LOCK:
+        _VERSIONS_SNAPSHOT["consumer_ts"] = time.monotonic()
+    if _POLLER_THREAD is not None and _POLLER_THREAD.is_alive():
+        return
+    with _POLLER_START_LOCK:
+        if _POLLER_THREAD is not None and _POLLER_THREAD.is_alive():
+            return
+        thread = threading.Thread(target=_versions_poller_loop, name="versions-poller", daemon=True)
+        _POLLER_THREAD = thread
+        thread.start()
+
+
+def _store_versions_snapshot(result):
+    """Атомарная запись снапшота; rev растёт только при фактическом изменении данных
+    (это ETag собственного API и триггер SSE)."""
+    with _VERSIONS_SNAPSHOT_LOCK:
+        snap = _VERSIONS_SNAPSHOT
+        try:
+            changed = json.dumps(result, sort_keys=True) != json.dumps(snap["data"], sort_keys=True)
+        except (TypeError, ValueError):
+            changed = True
+        if changed:
+            snap["rev"] = int(snap.get("rev", 0)) + 1
+        snap.update({"data": result, "ts": time.monotonic(), "busy": False})
+
+
+def _versions_snapshot_rev():
+    with _VERSIONS_SNAPSHOT_LOCK:
+        return int(_VERSIONS_SNAPSHOT.get("rev", 0))
+
+
+def _etag_matches(header_value, etag):
+    """RFC 7232 If-None-Match: список тегов, W/-префикс слабости, сравнение без кавычек."""
+    if not header_value:
+        return False
+    def norm(tag):
+        tag = tag.strip()
+        if tag.startswith("W/"):
+            tag = tag[2:]
+        return tag.strip('"')
+    return norm(etag) in {norm(candidate) for candidate in header_value.split(",")}
 _MERGED_PR_CACHE = {"ts": 0.0, "data": None}
 _MERGED_PR_MIN_INTERVAL = 30.0
 _REPO_SLUG = _ALLOWED_REMOTE_PATH.lstrip("/").removesuffix(".git")
@@ -553,6 +648,56 @@ def _http_json(url, timeout=12):
         return json.load(response)
 
 
+_GH_TOKEN_CACHE = {"value": None, "ts": 0.0}
+_GH_TOKEN_TTL = 600.0
+_GITHUB_ETAGS = {}  # remote_branch -> ETag последнего 200-ответа
+
+
+def _github_token():
+    """Токен для REST-пробника из 'gh auth token' (кэш 10 мин); None -> анонимный режим.
+    Значение никогда не логируется."""
+    now = time.monotonic()
+    if _GH_TOKEN_CACHE["value"] is not None and (now - _GH_TOKEN_CACHE["ts"]) < _GH_TOKEN_TTL:
+        return _GH_TOKEN_CACHE["value"]
+    raw = _gh_run(["auth", "token"])
+    token = raw.strip() if raw and raw.strip() else None
+    _GH_TOKEN_CACHE.update({"value": token, "ts": now})
+    return token
+
+
+def _github_head_sha(remote_branch):
+    """Conditional REST probe ветки: If-None-Match/ETag, 304 не расходует rate limit GitHub.
+    'unchanged' -> HEAD не двигался; sha -> сдвинулся; None -> пробник недоступен
+    (нет сети/лимит исчерпан) — вызывающий уходит в ls-remote (git-протокол, вне лимитов)."""
+    url = "https://api.github.com/repos/%s/commits/%s" % (_REPO_SLUG, remote_branch)
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "drmAIcu-local-updater",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    etag = _GITHUB_ETAGS.get(remote_branch)
+    if etag:
+        headers["If-None-Match"] = etag
+    token = _github_token()
+    if token:
+        headers["Authorization"] = "Bearer %s" % token
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            new_etag = response.headers.get("ETag")
+            payload = json.load(response)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 304:
+            return "unchanged"
+        return None
+    except (OSError, ValueError):
+        return None
+    if new_etag:
+        _GITHUB_ETAGS[remote_branch] = new_etag
+    sha = payload.get("sha") if isinstance(payload, dict) else None
+    return sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40,64}", sha) else None
+
+
 _BUCKET_ALIASES = {
     "success": "success", "pass": "success",
     "failure": "failure", "fail": "failure",
@@ -613,6 +758,64 @@ def _pr_entry(number, title, head, url, sha, checks, created_at=None, updated_at
     }
 
 
+def _fetch_pr_checks(number):
+    checks = []
+    # gh pr checks не поддерживает --limit (unknown flag -> exit != 0 -> тихий None); без него команда валидна
+    checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket"])
+    if checks_raw is not None:
+        try:
+            for chk in json.loads(checks_raw):
+                checks.append((str(chk.get("name") or "check"), _normalize_bucket(chk.get("bucket"))))
+        except ValueError:
+            checks = []
+    if not checks:
+        # fallback: statusCheckRollup (шардированный CI даёт много check-runs; gh pr checks может не отдать все)
+        view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "statusCheckRollup"])
+        if view_raw is not None:
+            try:
+                rollup = (json.loads(view_raw) or {}).get("statusCheckRollup") or []
+                for cr in rollup:
+                    if not isinstance(cr, dict):
+                        continue
+                    status = str(cr.get("status") or "").lower()
+                    conclusion = str(cr.get("conclusion") or "").lower()
+                    if status != "completed":
+                        bucket = "pending"
+                    elif conclusion == "success":
+                        bucket = "success"
+                    elif conclusion in ("skipped", "neutral"):
+                        bucket = "neutral"
+                    elif conclusion == "failure":
+                        bucket = "failure"
+                    else:
+                        bucket = "pending"
+                    checks.append((str(cr.get("name") or "check"), bucket))
+            except ValueError:
+                checks = []
+    return checks
+
+
+def _cached_checks(sha, number):
+    """CI-статус привязан к head SHA: завершённые проверки иммутабельны (re-run перекрывается TTL),
+    pending — короткий TTL. Экономит gh pr checks x N при каждом обновлении кэша PR."""
+    now = time.monotonic()
+    with _PR_LOCK:
+        hit = _CHECKS_CACHE.get(sha)
+        if hit is not None:
+            ttl = _CHECKS_PENDING_TTL if hit["pending"] else _CHECKS_DONE_TTL
+            if (now - hit["ts"]) < ttl:
+                return hit["checks"]
+    checks = _fetch_pr_checks(number)
+    with _PR_LOCK:
+        _CHECKS_CACHE[sha] = {"checks": checks, "ts": now, "pending": _pr_status_from_checks(checks) == "pending"}
+    return checks
+
+
+def _invalidate_checks_cache():
+    with _PR_LOCK:
+        _CHECKS_CACHE.clear()
+
+
 def _prs_via_gh():
     # createdAt/updatedAt/files запрашиваются здесь же, одним вызовом: отдельный
     # "gh pr view" на каждый PR давал N+1 subprocess'ов и лавину latency при пачке PR.
@@ -632,39 +835,9 @@ def _prs_via_gh():
             number = int(item.get("number"))
         except (TypeError, ValueError):
             continue
-        checks = []
-        # gh pr checks не поддерживает --limit (unknown flag -> exit != 0 -> тихий None); без него команда валидна
-        checks_raw = _gh_run(["pr", "checks", str(number), "--repo", _REPO_SLUG, "--json", "name,bucket"])
-        if checks_raw is not None:
-            try:
-                for chk in json.loads(checks_raw):
-                    checks.append((str(chk.get("name") or "check"), _normalize_bucket(chk.get("bucket"))))
-            except ValueError:
-                checks = []
-        if not checks:
-            # fallback: statusCheckRollup (шардированный CI даёт много check-runs; gh pr checks может не отдать все)
-            view_raw = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "statusCheckRollup"])
-            if view_raw is not None:
-                try:
-                    rollup = (json.loads(view_raw) or {}).get("statusCheckRollup") or []
-                    for cr in rollup:
-                        if not isinstance(cr, dict):
-                            continue
-                        status = str(cr.get("status") or "").lower()
-                        conclusion = str(cr.get("conclusion") or "").lower()
-                        if status != "completed":
-                            bucket = "pending"
-                        elif conclusion == "success":
-                            bucket = "success"
-                        elif conclusion in ("skipped", "neutral"):
-                            bucket = "neutral"
-                        elif conclusion == "failure":
-                            bucket = "failure"
-                        else:
-                            bucket = "pending"
-                        checks.append((str(cr.get("name") or "check"), bucket))
-                except ValueError:
-                    checks = []
+        sha_key = item.get("headRefOid")
+        sha_key = sha_key if isinstance(sha_key, str) and sha_key else "pr-%d" % number
+        checks = _cached_checks(sha_key, number)
         created_at = item.get("createdAt") if isinstance(item.get("createdAt"), str) else None
         updated_at = item.get("updatedAt") if isinstance(item.get("updatedAt"), str) else None
         files = item.get("files")
@@ -1536,8 +1709,10 @@ class UpdateManager:
             return {"success": True, "progress": {}}
 
     def refresh_remote(self, min_interval=5.0):
-        """Auto-check network probe for the polled /api/updates/versions: cheap ls-remote,
-        fetch only when the upstream head moved. Throttled + busy-guarded; never raises."""
+        """Auto-check network probe for the polled /api/updates/versions: conditional REST
+        probe (ETag/304, не расходует rate limit), fallback на ls-remote (git-протокол,
+        вне лимитов REST). Fetch only when the upstream head moved. Throttled + busy-guarded;
+        never raises."""
         now = time.monotonic()
         with _REMOTE_REFRESH_LOCK:
             if _REMOTE_REFRESH["busy"] or (now - _REMOTE_REFRESH["ts"]) < min_interval:
@@ -1548,9 +1723,16 @@ class UpdateManager:
             _validate_official_remote(remote)
             head_ref = "refs/heads/%s" % remote_branch
             track_ref = "refs/remotes/%s/%s" % (remote, remote_branch)
-            out = _git_ok(["ls-remote", remote, head_ref], timeout=8)
-            parts = out.split()
-            remote_sha = parts[0] if parts else None
+            probe = _github_head_sha(remote_branch)
+            if probe == "unchanged":
+                _REMOTE_REFRESH["ts"] = time.monotonic()
+                return False
+            if probe:
+                remote_sha = probe
+            else:
+                out = _git_ok(["ls-remote", remote, head_ref], timeout=8)
+                parts = out.split()
+                remote_sha = parts[0] if parts else None
             if not remote_sha:
                 return False
             try:
@@ -1852,14 +2034,62 @@ class UpdateManager:
     def versions(self, refresh_remote=False, force_prs=False):
         """Read local version facts without waiting for the update operation lock.
         origin/main is a cached Git ref, not a fresh network query.
-        With refresh_remote=True a throttled ls-remote probe runs first (auto-poll path).
+        With refresh_remote=True a throttled probe runs first (auto-poll path); that hot
+        path is wrapped in a short-TTL stale-while-revalidate snapshot: repeated polls
+        (extra browser tabs, overlapping UI timers) share one computation instead of
+        each spawning a dozen git subprocesses. force_prs always computes fresh.
         Включает фактическую версию статического frontend (dist/)."""
+        if force_prs or not refresh_remote:
+            return self._versions_uncached(refresh_remote=refresh_remote, force_prs=force_prs)
+        now = time.monotonic()
+        with _VERSIONS_SNAPSHOT_LOCK:
+            snap = _VERSIONS_SNAPSHOT
+            snap["consumer_ts"] = now
+            if snap["data"] is not None:
+                if (now - snap["ts"]) < _snapshot_ttl():
+                    return copy.deepcopy(snap["data"])
+                if snap["busy"]:
+                    return copy.deepcopy(snap["data"])
+            snap["busy"] = True
+        try:
+            result = self._versions_uncached(refresh_remote=True, force_prs=False)
+        except BaseException:
+            with _VERSIONS_SNAPSHOT_LOCK:
+                _VERSIONS_SNAPSHOT["busy"] = False
+            raise
+        _store_versions_snapshot(result)
+        return copy.deepcopy(result)
+
+    def versions_snapshot(self):
+        """Атомарная пара (rev, deepcopy данных) для GET /api/updates/versions:
+        при живом поллере это O(1)-чтение; иначе ленивое вычисление с записью."""
+        now = time.monotonic()
+        with _VERSIONS_SNAPSHOT_LOCK:
+            snap = _VERSIONS_SNAPSHOT
+            snap["consumer_ts"] = now
+            if snap["data"] is not None and (now - snap["ts"]) < _snapshot_ttl():
+                return int(snap["rev"]), copy.deepcopy(snap["data"])
+        self.versions(refresh_remote=True, force_prs=False)
+        with _VERSIONS_SNAPSHOT_LOCK:
+            snap = _VERSIONS_SNAPSHOT
+            if snap["data"] is None:
+                raise UpdateError("versions snapshot unavailable", "snapshot_unavailable", 503)
+            return int(snap["rev"]), copy.deepcopy(snap["data"])
+
+    def versions_snapshot_rev(self):
+        """Дешёвое чтение rev снапшота для SSE-ленты (без вычислений и deepcopy)."""
+        return _versions_snapshot_rev()
+
+    def _versions_uncached(self, refresh_remote=False, force_prs=False):
         if refresh_remote:
             self.refresh_remote()
         # force_prs=True bypasses the open-PR cache TTL (manual "обновить" button in the panel).
         # Автоопрос (refresh_remote) НЕ пробивает TTL: иначе каждое движение origin/main
         # превращало бы следующий versions() в лавину gh-вызовов (thundering herd).
         # Свежесть open_prs на автоопросе гарантирует обычный TTL _PR_MIN_INTERVAL.
+        if force_prs:
+            _invalidate_checks_cache()
+
         def read_ref(ref):
             try:
                 return _version_or_none(_git_ok(["rev-parse", "--verify", ref]))

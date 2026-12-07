@@ -489,3 +489,39 @@ def test_updates_wizard_poll_intervals_are_fast():
     assert "setTimeout(poll, 1000)" in wiz and "setTimeout(poll, 1500)" not in wiz  # restart
     mgr = _read("core/updater/manager.py")
     assert "def refresh_remote(self, min_interval=5.0):" in mgr
+
+
+def test_updates_read_path_caching_wiring():
+    routes = _read("api/routes_updates.py")
+    panel_backend = _read("core/updater/manager.py")
+    assert "manager.ensure_versions_poller()" in routes
+    assert "/api/updates/events" in routes and "text/event-stream" in routes
+    assert "_etag_matches" in routes and "if-none-match" in routes
+    assert "def _etag_matches(" in panel_backend and "def _store_versions_snapshot(" in panel_backend
+    assert "def ensure_versions_poller(" in panel_backend and "_VERSIONS_POLLER_IDLE_AFTER" in panel_backend
+    assert "EventSource('/api/updates/events')" in _read("src/hooks/useVersionWatch.ts")
+    assert "'If-None-Match'" in _read("src/services/api.ts")
+
+
+def test_header_badges_pause_when_tab_hidden():
+    # OtpBadge/PrivacyBadge: опрос 5с не должен работать в скрытой вкладке (как MicBadge).
+    assert "document.hidden" in _read("src/components/layout/OtpBadge.tsx")
+    assert "document.hidden" in _read("src/components/layout/PrivacyBadge.tsx")
+
+
+def test_system_resources_no_subprocess_on_fast_path():
+    # psutil fast-path первым: CPU/net/uptime без console-subprocess; VRAM-powershell под TTL-кэшем.
+    src = _read("api/routes_system.py")
+    assert "psutil.cpu_percent(interval=None)" in src
+    assert "psutil.net_io_counters()" in src
+    assert "psutil.boot_time()" in src
+    assert "_VRAM_USED_TTL" in src
+
+
+def test_app_has_no_global_1s_rerender_timer():
+    # 1-секундный тик дуги прогресса живёт в UpdateAvailableToast (useNow), не в App:
+    # ежесекундный setNow на уровне App перерисовывал всё дерево.
+    app = _read("src/App.tsx")
+    assert "useNow(1000)" in app and "setNow(Date.now()), 1000" not in app
+    assert "UpdateAvailableToast" in app
+    assert "function useNow" in _read("src/hooks/useNow.ts")

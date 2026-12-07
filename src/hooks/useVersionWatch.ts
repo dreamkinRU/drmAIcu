@@ -123,6 +123,17 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void, activeTab: T
   const pollIntervalMs = pollSec * 1000;
   usePoll(() => pollRef.current(), pollIntervalMs);
 
+  // SSE: сервер пушит {rev} только при фактическом изменении снапшота; подписка экономит
+  // пустые тики (fetch уйдёт в 304, если данные уже актуальны). Поллинг выше остаётся fallback.
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return;
+    const es = new EventSource('/api/updates/events');
+    es.onmessage = () => {
+      if (!document.hidden) pollRef.current();
+    };
+    return () => es.close();
+  }, []);
+
   return {
     remoteVersion,
     openPrs,
