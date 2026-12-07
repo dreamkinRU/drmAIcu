@@ -143,6 +143,34 @@ async def update_merge_pr(request: Request):
         return _error(exc)
 
 
+@router.post("/api/updates/pr-conflicts")
+async def update_pr_conflicts(request: Request):
+    try:
+        _check_local_browser_request(request)
+        body = await request.json()
+        number = body.get("number") if isinstance(body, dict) else None
+        if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
+            raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
+        return JSONResponse(await run_in_threadpool(manager.pr_conflicts, number))
+    except Exception as exc:
+        return _error(exc)
+
+
+@router.post("/api/updates/resolve-pr")
+async def update_resolve_pr(request: Request):
+    try:
+        _check_local_browser_request(request)
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise UpdateError("Некорректное тело запроса.", "invalid_body", 422)
+        number = body.get("number")
+        if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
+            raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
+        return JSONResponse(await run_in_threadpool(manager.resolve_pr, number, body.get("resolutions"), body.get("message")))
+    except Exception as exc:
+        return _error(exc)
+
+
 @router.post("/api/updates/retest-pr")
 async def update_retest_pr(request: Request):
     try:

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { BranchRow, UpdateVersions } from '../../types';
 import { mergePr } from '../../services/api';
+import ConflictResolverModal from './ConflictResolverModal';
 import { useSystemResources } from '../../hooks/useSystemResources';
 import { usePrefs, vis } from '../../utils/prefs';
 import { t } from '../../i18n';
@@ -118,12 +119,14 @@ export default function UpdateMasterPanel({
 
   const [mergeBusy, setMergeBusy] = useState<number | null>(null);
   const [mergeMsg, setMergeMsg] = useState('');
+  const [conflictFor, setConflictFor] = useState<number | null>(null);
   const pourPr = async (number: number, force = false) => {
     if (mergeBusy !== null) return;
     setMergeBusy(number);
     setMergeMsg('');
     const res = await mergePr(number, force);  // POST /api/updates/merge-pr {number, force}
     setMergeBusy(null);
+    if (res && !res.success && res.code === 'merge_conflict') setConflictFor(number);
     setMergeMsg(
       res?.success
         ? `\u2713 #${res.number} ${res.forced ? '\u0437\u0430\u043b\u0438\u0442 \u0432 main \u0431\u0435\u0437 \u043f\u0440\u043e\u0432\u0435\u0440\u043e\u043a' : (res.note || '\u0432 main')}`
@@ -198,6 +201,17 @@ export default function UpdateMasterPanel({
             >
               {mergeBusy === pr.number ? '…' : 'Залить'}
             </button>
+            {conflictFor === pr.number && (
+              <button
+                type="button"
+                data-testid={`um-resolve-pr-${pr.number}`}
+                title="Открыть окно разрешения конфликта (ADR-17)"
+                onClick={e => { e.stopPropagation(); setConflictFor(pr.number); }}
+                className="shrink-0 whitespace-nowrap rounded-md border border-red-400/60 bg-red-400/10 px-2 py-0.5 text-[10px] font-bold text-red-300 hover:bg-red-400/20"
+              >
+                ⚠ конфликт
+              </button>
+            )}
             {pr.checks !== 'green' && pr.checks !== 'none' && (
               <button
                 type="button"
@@ -414,6 +428,7 @@ export default function UpdateMasterPanel({
   );
 
   return (
+    <>
     <section data-testid="update-master-panel" className="rounded-2xl border border-gray-800 bg-gray-900/60 p-4 space-y-4">
       {restartPending && (
         <div role="alert" data-testid="um-restart-pending" className="rounded-xl border border-cyan-500/50 bg-cyan-500/10 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
@@ -585,5 +600,13 @@ export default function UpdateMasterPanel({
         )}
       </div></EditWrap>
     </section>
+    {conflictFor !== null && (
+      <ConflictResolverModal
+        number={conflictFor}
+        onClose={() => setConflictFor(null)}
+        onResolved={() => { setMergeMsg('✓ резолюция конфликта запушена в ветку PR — CI перезапущен'); setConflictFor(null); }}
+      />
+    )}
+    </>
   );
 }

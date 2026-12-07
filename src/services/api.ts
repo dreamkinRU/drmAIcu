@@ -1,4 +1,4 @@
-import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult, UpdateVersions, MemoryExportResponse, MemoryForgetResponse, MemoryImportResponse, MemoryProfileWriteResponse, MemoryProfilesResponse } from '../types';
+import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult, UpdateVersions, MemoryExportResponse, MemoryForgetResponse, MemoryImportResponse, MemoryProfileWriteResponse, MemoryProfilesResponse, PrConflictsResult, PrFileResolution, ResolvePrResult } from '../types';
 
 // ============================================================================
 // Агенты
@@ -797,6 +797,24 @@ export interface MergePrResult {
 export async function mergePr(number: number, force = false): Promise<MergePrResult | null> {
   try {
     const res = await fetch('/api/updates/merge-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, force }) });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPrConflicts(number: number): Promise<PrConflictsResult | null> {
+  try {
+    const res = await fetch('/api/updates/pr-conflicts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function resolvePrConflict(number: number, resolutions: PrFileResolution[], message?: string): Promise<ResolvePrResult | null> {
+  try {
+    const res = await fetch('/api/updates/resolve-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, resolutions, message }) });
     return await res.json();
   } catch {
     return null;

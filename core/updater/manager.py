@@ -109,6 +109,79 @@ def _conflict_files_from_merge_tree(stdout):
     return files
 
 
+def _parse_conflict_hunks(text):
+    """Разбирает conflict markers (<<<<<<< / ======= / >>>>>>>) в hunks:
+    [{"id": int, "ours": [lines], "theirs": [lines]}]. Чистая функция."""
+    hunks = []
+    lines = (text or "").splitlines()
+    i = 0
+    while i < len(lines):
+        if lines[i].startswith("<<<<<<<"):
+            ours = []
+            j = i + 1
+            while j < len(lines) and not lines[j].startswith("======="):
+                ours.append(lines[j])
+                j += 1
+            theirs = []
+            j += 1
+            while j < len(lines) and not lines[j].startswith(">>>>>>>"):
+                theirs.append(lines[j])
+                j += 1
+            hunks.append({"id": len(hunks), "ours": ours, "theirs": theirs})
+            i = j + 1
+        else:
+            i += 1
+    return hunks
+
+
+def _apply_hunk_resolutions(text, resolutions):
+    """resolutions: {hunk_id: {"choice": ours|theirs|both, "text": str}}.
+    Возвращает текст файла с применёнными резолюциями (маркеры убраны). Чистая функция."""
+    res = {int(k): v for k, v in (resolutions or {}).items()}
+    lines = (text or "").splitlines()
+    out = []
+    i = 0
+    hid = 0
+    while i < len(lines):
+        if lines[i].startswith("<<<<<<<"):
+            j = i + 1
+            while j < len(lines) and not lines[j].startswith("======="):
+                j += 1
+            j += 1
+            while j < len(lines) and not lines[j].startswith(">>>>>>>"):
+                j += 1
+            r = res.get(hid) or {}
+            choice = r.get("choice")
+            if choice == "ours":
+                out.extend(_hunk_side(lines, i, "ours"))
+            elif choice == "theirs":
+                out.extend(_hunk_side(lines, i, "theirs"))
+            elif choice == "both":
+                out.extend(str(r.get("text") or "").splitlines())
+            else:
+                raise UpdateError("Hunk %d не разрешён (нет choice)." % hid, "unresolved_hunks", 409)
+            hid += 1
+            i = j + 1
+        else:
+            out.append(lines[i])
+            i += 1
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+def _hunk_side(lines, start, side):
+    """Строки одной стороны hunk, начинающегося в lines[start] ('<<<<<<<')."""
+    j = start + 1
+    while j < len(lines) and not lines[j].startswith("======="):
+        j += 1
+    if side == "ours":
+        return list(lines[start + 1:j])
+    j += 1
+    end = j
+    while end < len(lines) and not lines[end].startswith(">>>>>>>"):
+        end += 1
+    return list(lines[j:end])
+
+
 def _rebase_pr_onto_main(remote, number, head_ref):
     """Best-effort: rebase PR head branch onto fresh main in a temp worktree and push back to the PR branch.
     Never touches the user's checkout. Returns True only if the remote PR branch was actually updated."""
@@ -133,6 +206,75 @@ def _rebase_pr_onto_main(remote, number, head_ref):
         return push.returncode == 0
     except Exception:
         return False
+    finally:
+        if tmp:
+            try:
+                _git_ok(["worktree", "remove", "--force", tmp], timeout=30)
+            except Exception:
+                pass
+
+
+def _pr_conflict_map(remote, number):
+    """В temp worktree мержит PR head в свежий origin/main и возвращает
+    (head_sha, base_sha, {path: conflicted text}) для неразрешимых файлов.
+    Рабочее дерево пользователя не трогается. Never raises UpdateError git_failed — падает наружу."""
+    import tempfile
+    tmp = None
+    try:
+        _git_ok(["fetch", "--no-tags", remote, "main", "pull/%d/head" % number], timeout=90)
+        base = _git_ok(["rev-parse", "--verify", "refs/remotes/%s/main" % remote], timeout=10)
+        head = _git_ok(["rev-parse", "FETCH_HEAD"], timeout=10)
+        tmp = tempfile.mkdtemp(prefix="drmaicu-pr-conflicts-")
+        _git_ok(["worktree", "add", "--detach", tmp, "refs/remotes/%s/main" % remote], timeout=60)
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"}
+        subprocess.run(["git", "-C", tmp, "merge", "--no-commit", "--no-ff", "FETCH_HEAD"],
+                       capture_output=True, text=True, timeout=300, shell=False, env=env)
+        unmerged = subprocess.run(["git", "-C", tmp, "diff", "--name-only", "--diff-filter=U"],
+                                  capture_output=True, text=True, timeout=30, shell=False, env=env).stdout.split()
+        files = {}
+        for path in unmerged:
+            with open(os.path.join(tmp, path), encoding="utf-8", errors="replace") as f:
+                files[path] = f.read()
+        subprocess.run(["git", "-C", tmp, "merge", "--abort"], capture_output=True, timeout=30, shell=False, env=env)
+        return head, base, files
+    finally:
+        if tmp:
+            try:
+                _git_ok(["worktree", "remove", "--force", tmp], timeout=30)
+            except Exception:
+                pass
+
+
+def _resolve_pr_in_worktree(remote, number, head_ref, expected_sha, files, res_map, message):
+    """В temp worktree: merge PR head в origin/main, применяет res_map {path: {hunk_id: choice/text}},
+    commit и push --force-with-lease=<head_ref>:<expected_sha> в ветку PR. Возвращает новый head sha."""
+    import tempfile
+    tmp = None
+    try:
+        _git_ok(["fetch", "--no-tags", remote, "main", "pull/%d/head" % number], timeout=90)
+        tmp = tempfile.mkdtemp(prefix="drmaicu-pr-resolve-")
+        _git_ok(["worktree", "add", "--detach", tmp, "refs/remotes/%s/main" % remote], timeout=60)
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"}
+        subprocess.run(["git", "-C", tmp, "merge", "--no-commit", "--no-ff", "FETCH_HEAD"],
+                       capture_output=True, text=True, timeout=300, shell=False, env=env)
+        for path, hunks in res_map.items():
+            full = os.path.join(tmp, path)
+            with open(full, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            new_text = _apply_hunk_resolutions(text, hunks)
+            with open(full, "w", encoding="utf-8", newline="") as f:
+                f.write(new_text)
+            if path.endswith(".py"):
+                compile(new_text, path, "exec")  # синтаксис до commit; фронтенд валидирует CI
+            _git_ok(["-C", tmp, "add", "--", path], timeout=30)
+        _git_ok(["-C", tmp, "commit", "-m", message], timeout=60)
+        new_head = _git_ok(["-C", tmp, "rev-parse", "HEAD"], timeout=10)
+        push = subprocess.run(
+            ["git", "-C", tmp, "push", "--force-with-lease=%s:%s" % (head_ref, expected_sha), remote, "HEAD:%s" % head_ref],
+            capture_output=True, text=True, timeout=120, shell=False, env=env)
+        if push.returncode != 0:
+            raise UpdateError("Push в ветку PR #%d отклонён (lease/protection): %s" % (number, (push.stderr or "").strip()[:300]), "push_rejected", 409)
+        return new_head
     finally:
         if tmp:
             try:
@@ -1547,6 +1689,98 @@ class UpdateManager:
                 post["frontend_rebuilt"] = None
                 post["postmerge_error"] = str(exc)[:300]
             return {"success": True, "merged": True, "pushed": True, "forced": bool(force), "number": number, "head": sha, "title": title, "auto_version": auto_version, **post}
+
+    def pr_conflicts(self, number):
+        """Read-only (кроме fetch): список конфликтных файлов PR #N с hunk'ами ours/theirs.
+        Мержит PR head в свежий origin/main в temp worktree — рабочее дерево не трогается."""
+        if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
+            raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
+        with _LOCK, _process_lock():
+            branch, _upstream, remote, _rb = _branch_and_upstream()
+            if branch != "main":
+                raise UpdateError("Текущая ветка: %s (нужна main)" % branch, "not_main_branch", 409)
+            _validate_official_remote(remote)
+            prs = _open_prs(force=True)
+            pr = next((item for item in prs if item.get("number") == number), None)
+            if pr is None:
+                raise UpdateError("PR #%d не открыт или недоступен." % number, "pr_not_open", 404)
+            head, base, files = _pr_conflict_map(remote, number)
+            expected = pr.get("sha")
+            if expected and head != expected:
+                raise UpdateError("HEAD PR #%d изменился на GitHub (%s != %s)." % (number, head[:12], str(expected)[:12]), "pr_head_mismatch", 409)
+            return {"success": True, "number": number, "title": pr.get("title"), "head": head,
+                    "head_ref": pr.get("head"), "base": base,
+                    "files": [{"path": p, "hunks": _parse_conflict_hunks(t)} for p, t in sorted(files.items())]}
+
+    def resolve_pr(self, number, resolutions, message=None):
+        """ADR-17 C2: применяет ручные резолюции hunks, коммитит в temp worktree и пушит
+        (--force-with-lease) в ветку PR. Гейты: main, PR открыт, head не изменился,
+        все конфликтные файлы resolved со всеми hunk'ами, валидный head_ref."""
+        if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
+            raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
+        if not isinstance(resolutions, list):
+            raise UpdateError("resolutions должен быть списком.", "invalid_resolutions", 422)
+        if message is not None and (not isinstance(message, str) or not message.strip() or len(message) > 500):
+            raise UpdateError("Некорректное сообщение коммита.", "invalid_message", 422)
+        res_map = {}
+        for r in resolutions:
+            if not isinstance(r, dict) or not r.get("resolved") is True:
+                continue
+            path = r.get("path")
+            if not isinstance(path, str) or not path or path.startswith("/") or ".." in path.split("/"):
+                raise UpdateError("Некорректный путь файла резолюции.", "invalid_resolutions", 422)
+            hunks = {}
+            for h in r.get("hunks") or []:
+                if not isinstance(h, dict) or not isinstance(h.get("id"), int):
+                    raise UpdateError("Некорректный hunk резолюции.", "invalid_resolutions", 422)
+                choice = h.get("choice")
+                if choice not in ("ours", "theirs", "both"):
+                    raise UpdateError("choice должен быть ours/theirs/both.", "invalid_resolutions", 422)
+                if choice == "both" and not isinstance(h.get("text"), str):
+                    raise UpdateError("Для choice=both нужен text.", "invalid_resolutions", 422)
+                hunks[h["id"]] = {"choice": choice, "text": h.get("text") or ""}
+            res_map[path] = hunks
+        with _LOCK, _process_lock(), _repo_lock():
+            branch, _upstream, remote, _rb = _branch_and_upstream()
+            if branch != "main":
+                raise UpdateError("Текущая ветка: %s (нужна main)" % branch, "not_main_branch", 409)
+            _validate_official_remote(remote)
+            prs = _open_prs(force=True)
+            pr = next((item for item in prs if item.get("number") == number), None)
+            if pr is None:
+                raise UpdateError("PR #%d не открыт или недоступен." % number, "pr_not_open", 404)
+            head_ref = str(pr.get("head") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9._/-]+", head_ref) or head_ref in ("main", "HEAD") or head_ref.startswith("-") or ".." in head_ref:
+                raise UpdateError("Некорректная ветка PR: %r" % head_ref, "invalid_head_ref", 409)
+            head, base, files = _pr_conflict_map(remote, number)
+            expected = pr.get("sha")
+            if expected and head != expected:
+                raise UpdateError("HEAD PR #%d изменился на GitHub (%s != %s)." % (number, head[:12], str(expected)[:12]), "pr_head_mismatch", 409)
+            if not files:
+                raise UpdateError("У PR #%d нет конфликтов с main — резолюция не нужна." % number, "no_conflicts", 409)
+            missing = [p for p in files if p not in res_map]
+            if missing:
+                raise UpdateError("Не все конфликтные файлы разрешены: %s" % ", ".join(missing[:8]), "unresolved_conflicts", 409, details={"files": missing})
+            for path, hunks in res_map.items():
+                parsed = _parse_conflict_hunks(files[path])
+                absent = [h["id"] for h in parsed if h["id"] not in hunks]
+                if absent:
+                    raise UpdateError("В файле %s не разрешены hunks: %s" % (path, absent), "unresolved_conflicts", 409, details={"files": [path]})
+            msg = (message or "").strip() or ("Resolve conflict in %s (ADR-17) — PR #%d" % (", ".join(sorted(files)[:3]), number))
+            new_head = _resolve_pr_in_worktree(remote, number, head_ref, head, files, res_map, msg)
+            try:
+                from core.roadmap_journal import append_record
+                append_record(rec={"type": "decision", "id": "ADR17-PR%d-%s" % (number, head[:8]),
+                                   "date": _now()[:10].split("-")[2] + "." + _now()[:10].split("-")[1] + "." + _now()[:10].split("-")[0],
+                                   "refs": ["PR #%d" % number, head_ref],
+                                   "summary": "ADR-17 C2 resolve PR #%d: %s" % (number, ", ".join(sorted(res_map)))[:500]})
+            except Exception:
+                pass
+            with _PR_LOCK:
+                _PR_CACHE["data"] = None
+                _PR_CACHE["ts"] = 0.0
+            return {"success": True, "number": number, "head": new_head, "old_head": head, "head_ref": head_ref,
+                    "pushed": True, "files": sorted(res_map), "message": msg}
 
     def delete_branch(self, branch):
         """Удалить remote-ветку origin/<branch> (git push origin --delete).

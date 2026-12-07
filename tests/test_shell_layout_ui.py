@@ -154,6 +154,23 @@ def test_pr_merge_feature_wired():
     panel0 = _read("src/components/updates/UpdateMasterPanel.tsx")
     assert "um-refresh-prs" in panel0 and "um-prs-error" in panel0 and "open_prs_error" in panel0
     assert "openPrsError" in _read("src/hooks/useVersionWatch.ts") and "refreshNow" in _read("src/hooks/useVersionWatch.ts")
+
+
+def test_adr17_conflict_resolver_wired():
+    routes = _read("api/routes_updates.py")
+    assert '@router.post("/api/updates/pr-conflicts")' in routes and '@router.post("/api/updates/resolve-pr")' in routes
+    manager = _read("core/updater/manager.py")
+    assert "def pr_conflicts(self, number)" in manager and "def resolve_pr(self, number, resolutions, message=None)" in manager
+    assert "--force-with-lease=" in manager and "_parse_conflict_hunks" in manager and "_apply_hunk_resolutions" in manager
+    api = _read("src/services/api.ts")
+    assert "fetchPrConflicts" in api and "resolvePrConflict" in api
+    modal = _read("src/components/updates/ConflictResolverModal.tsx")
+    for anchor in ("cr-modal", "cr-file-", "cr-hunk-", "cr-choice-", "cr-both-text-", "cr-mark-resolved", "cr-message", "cr-submit"):
+        assert anchor in modal, anchor
+    panel = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "ConflictResolverModal" in panel and "um-resolve-pr-" in panel and "merge_conflict" in panel
+    types = _read("src/types/index.ts")
+    assert "PrConflictHunk" in types and "PrFileResolution" in types and "ResolvePrResult" in types
     assert "def _merged_prs(" in manager and '"merged_prs": _merged_prs()' in manager
     header = _read("src/components/updates/UpdateHeader.tsx")
     assert "updates-merged-prs" not in header  # блок merged PR теперь в мастере обновлений
