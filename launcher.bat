@@ -46,6 +46,14 @@ if not "%LOCKHASH%"=="" (
             echo [WARN] nm-cache react !CACHEREACT! != lock !LOCKREACT! - пересборка node_modules
             rmdir /s /q "!NMCACHE!" >nul 2>&1
         )
+        rem --- integrity 2: cjs-пейлоад react должен содержать экспорты react 18 (усечённое копирование при облак-синке/параллельных инстансах) ---
+        if exist "!NMCACHE!\.ok" (
+            findstr /c:"useSyncExternalStore" "!NMCACHE!\react\cjs\react.production.min.js" >nul 2>&1
+            if !errorlevel! neq 0 (
+                echo [WARN] nm-cache react payload broken (no useSyncExternalStore) - пересборка node_modules
+                rmdir /s /q "!NMCACHE!" >nul 2>&1
+            )
+        )
     )
     if exist "!NMCACHE!\.ok" (
         if not exist "node_modules" (
