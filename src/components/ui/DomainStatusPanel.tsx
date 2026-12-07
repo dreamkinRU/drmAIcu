@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getPrefs } from '../../utils/prefs';
+import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
 import type { DomainStatusResponse } from '../../types';
 

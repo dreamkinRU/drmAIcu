@@ -71,7 +71,6 @@ export interface UiPrefs {
   logsTailLines: number;
   pluginsPollSec: number;
   ollamaPollSec: number;
-  modelsPollSec: number;
   domainStatusPollSec: number;
   obsSummaryPollSec: number;
   blocks: UiBlocks;
@@ -113,7 +112,6 @@ export const DEFAULT_PREFS: UiPrefs = {
   logsTailLines: 200,
   pluginsPollSec: 30,
   ollamaPollSec: 30,
-  modelsPollSec: 30,
   domainStatusPollSec: 30,
   obsSummaryPollSec: 30,
   blocks: {
@@ -178,7 +176,6 @@ function loadPrefs(): UiPrefs {
       ['logsTailLines', 50, 2000],
       ['pluginsPollSec', 5, 300],
       ['ollamaPollSec', 5, 300],
-      ['modelsPollSec', 5, 300],
       ['domainStatusPollSec', 5, 300],
       ['obsSummaryPollSec', 5, 300],
     ];

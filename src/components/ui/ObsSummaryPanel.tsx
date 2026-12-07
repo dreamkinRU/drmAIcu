@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getPrefs } from '../../utils/prefs';
+import { POLL_INTERVALS } from '../../utils/constants';
 import type { ObsSummaryMetric, ObsSummaryResponse, ObsSummaryStatus } from '../../types';
 
 const STATUS_STYLE: Record<ObsSummaryStatus, string> = {
