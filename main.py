@@ -17,7 +17,7 @@ except RuntimeError:
 import patch_engine as _pe
 from api import ALL_ROUTERS
 from api.routes_plugins import router as plugins_diag_router
-from api.shared import log, load_cfg, get_engine, local_origin_guard
+from api.shared import log, load_cfg, get_engine, local_origin_guard, install_quiet_disconnect_handler
 from core.plugins.routes import plugin_router, startup_plugins
 
 # Лог ядра переезжает в api.shared; движок патчей и агентный движок получают ту же функцию лога.
@@ -28,6 +28,12 @@ try:
     app.middleware('http')(local_origin_guard)
 except RuntimeError:
     pass
+
+
+@app.on_event('startup')
+def _quiet_client_disconnects():
+    # WinError 10054 при обрыве соединения браузером/Vite-прокси не должен засорять лог traceback-ом.
+    install_quiet_disconnect_handler()
 
 # Монтаж маршрутов: плагины (как раньше) + доменные роутеры API-слоя.
 # PLUG-02 (R-017): diagnostics-роутер плагинов — ДО plugin_router, чтобы

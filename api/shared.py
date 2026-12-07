@@ -57,6 +57,25 @@ def log(msg, lvl='INFO'):
     print('[' + t + '] [' + lvl + '] ' + msg)
 
 
+def install_quiet_disconnect_handler():
+    """Windows ProactorEventLoop: при обрыве клиентского соединения (WinError 10054)
+    _ProactorBasePipeTransport._call_connection_lost вызывает sock.shutdown на уже
+    закрытом сокете и падает внутри callback event loop — asyncio печатает шумный
+    traceback. На loopback-сервере ConnectionResetError/BrokenPipeError — всегда
+    штатный disconnect пира, глушим только их, остальное уходит в default-handler."""
+    import asyncio
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    def _handler(loop, context):
+        exc = context.get('exception')
+        if isinstance(exc, (ConnectionResetError, BrokenPipeError)):
+            return
+        loop.default_exception_handler(context)
+    loop.set_exception_handler(_handler)
+
+
 # --- SEC-01/R-014: централизованный loopback + Origin guard для mutating API ---
 
 MUTATING_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}

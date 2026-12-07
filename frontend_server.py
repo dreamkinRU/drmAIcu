@@ -93,6 +93,23 @@ class ResyncStaticFiles(SnapshotStaticFiles):
 def create_app(directory, resync_source=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
+    @app.on_event("startup")
+    def _quiet_client_disconnects():
+        # Windows ProactorEventLoop: обрыв соединения клиентом (WinError 10054) роняет
+        # _ProactorBasePipeTransport._call_connection_lost внутри callback loop — глушим
+        # только штатные ConnectionResetError/BrokenPipeError, остальное — default-handler.
+        import asyncio
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        def _handler(loop, context):
+            exc = context.get("exception")
+            if isinstance(exc, (ConnectionResetError, BrokenPipeError)):
+                return
+            loop.default_exception_handler(context)
+        loop.set_exception_handler(_handler)
+
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
     async def proxy(path: str, request: Request):
         # Fixed loopback upstream; never forward arbitrary URLs or follow redirects.
