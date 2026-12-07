@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""CI shard matrix: взвешенное разбиение tests/test_*.py по 10 шардам.
+"""CI shard matrix: взвешенное разбиение tests/test_*.py по 4 шардам.
 
-Зачем: раньше каждый шард гонял `pytest tests --splits 10 --group N` и потому
+Зачем: раньше каждый шард гонял `pytest tests --splits 4 --group N` и потому
 платил за полный collection всего tests/ (~1900 тестов импортировались в каждой
-из 10 джоб). Теперь change-scope один раз вычисляет списки файлов, а шард
+из 4 джоб). Теперь change-scope один раз вычисляет списки файлов, а шард
 запускает только свои: `python -m pytest <files> -v`.
 
 Взвешивание — по числу `def test_` в файле, greedy bin-packing в SHARDS корзин.
@@ -15,7 +15,7 @@ import os
 import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SHARDS = 10
+SHARDS = 4  # 162 файла / ~1947 тестов: 4 шарда (~490 тестов) — каждый шард платит setup+pip overhead, 10 шардов избыточны
 
 
 def shard_files(root=ROOT, shards=SHARDS):
@@ -42,6 +42,7 @@ def main():
         "files": [" ".join(g) for g in groups],
     }
     print("engine_matrix=" + json.dumps(matrix))
+    print("shard_total=%d" % SHARDS)
 
 
 if __name__ == "__main__":

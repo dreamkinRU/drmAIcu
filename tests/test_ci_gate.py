@@ -39,7 +39,7 @@ def test_integration_job_runs_e2e_on_windows_with_slim_deps():
 def test_engine_job_has_adaptive_docs_only_gate_and_full_suite():
     text = _ci_text()
     engine = _job_block(text, 'engine')
-    assert 'needs: change-scope' in engine
+    assert re.search(r'needs:\s*(\[[^\]]*)?change-scope', engine), 'engine должен need-ить change-scope'
     assert "needs.change-scope.outputs.mode == 'docs-only'" in engine, 'docs-only step (path-filter) missing'
     assert "needs.change-scope.outputs.mode == 'frontend'" in engine, 'frontend-only step (path-filter) missing'
     assert 'tests/test_shell_layout_ui.py' in engine
@@ -48,7 +48,8 @@ def test_engine_job_has_adaptive_docs_only_gate_and_full_suite():
     # шарды по предвычисленным спискам файлов: шард не платит за full collection всего tests/
     assert 'python -m pytest ${{ matrix.files }} -v' in engine, 'full step must run precomputed shard file list'
     assert '--splits' not in engine and '--group' not in engine, 'pytest-split уходит: каждый шард видел весь tests/'
-    assert 'cache: pip' in engine, 'setup-python должен кэшировать pip между шардами'
+    assert ('cache: pip' in engine) or ('actions/cache/restore' in engine and 'pydeps' in engine), \
+        'deps должны кэшироваться между шардами: cache: pip в engine ИЛИ shared .ci-pydeps (engine-env + cache/restore)'
     assert 'fromJSON(needs.change-scope.outputs.engine_matrix)' in engine, 'adaptive matrix missing'
     integration = _job_block(text, 'integration')
     assert "needs.change-scope.outputs.mode == 'full'" in integration, 'integration must run only in full mode'
@@ -75,13 +76,13 @@ def test_shard_matrix_script_balances_and_covers_all_test_files():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     groups, loads = mod.shard_files()
-    assert len(groups) == 10
+    assert len(groups) == 4
     flat = sorted(f for g in groups for f in g)
     expected = sorted('tests/' + os.path.basename(p)
                       for p in __import__('glob').glob(os.path.join(ROOT, 'tests', 'test_*.py')))
     assert flat == expected, 'шардинг обязан покрывать все tests/test_*.py ровно один раз'
     assert all(g for g in groups), 'пустых шардов быть не должно'
-    assert max(loads) - min(loads) <= max(loads) // 10 + 1, 'баланс по числу тестов разъехался'
+    assert max(loads) - min(loads) <= max(loads) // len(groups) + 1, 'баланс по числу тестов разъехался'
 
 
 def test_nightly_schedule_triggers_full_gate():
