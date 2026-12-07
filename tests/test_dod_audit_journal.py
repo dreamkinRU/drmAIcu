@@ -15,8 +15,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _records():
-    text = io.open(ROOT / 'docs' / 'ROADMAP_CONSOLIDATED.md', encoding='utf-8', newline='').read()
-    return parse_sec13(text)
+    # P4 cutover: активный источник — journal.jsonl (runtime), иначе md (§13 / рендер ROADMAP_JOURNAL.md).
+    import os
+    if os.path.exists(rj.journal_path(ROOT)):
+        return rj.read_records(ROOT)
+    return rj.records_from_roadmap_md(ROOT)
 
 
 def _version():

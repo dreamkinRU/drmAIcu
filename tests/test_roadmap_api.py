@@ -14,11 +14,12 @@ def _body(resp):
     return json.loads(resp.body.decode('utf-8'))
 
 
-def test_journal_endpoint_pre_cutover_reads_sec13():
+def test_journal_endpoint_reads_journal():
+    # P4 cutover: источник — journal.jsonl (runtime) или рендер docs/ROADMAP_JOURNAL.md; pre-cutover — §13 md.
     resp = s_roadmap_journal(limit=50, type='lane')
     data = _body(resp)
     assert data['success'] is True
-    assert data['source'] == 'sec13-md'
+    assert data['source'] in ('sec13-md', 'journal-md', 'journal.jsonl')
     assert data['total'] >= 30
     assert all(r['type'] == 'lane' for r in data['records'])
 

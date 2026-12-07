@@ -5,6 +5,7 @@
 
 | Запись | Дата | Решение |
 |---|---|---|
+| MIGRATION-SEC13 | 03.12.2026 | Migrated from ROADMAP_CONSOLIDATED.md §13, sha256=9f7ac75fc5662f3b400f329a014b6a571cc2d5b7943e6afb616ef5c054210823, records=186 |
 | BASE-3193 | 27.11.2026 | База: main `31068c0` (merge PR #72), v3.19.7; PR #61/#62 (v3.17.0) приняты и проверены на Windows/MEGA |
 | DOC-BOOT | 27.11.2026 | Документы приведены к порядку: ROADMAP — единый операционный план, HANDOFF — правила передачи агента (ADR-05) |
 | PATCH-03..06 | 27.11.2026 | JSON-патчи: PR #68 (patch 173), далее 175/176 — diff rev/validate + подпись/хеш в манифесте (R-011) |
@@ -174,5 +175,21 @@
 | RELEASE-4.1.86 | 05.12.2026 | Релиз v4.1.86: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.86; бейджи 5 доков → 4.1.86 (R-175); scripts/sync_version.py --auto |
 | RELEASE-4.1.87 | 05.12.2026 | Релиз v4.1.87: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.87; бейджи 5 доков → 4.1.87 (R-175); scripts/sync_version.py --auto |
 | RELEASE-4.1.88 | 05.12.2026 | Релиз v4.1.88: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.88; бейджи 5 доков → 4.1.88 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.120 | 06.12.2026 | Релиз v4.1.120: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.120; бейджи 5 доков → 4.1.120 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.130 | 07.12.2026 | Релиз v4.1.130: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.130; бейджи 5 доков → 4.1.130 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.132 | 07.12.2026 | Релиз v4.1.132: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.132; бейджи 5 доков → 4.1.132 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.137 | 07.12.2026 | Релиз v4.1.137: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.137; бейджи 5 доков → 4.1.137 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.138 | 07.12.2026 | Релиз v4.1.138: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.138; бейджи 5 доков → 4.1.138 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.139 | 07.12.2026 | Релиз v4.1.139: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.139; бейджи 5 доков → 4.1.139 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.140 | 07.12.2026 | Релиз v4.1.140: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.140; бейджи 5 доков → 4.1.140 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.141 | 07.12.2026 | Релиз v4.1.141: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.141; бейджи 5 доков → 4.1.141 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.167 | 07.12.2026 | Релиз v4.1.167: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.167; бейджи 5 доков → 4.1.167 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.169 | 07.12.2026 | Релиз v4.1.169: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.169; бейджи 5 доков → 4.1.169 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.170 | 07.12.2026 | Релиз v4.1.170: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.170; бейджи 5 доков → 4.1.170 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.171 | 07.12.2026 | Релиз v4.1.171: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.171; бейджи 5 доков → 4.1.171 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.173 | 07.12.2026 | Релиз v4.1.173: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.173; бейджи 5 доков → 4.1.173 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.174 | 07.12.2026 | Релиз v4.1.174: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.174; бейджи 5 доков → 4.1.174 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.175 | 07.12.2026 | Релиз v4.1.175: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.175; бейджи 5 доков → 4.1.175 (R-175); scripts/sync_version.py --auto |
+| RELEASE-4.1.176 | 07.12.2026 | Релиз v4.1.176: автоинкремент (patch = коммиты с BASE_SHA); version.py/package.json/package-lock.json → 4.1.176; бейджи 5 доков → 4.1.176 (R-175); scripts/sync_version.py --auto |
 | DOCS-STATUS-4.1.13 | 01.12.2026 | Актуализация документации под v4.1.13 (append-only, ADR-15, без перезаписи существующих записей): новый §9.5 «Статус на 01.12.2026» (сделано: Phase A–E + волна 9 R-171..R-180 + релизы v4.1.0–v4.1.13; в работе: R-181 волна 10; осталось: R-183 + owner-вопросы §12.4; DEFERRED: R-182/ADR-06/ADR-07/legacy §8); даты «Обновлено» в README/ARCHITECTURE/USER_GUIDE/NEW_FEATURES → 01.12.2026; NEW_FEATURES — новая секция 4.1.x; счётчик тестов → 1699 passed/1 skipped (full suite v4.1.3) |
 | PR-284-285 | 03.12.2026 | PR #284 (mic-диагностика в UI: тултип badge admin+code, панель в Логах, домены свернуты в кнопку) + PR #285 (merge-pr сразу собирает dist → hot-swap UI, restart_required при изменении бэкенда); CI переведён на windows-only (ubuntu отключен) — ci.yml + гейт-тесты |

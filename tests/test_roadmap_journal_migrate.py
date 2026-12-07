@@ -13,7 +13,12 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _roadmap_text():
-    return io.open(ROOT / 'docs' / 'ROADMAP_CONSOLIDATED.md', encoding='utf-8', newline='').read()
+    # P4 cutover: §13 в ROADMAP_CONSOLIDATED.md заморожена; живой журнал — docs/ROADMAP_JOURNAL.md.
+    # parse_sec13/sec13_lines ожидают заголовок '## 13.', поэтому подставляем его поверх таблицы журнала.
+    journal = io.open(ROOT / 'docs' / 'ROADMAP_JOURNAL.md', encoding='utf-8', newline='').read()
+    # MIGRATION-SEC13 уже есть в рендере (писался при cutover) — убираем, чтобы не было двойного счёта.
+    journal = '\n'.join(ln for ln in journal.split('\n') if not ln.startswith('| MIGRATION-SEC13 |'))
+    return '## 13. Journal (rendered)\n\n' + journal
 
 
 def test_sec13_parses_and_verifies_on_real_file():
