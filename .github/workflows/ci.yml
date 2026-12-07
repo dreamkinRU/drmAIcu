@@ -80,11 +80,33 @@ jobs:
           fi
           echo "CI-03 gate mode: $(grep '^mode=' "$GITHUB_OUTPUT" | cut -d= -f2)"
 
+  # CI-04: "площадка один раз" — deps ставятся один раз в .ci-pydeps и сохраняются в cache;
+  # все 10 шардов engine восстанавливают готовое дерево (cache-hit) вместо pip install (~30-60s на шард).
+  # Ключ кэша = hash(requirements.txt + ci-constraints.txt); фолбэк в шардах — обычный pip install при miss.
+  engine-env:
+    name: Prepare python deps (shared shard env)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        id: pydeps
+        with:
+          path: .ci-pydeps
+          key: pydeps-v1-${{ hashFiles('requirements.txt', 'ci-constraints.txt') }}-py312-win
+      - name: Install dependencies into .ci-pydeps (cache miss only)
+        if: steps.pydeps.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install --only-binary=:all: --target .ci-pydeps -r requirements.txt -c ci-constraints.txt
+          python -m pip install --only-binary=:all: --target .ci-pydeps -c ci-constraints.txt pytest pyflakes
+
   engine:
     # Full suite разбит на 10 равномерных шарда (issue #241): windows-раннер присылает SIGINT ~через 5 минут,
     # целый suite не успевает — каждый шард (~148 из 1480 тестов) укладывается в лимит по времени.
     name: Patch engine (pytest) — ${{ matrix.os }} — shard ${{ matrix.shard }}/10 — ${{ needs.change-scope.outputs.mode }}
-    needs: change-scope
+    needs: [change-scope, engine-env]
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.change-scope.outputs.engine_matrix) }}
@@ -94,16 +116,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          # pip-кэш общий между всеми шардами: wheels скачиваются один раз и переиспользуются
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            ci-constraints.txt
-      - name: Install dependencies
+      - uses: actions/cache/restore@v4
+        id: pydeps
+        with:
+          path: .ci-pydeps
+          key: pydeps-v1-${{ hashFiles('requirements.txt', 'ci-constraints.txt') }}-py312-win
+      - name: Point PYTHONPATH at prepared deps
+        shell: bash
+        run: echo "PYTHONPATH=${{ github.workspace }}/.ci-pydeps" >> "$GITHUB_ENV"
+      - name: Install dependencies (fallback on cache miss)
+        if: steps.pydeps.outputs.cache-hit != 'true'
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt -c ci-constraints.txt
-          pip install -c ci-constraints.txt pytest pyflakes
+          python -m pip install --only-binary=:all: --target .ci-pydeps -r requirements.txt -c ci-constraints.txt
+          python -m pip install --only-binary=:all: --target .ci-pydeps -c ci-constraints.txt pytest pyflakes
       # Исполняемые гейты из data/skills/*/skill.md (gate: во frontmatter), fail-closed.
       # base origin/main...HEAD; для push в main раннер сам fallback на HEAD~1 (пустой diff).
       - name: Skill gates (scripts/skill_gate.py)
