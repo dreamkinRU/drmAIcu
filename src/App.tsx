@@ -266,6 +266,7 @@ export default function App() {
         activeTab={activeTab}
         version={versionTag}
         remoteVersion={versionWatch.remoteVersion}
+        remotePr={versionWatch.versions?.last_pr?.remote ?? null}
         openPrs={versionWatch.openPrs}
         updateAvailable={versionWatch.updateAvailable}
         frontendStale={versionWatch.frontendStale}
