@@ -159,3 +159,4 @@ data/obs/alerts.json
 data/obs/alerts.json.tmp
 data/vibe/presets.json
 data/vibe/presets.json.tmp
+.ci-pydeps/
