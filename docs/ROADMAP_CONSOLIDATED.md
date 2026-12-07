@@ -134,43 +134,7 @@
 **Рекомендуемый порядок внедрения:** сначала «быстро + P1» — R-171, R-172, R-175 (и «быстро + P2» R-179, R-180) одной волной (~5 lane, 1 PR на lane); затем «средне» — R-173, R-174, R-176, R-177, R-178 (волны 2–3); далее «долго» — R-181 (v4.2), R-182 (DEFERRED).
 - **Волна 9 (запущена 30.11.2026):** issue #197..#206 → lane48..lane57 (PR #207..#218); **R-171..R-180 ВСЕ DONE (волна 9 закрыта)** — lane50 PR #208 (`8374f3c`), lane49 PR #210 (`3fe03c2`), lane48 PR #218 (`2763ca9`), lane52 PR #207 (`a875f2e`), lane51 PR #213 (`8a0d83b`), lane54 PR #212 (`53979ac`), lane53 PR #216 (`93e6bfa`), lane55 PR #217 (`aeff29a`), lane56 PR #211 (`45536c3`), lane57 PR #215 (`021c314`).
 
-### 9.5 Статус на 01.12.2026 (v4.1.13) — снимок: сделано / в работе / осталось
-
-**Сделано (DONE):**
-- Phase A–E (R-001..R-065 + R-162) — завершены на v4.0.0 (29.11.2026, PR #195, CI green); детальный план — в `docs/ROADMAP_ARCHIVE.md` §8–§9.
-- Волна 9 (30.11.2026): **R-171..R-180 все DONE** (PR #207..#218) — quota ledger, router-профили, task-bench, e2e-regression, doc-drift gate, screen-стабильность, voice-quality bench, memory-persona, obs-dashboard, reaudit-gate.
-- Релизы v4.1.0–v4.1.13 (30.11–01.12.2026, PR #207–#261): UI shell (MicBadge/privacy, sync-дуга, footer-метрики), автопроверка версий с throttled ls-remote/fetch, список/merge PR из UI, системный mute микрофона (PnP все устройства + HKCU ConsentStore, UAC-hint), UAC-takeover/restart-elevated hardening (takeover.lock, stale-flag cleanup, uac_timeout/uac_cancelled), merge_gate v3 + OTP, очистка GitHub-организации — см. `docs/CHANGELOG.md` §v4.1.x и §13 выше.
-- Тесты: full suite **1699 passed / 1 skipped** (зафиксировано на v4.1.3; далее прирост в v4.1.4–v4.1.13), CI green (pytest Ubuntu+Windows, typecheck/build/test:frontend).
-
-**В работе (DOING):**
-- **R-181 SKILL-ECOSYSTEM (Marketplace v2)** — волна 10, issue #232, lane58, draft PR `vibe/lane58-r181-mkt-v2-a233a2`: `verify_installed`/`rollback_pack`/install через single-use review_token + витрина `marketplace.html`; в main пока не вмержено (ветка, не релиз).
-
-**Осталось / не реализовано (OPEN):**
-- **R-183 CLOUD-QUOTA-FAILOVER (ADR-16, issue #231, волна 10, P2)** — единый трекинг day/week лимитов free-tier облачных провайдеров (Groq/OpenRouter/Together/HF/Gemini) с auto-refresh из rate-limit headers, daily cost cap и failover-цепочкой local → cloud free → cloud paid (только opt-in, без silent paid-fallback), backend-only. Частично перекрыто R-171 (quota ledger) и R-052/R-053 (failover chain), но cloud-специфичный лимит-трекинг и cost cap пока НЕ реализованы.
-- Открытые owner-вопросы §12.4 (5 рекомендаций chatgpt §13, не утверждённых).
-
-**DEFERRED (не планируем сейчас):**
-- **R-182 EDGE-REMOTE / ADR-08** — remote-режим и большой rewrite: DEFERRED, revisit после review Phase E.
-- **ADR-06** GitHub App / PR-Issues manager — DEFERRED (не будет новой инициативы).
-- **ADR-07** автопубликация в marketplace — вне v1.0, отдельное owner-решение.
-- Legacy-фазы §8.1–8.7 (LOC/SKILL/MCP/voice/PC-actions/vibe/матрицы, статусы PROPOSED без дат) — по факту перекрыты реализацией фаз A–E и волны 9 (`core/providers_profile.py`, `core/skills/`, `core/mcp/`, `core/voice/`, `core/screen/`, `core/router/`, `core/memory/`); поддерживаются как исторический источник, новых работ по ним нет.
-
-### 9.6 Статус на 03.12.2026 (v4.1.16, PR #284/#285) — снимок: сделано / в работе / осталось
-
-**Сделано (DONE):**
-- **PR #284** — диагностика микрофона в UI: тултип MicBadge (admin да/нет/? + последний code), панель «Микрофон — диагностика API» во вкладке Логи (последний полный ответ `POST /api/system/mic-mute`: code/partial/reboot_required/device_disabled/pnp_error/devices); DomainStatusPanel (Auto/MCP/Screen/Voice) — свернуты в кнопку «Служебные данные».
-- **PR #285** — merge PR в мастере сразу пересобирает фронтенд (`npm run build` → dist hot-swap, UI без рестарта); в ответе `frontend_rebuilt`/`frontend_fingerprint`/`restart_required`; падение сборки не ронет merge.
-- **CI windows-only** — `.github/workflows/ci.yml`: все джобы на windows-latest (engine 10 шардов, integration, e2e-regression, frontend, change-scope); ubuntu-раннеры отключены; гейт-тесты `test_docs_hygiene.py`/`test_ci_gate.py` обновлены.
-
-**В работе (DOING):**
-- **R-181 SKILL-ECOSYSTEM (Marketplace v2)** — волна 10, issue #232, lane58, draft PR `vibe/lane58-r181-mkt-v2-a233a2` (без изменений в относи в main).
-
-**Осталось / не реализовано (OPEN):**
-- **R-183 CLOUD-QUOTA-FAILOVER (ADR-16, issue #231, волна 10, P2)** — без изменений со става §9.5.
-- Открытые owner-вопросы §12.4 (5 шт.).
-- **Новое (владелец, 03.12.2026):** покомпонентный аудит панели по каждой вкладке + подробное руководство пользователю (раздел USER_GUIDE по вкладкам) — следующишая задача после v4.1.16.
-
-**DEFERRED (не планируем сейчас):** R-182 EDGE-REMOTE / ADR-08; ADR-06 (GitHub App); ADR-07 autopublish marketplace; legacy-фазы §8.1–8.7 — см. §9.5.
+> **Снапшоты статуса вынесены в архив:** §9.5 (01.12.2026, v4.1.13) и §9.6 (03.12.2026, v4.1.16) — см. `docs/ROADMAP_ARCHIVE.md` (раздел «§9.5–§9.6, архив»).
 
 ## 10. Метрики, наблюдаемость и Definition of Done
 
