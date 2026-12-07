@@ -1,0 +1,86 @@
+name: Branch audit — ветки без PR
+
+# 防止 потерь наработок (issue: "почему так много наработок затерялись"):
+# nightly + вручную ищет ветки, ahead of main, без открытого PR,
+# и открывает на них draft PR (ветка становится видимой, получает CI,
+# защищена от force-push auto-rebase'ом и не протухает молча).
+# Если ветка уже покрыта открытым PR — пропускается.
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+on:
+  schedule:
+    - cron: '42 3 * * *'   # nightly, после CI-gates
+  workflow_dispatch:
+
+concurrency:
+  group: branch-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Аудит веток без PR
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Найти ветки ahead of main без открытого PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -u
+          git fetch --no-tags --prune origin '+refs/heads/*:refs/remotes/origin/*' || true
+          mapfile -t BRANCHES < <(git for-each-ref --format='%(refname:short)' refs/remotes/origin/ | grep -v '^origin/main$' || true)
+          : > /tmp/orphans.txt
+          for b in "${BRANCHES[@]:-}"; do
+            [ -z "$b" ] && continue
+            ahead=$(git rev-list --count "origin/main..origin/$b" 2>/dev/null || echo 0)
+            [ "$ahead" -gt 0 ] || continue
+            pr=$(gh pr list --state open --head "$b" --json number --jq 'length' 2>/dev/null || echo 0)
+            if [ "$pr" -eq 0 ]; then
+              echo "$b ahead=$ahead" >> /tmp/orphans.txt
+            fi
+          done
+          echo "Найдено веток без PR: $(wc -l < /tmp/orphans.txt)"
+          cat /tmp/orphans.txt || true
+      - name: Открыть draft PR на каждую такую ветку
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -u
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            b="${line%% *}"
+            subj=$(git log -1 --format=%s "origin/$b" 2>/dev/null || echo "chore")
+            title="chore(audit): ветка без PR — $subj"
+            if gh pr create --draft --head "$b" --base main --title "$title" \
+                 --body "Автоаудит веток (branch-audit.yml): эта ветка была ahead of main без открытого PR. Draft PR создан, чтобы работа не потерялась: получит CI и ревью. Если ветка устарела — закройте PR и удалите ветку." 2>/tmp/pr_err.txt; then
+              echo "draft PR создан для $b"
+            else
+              echo "пропуск $b: $(head -c 200 /tmp/pr_err.txt)"
+            fi
+          done < /tmp/orphans.txt
+      - name: Отчёт в issue, если остались ветки без PR
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -u
+          [ -s /tmp/orphans.txt ] || exit 0
+          {
+            echo "Найдены ветки ahead of main без открытого PR (на них автоматически открыты draft PR):"
+            echo
+            echo '```'
+            cat /tmp/orphans.txt
+            echo '```'
+            echo
+            echo "Правило: ветка без PR в течение суток считается потерянной — переведите её в PR или удалите."
+          } > /tmp/audit-body.md
+          gh issue create --title "Аудит: ветки без открытого PR ($(wc -l < /tmp/orphans.txt))" --body-file /tmp/audit-body.md || true
