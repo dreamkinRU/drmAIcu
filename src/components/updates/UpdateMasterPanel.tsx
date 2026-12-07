@@ -418,9 +418,9 @@ export default function UpdateMasterPanel({
 
       {skins.cards === 'row3' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-start">
-          <EditWrap group="master" k="commits" className="h-full">cardShell('commits', 'um-card-commits', 'Коммиты на GitHub', commitCount, 'text-amber-300', 'border-amber-400/70', commitsList)</EditWrap>
-          <EditWrap group="master" k="prs" className="h-full">cardShell('prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70', prsList)</EditWrap>
-          <EditWrap group="master" k="merged" className="h-full">cardShell('merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70', mergedList)</EditWrap>
+          <EditWrap group="master" k="commits" className="h-full">{cardShell('commits', 'um-card-commits', 'Коммиты на GitHub', commitCount, 'text-amber-300', 'border-amber-400/70', commitsList)}</EditWrap>
+          <EditWrap group="master" k="prs" className="h-full">{cardShell('prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70', prsList)}</EditWrap>
+          <EditWrap group="master" k="merged" className="h-full">{cardShell('merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70', mergedList)}</EditWrap>
         </div>
       )}
       {skins.cards === 'stats' && (
