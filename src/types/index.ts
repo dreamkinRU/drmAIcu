@@ -738,6 +738,58 @@ export interface OpenPr {
   draft?: boolean;
 }
 
+export interface PrConflictHunk {
+  id: number;
+  /** Сторона main («ours» / current change). */
+  ours: string[];
+  /** Сторона PR («theirs» / incoming change). */
+  theirs: string[];
+}
+
+export interface PrConflictFile {
+  path: string;
+  hunks: PrConflictHunk[];
+}
+
+export interface PrConflictsResult {
+  success: boolean;
+  number?: number;
+  title?: string;
+  head?: string;
+  head_ref?: string;
+  base?: string;
+  files?: PrConflictFile[];
+  error?: string;
+  code?: string;
+}
+
+export type PrHunkChoice = 'ours' | 'theirs' | 'both';
+
+export interface PrHunkResolution {
+  id: number;
+  choice: PrHunkChoice;
+  text?: string;
+}
+
+export interface PrFileResolution {
+  path: string;
+  resolved: boolean;
+  hunks: PrHunkResolution[];
+}
+
+export interface ResolvePrResult {
+  success: boolean;
+  number?: number;
+  head?: string;
+  old_head?: string;
+  head_ref?: string;
+  pushed?: boolean;
+  files?: string[];
+  message?: string;
+  error?: string;
+  code?: string;
+}
+
 export interface MergedPr {
   number?: number;
   sha?: string;
