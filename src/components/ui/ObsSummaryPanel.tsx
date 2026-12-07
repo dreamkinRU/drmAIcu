@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getPrefs } from '../../utils/prefs';
 import { POLL_INTERVALS } from '../../utils/constants';
-import type { ObsSummaryMetric, ObsSummaryResponse, ObsSummaryStatus } from '../../types';
+import type { ObsAlert, ObsSummaryMetric, ObsSummaryResponse, ObsSummaryStatus } from '../../types';
 
 const STATUS_STYLE: Record<ObsSummaryStatus, string> = {
   OK: 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300',
@@ -67,6 +67,24 @@ export default function ObsSummaryPanel() {
         {data && <StatusBadge status={data.status} />}
       </div>
       {err && <p className="text-xs text-red-300 mb-2">{err}</p>}
+      {data && data.alerts.active.length > 0 && (
+        <div className="mb-3 rounded-lg border border-red-500/40 bg-red-500/5 p-2 space-y-1" data-testid="obs-alerts">
+          <div className="text-[11px] font-bold text-red-300">Активные алерты ({data.alerts.active.length}) · /api/obs/alerts</div>
+          {data.alerts.active.slice(0, 8).map((a, i) => {
+            const al = a as unknown as ObsAlert;
+            const sevCls = al.severity === 'critical' ? 'border-red-500/60 text-red-300 bg-red-500/15'
+              : al.severity === 'warn' ? 'border-yellow-500/50 text-yellow-300 bg-yellow-500/10'
+              : 'border-gray-500/50 text-gray-300 bg-gray-500/10';
+            return (
+              <div key={i} className="flex items-center gap-2 text-[11px] font-mono text-gray-300" data-testid={`obs-alert-${i}`}>
+                <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${sevCls}`}>{String(al.severity || 'warn').toUpperCase()}</span>
+                <span className="truncate" title={String(al.name)}>{String(al.name)}</span>
+                <span className="text-gray-500 whitespace-nowrap">{String(al.metric)}: {String(al.value)} {String(al.op)} {String(al.threshold)}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {data && (
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">

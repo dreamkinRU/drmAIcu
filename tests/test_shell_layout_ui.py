@@ -156,6 +156,13 @@ def test_pr_merge_feature_wired():
     assert "openPrsError" in _read("src/hooks/useVersionWatch.ts") and "refreshNow" in _read("src/hooks/useVersionWatch.ts")
 
 
+def test_obs_alerts_banner_wired():
+    panel = _read("src/components/ui/ObsSummaryPanel.tsx")
+    assert "obs-alerts" in panel and "obs-alert-" in panel and "data.alerts.active" in panel
+    types = _read("src/types/index.ts")
+    assert "ObsAlert" in types and "ObsAlertsResponse" in types
+
+
 def test_r183_provider_quota_badge_wired():
     routes = _read("api/routes_providers.py")
     assert "@router.get('/api/providers/availability')" in routes and "'remaining': rq.remaining(pid)" in routes
