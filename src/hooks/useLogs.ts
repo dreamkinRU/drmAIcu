@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { LogEntry } from '../types';
 import { initialLogs } from '../utils/constants';
 import { usePoll } from '../utils/poll';
@@ -8,7 +8,7 @@ import { clearBackendLogIssues, fetchBackendLogs, postBackendLog } from '../serv
 export function useLogs() {
   const [logs, setLogs] = useState<LogEntry[]>(initialLogs);
 
-  const refreshLogs = async () => {
+  const refreshLogs = useCallback(async () => {
     const newLogs = await fetchBackendLogs();
     if (newLogs.length > 0) {
       setLogs(prev => {
@@ -18,20 +18,20 @@ export function useLogs() {
         return [...prev, ...unique];
       });
     }
-  };
+  }, []);
 
   // Ошибка/событие UI: сразу в локальный список (дедуп по time+message,
   // чтобы не задублировать при совпадении с ответом бэкенда) + POST /api/logs,
   // чтобы запись пережила перезагрузку страницы (раньше ошибки плагинов и синхронизации
   // вообще не попадали во вкладку «Логи»).
-  const addLog = (entry: LogEntry) => {
+  const addLog = useCallback((entry: LogEntry) => {
     setLogs(prev => (
       prev.some(pl => pl.time === entry.time && pl.message === entry.message)
         ? prev
         : [...prev, entry]
     ));
     void postBackendLog(entry);
-  };
+  }, []);
 
   useEffect(() => {
     refreshLogs();
