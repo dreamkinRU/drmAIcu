@@ -64,7 +64,7 @@ export default function App() {
   const [incomingBusy, setIncomingBusy] = useState(false);
   useEffect(() => { void loadAppVersionApi().then(r => { setAppVersion(r.version); setAppVersionPr(r.lastPr); }); }, []);
   // v4.1.120#353 — версия + последний влитый PR; #manual если PR-номер не определился (ручные коммиты)
-  const versionTag = appVersion ? `${appVersion}#${appVersionPr ?? 'manual'}` : null;
+  const versionTag = appVersion ? `${appVersion} #${appVersionPr ?? 'manual'}` : null;
   const pluginCtl = usePlugins(activeTab === 'plugins');
   const skillsCtl = useSkills(activeTab === 'skills');
   const { codeIssues, fixCodeIssue, fixAll } = useCodeIssues();
@@ -632,7 +632,7 @@ export default function App() {
       {versionWatch.toastVersion && (
         <div className="fixed right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 }}>
           <div className="flex items-start justify-between gap-2">
-            <div className="text-sm font-bold text-amber-300">⬇ {t('toast.newVersion')}: v{versionWatch.toastVersion}#{versionWatch.versions?.last_pr?.remote ?? 'manual'}</div>
+            <div className="text-sm font-bold text-amber-300">⬇ {t('toast.newVersion')}: v{versionWatch.toastVersion} #{versionWatch.versions?.last_pr?.remote ?? 'manual'}</div>
             <button type="button" onClick={versionWatch.dismissToast} className="text-gray-500 hover:text-white text-sm leading-none">✕</button>
           </div>
           <p className="text-xs text-gray-400">GitHub origin/main · {t('shell.actual')}: v{versionTag ?? '…'}. Обновление применяется только по вашей команде.</p>

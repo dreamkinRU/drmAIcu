@@ -214,7 +214,7 @@ export function formatDurationSec(sec: number | null | undefined): string {
 /** v4.1.120#353 — версия + последний влитый PR; #manual когда PR-номер не определился (ручные коммиты). */
 export function fmtVerPr(v: string | null | undefined, pr: number | null | undefined): string {
   if (!v) return '—';
-  return `v${v}#${pr ?? 'manual'}`;
+  return `v${v} #${pr ?? 'manual'}`;
 }
 
 export function checkCountdown(lastCheckAt: number | null, now: number, intervalMs: number): { pct: number; secsLeft: number | null } {

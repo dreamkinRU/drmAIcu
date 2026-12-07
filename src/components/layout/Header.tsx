@@ -213,8 +213,10 @@ export default function Header(props: HeaderProps) {
               <Tooltip text={badgeTooltip} position="bottom">
                 <button
                   type="button"
-                  onClick={onIncomingUpdate}
-                  disabled={incomingBusy || applyingPatch}
+                  // dist stale (без новой версии в GitHub) — локальная пересборка, без запроса на GitHub;
+                  // настоящий update (⬇ vX) — обычный incoming.
+                  onClick={() => (updateCase ? onIncomingUpdate() : onRebuildFrontend())}
+                  disabled={incomingBusy || applyingPatch || rebuildingFrontend}
                   aria-label={badgeTooltip}
                   data-testid="update-badge"
                   className="relative h-6 px-2 rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"

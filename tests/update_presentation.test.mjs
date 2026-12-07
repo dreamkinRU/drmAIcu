@@ -183,9 +183,9 @@ assert.deepEqual(
 );
 console.log('journalStepLabel/mergedPrsFromCommits assertions passed');
 
-assert.equal(fmtVerPr('4.1.120', 353), 'v4.1.120#353');
-assert.equal(fmtVerPr('4.1.120', null), 'v4.1.120#manual');
-assert.equal(fmtVerPr('4.1.120', undefined), 'v4.1.120#manual');
+assert.equal(fmtVerPr('4.1.120', 353), 'v4.1.120 #353');
+assert.equal(fmtVerPr('4.1.120', null), 'v4.1.120 #manual');
+assert.equal(fmtVerPr('4.1.120', undefined), 'v4.1.120 #manual');
 assert.equal(fmtVerPr(null, 353), '—');
 assert.equal(fmtVerPr(undefined, null), '—');
 console.log('fmtVerPr assertions passed');

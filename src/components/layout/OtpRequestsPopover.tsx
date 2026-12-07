@@ -90,7 +90,7 @@ export default function OtpRequestsPopover({ pending, diag, prs, badgeCount, act
   };
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative" ref={ref} onMouseLeave={() => setOpen(false)}>
       <Tooltip text={badgeCount > 0 ? t('otp.bellTooltip') : t('shell.actionsTooltip')} position="bottom">
         <button
           type="button"
