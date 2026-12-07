@@ -507,3 +507,12 @@ def test_header_badges_pause_when_tab_hidden():
     # OtpBadge/PrivacyBadge: опрос 5с не должен работать в скрытой вкладке (как MicBadge).
     assert "document.hidden" in _read("src/components/layout/OtpBadge.tsx")
     assert "document.hidden" in _read("src/components/layout/PrivacyBadge.tsx")
+
+
+def test_system_resources_no_subprocess_on_fast_path():
+    # psutil fast-path первым: CPU/net/uptime без console-subprocess; VRAM-powershell под TTL-кэшем.
+    src = _read("api/routes_system.py")
+    assert "psutil.cpu_percent(interval=None)" in src
+    assert "psutil.net_io_counters()" in src
+    assert "psutil.boot_time()" in src
+    assert "_VRAM_USED_TTL" in src

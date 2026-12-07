@@ -29,6 +29,7 @@ def test_resources_payload_has_shell_fields(monkeypatch):
 def test_disk_helpers_degrade_gracefully(monkeypatch):
     def boom(*a, **kw):
         raise OSError("no shell")
+    monkeypatch.setattr(rsys, "_try_psutil", lambda: None)
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", boom)
     assert rsys._get_disks() == []
@@ -58,6 +59,7 @@ def test_netstat_en_parse_header_row(monkeypatch):
     out = "                Received            Sent\nBytes           12345               6789\n"
     class R:
         stdout = out
+    monkeypatch.setattr(rsys, "_try_psutil", lambda: None)
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
     assert rsys._get_net_bytes() == {"recv": 12345, "sent": 6789}
@@ -67,6 +69,7 @@ def test_netstat_ru_parse(monkeypatch):
     out = "                Получено          Отправлено\nБайты           111               222\n"
     class R:
         stdout = out
+    monkeypatch.setattr(rsys, "_try_psutil", lambda: None)
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
     assert rsys._get_net_bytes() == {"recv": 111, "sent": 222}
@@ -76,6 +79,7 @@ def test_netstat_bytes_row_fallback(monkeypatch):
     out = "Interface Statistics\n\n                Received            Sent\nBytes       1 234 567        890\n"
     class R:
         stdout = out
+    monkeypatch.setattr(rsys, "_try_psutil", lambda: None)
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
     assert rsys._get_net_bytes() == {"recv": 1234567, "sent": 890}
@@ -85,6 +89,7 @@ def test_cpu_wmic_parse(monkeypatch):
     out = "LoadPercentage\n42\n"
     class R:
         stdout = out
+    monkeypatch.setattr(rsys, "_try_psutil", lambda: None)
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
     assert rsys._get_cpu_percent() == 42.0
@@ -94,6 +99,7 @@ def test_netstat_ru_cp866_bytes(monkeypatch):
            "Байты           1 234 567        890\r\n")
     class R:
         stdout = out.encode("cp866")
+    monkeypatch.setattr(rsys, "_try_psutil", lambda: None)
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
     assert rsys._get_net_bytes() == {"recv": 1234567, "sent": 890}
@@ -103,6 +109,7 @@ def test_netstat_en_cp866_bytes(monkeypatch):
     out = "Interface Statistics\r\n\r\n                Received            Sent\r\nBytes           12345               6789\r\n"
     class R:
         stdout = out.encode("cp866")
+    monkeypatch.setattr(rsys, "_try_psutil", lambda: None)
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
     assert rsys._get_net_bytes() == {"recv": 12345, "sent": 6789}
@@ -111,6 +118,7 @@ def test_netstat_en_cp866_bytes(monkeypatch):
 def test_cpu_wmic_utf16_bytes(monkeypatch):
     class R:
         stdout = "LoadPercentage\r\n42\r\n".encode("utf-16")
+    monkeypatch.setattr(rsys, "_try_psutil", lambda: None)
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
     assert rsys._get_cpu_percent() == 42.0

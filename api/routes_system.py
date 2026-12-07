@@ -227,8 +227,26 @@ def _decode_console_bytes(raw):
     return raw.decode('utf-8', errors='replace')
 
 
+def _try_psutil():
+    """psutil — приоритетный источник фактов (0 subprocess на тик); None -> платформенные fallback."""
+    try:
+        import psutil
+        return psutil
+    except ImportError:
+        return None
+
+
 def _get_cpu_percent():
-    """CPU load %, stdlib-only; delta-based on POSIX, WMI on Windows; None when unknown."""
+    """CPU load %: psutil delta first (0 subprocess на тик), затем платформенные fallback.
+    Первый вызов psutil возвращает 0.0 — прогрев на первом тике, дальше дельта корректна."""
+    try:
+        psutil = _try_psutil()
+        if psutil is not None:
+            pct = float(psutil.cpu_percent(interval=None))
+            if pct >= 0:
+                return round(min(100.0, pct), 1)
+    except Exception:
+        pass
     try:
         if sys.platform == 'win32':
             r = subprocess.run(['wmic', 'cpu', 'get', 'loadpercentage'], capture_output=True, timeout=4, creationflags=0x08000000)
@@ -325,7 +343,14 @@ def _get_disks():
 
 
 def _get_net_bytes():
-    """Cumulative network bytes {recv, sent}, stdlib-only; None when unknown."""
+    """Cumulative network bytes {recv, sent}: psutil first (0 subprocess), then platform fallbacks."""
+    try:
+        psutil = _try_psutil()
+        if psutil is not None:
+            io = psutil.net_io_counters()
+            return {'recv': int(io.bytes_recv), 'sent': int(io.bytes_sent)}
+    except Exception:
+        pass
     try:
         if sys.platform == 'win32':
             r = subprocess.run(['netstat', '-e'], capture_output=True, timeout=4, creationflags=0x08000000)
@@ -389,6 +414,12 @@ def _get_net_bytes():
 
 def _get_uptime_seconds():
     try:
+        psutil = _try_psutil()
+        if psutil is not None:
+            return int(time.time() - psutil.boot_time())
+    except Exception:
+        pass
+    try:
         if sys.platform == 'win32':
             cmd = ['powershell', '-NoProfile', '-Command',
                    '([datetime]::UtcNow - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime()).TotalSeconds']
@@ -451,9 +482,17 @@ def _get_vram_total_gb():
     return round(max_bytes / (1024 ** 3), 1) if max_bytes > 0 else 0.0
 
 
+_VRAM_USED_CACHE = {'value': 0.0, 'ts': 0.0}
+_VRAM_USED_TTL = 10.0
+
+
 def _get_vram_used_gb():
     if sys.platform != 'win32':
         return 0.0
+    # powershell cold-start 300-800 мс: сэмплируем не чаще TTL, между ними — кэш
+    now = time.time()
+    if now - _VRAM_USED_CACHE['ts'] < _VRAM_USED_TTL:
+        return _VRAM_USED_CACHE['value']
     try:
         cmd = [
             'powershell', '-NoProfile', '-Command',
@@ -462,10 +501,12 @@ def _get_vram_used_gb():
         r = subprocess.run(cmd, capture_output=True, timeout=4, creationflags=0x08000000)
         out = _decode_console_bytes(r.stdout).strip().replace(',', '.')
         if out:
-            val = float(out)
-            return round(val / (1024 ** 3), 1)
+            val = round(float(out) / (1024 ** 3), 1)
+            _VRAM_USED_CACHE.update({'value': val, 'ts': now})
+            return val
     except Exception:
         pass
+    _VRAM_USED_CACHE['ts'] = now
     return 0.0
 
 
