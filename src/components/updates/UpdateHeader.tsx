@@ -14,6 +14,7 @@ import {
 } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
+import WarningIcon from '../ui/WarningIcon';
 import EditWrap from '../ui/EditWrap';
 import { pushMain } from '../../services/api';
 
@@ -178,7 +179,7 @@ export default function UpdateHeader({
       {attention.length > 0 ? (
         <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-2 space-y-1">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <b className="text-xs font-bold text-amber-300">⚠ {t('shell.attnTitle')} · {attention.length}</b>
+            <b className="text-xs font-bold text-amber-300"><WarningIcon className="inline-block h-3.5 w-3.5 align-[-2px] mr-0.5" /> {t('shell.attnTitle')} · {attention.length}</b>
             {canApply && (
               <button
                 type="button"

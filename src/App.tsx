@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import WarningIcon from './components/ui/WarningIcon';
 import { TabId } from './types';
 import { agentStore } from './utils/constants';
 import { storage, STORAGE_KEYS } from './utils/storage';
@@ -618,7 +619,7 @@ export default function App() {
           )}
           {prMergeFailed && (
             <div role="alert" data-testid="pr-merge-failed-box" className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-500/50 bg-amber-500/10 px-2.5 py-2">
-              <span className="text-[11px] font-bold text-amber-300">⚠ {t('shell.mergeFailed')}</span>
+              <span className="text-[11px] font-bold text-amber-300"><WarningIcon /> {t('shell.mergeFailed')}</span>
               <span className="flex items-center gap-1.5">
                 <button type="button" data-testid="pr-merge-later" onClick={versionWatch.dismissPr} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
                   {t('toast.close')}
