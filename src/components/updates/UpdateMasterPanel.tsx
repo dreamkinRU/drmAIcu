@@ -186,10 +186,25 @@ export default function UpdateMasterPanel({
       )}
       {prs.length === 0 && !prsError && <div className="text-[11px] text-gray-500">Нет открытых PR</div>}
       {prs.map(pr => (
-        <div key={pr.number} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
+        <div key={pr.number} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5" data-testid={`um-pr-row-${pr.number}`}>
           <div className="min-w-0">
-            <div className="font-mono text-[11px] text-sky-300">PR #{pr.number}{pr.draft ? ' · draft' : ''}</div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <a href={pr.url || `https://github.com/dreamkinRU/drmAIcu/pull/${pr.number}`} target="_blank" rel="noopener noreferrer" className="font-mono text-[11px] text-sky-300 hover:underline font-bold">PR #{pr.number}</a>
+              <span className={`px-1.5 py-px rounded-full border text-[9px] font-mono whitespace-nowrap ${
+                pr.checks === 'green' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
+                : pr.checks === 'red' ? 'border-red-500/50 text-red-300 bg-red-500/10'
+                : pr.checks === 'pending' ? 'border-amber-500/50 text-amber-300 bg-amber-500/10'
+                : 'border-gray-700 text-gray-400 bg-gray-800'
+              }`}>{pr.checks === 'green' ? `✓ ${t('shell.prGreen')}` : pr.checks === 'red' ? `✗ ${t('shell.prRed')}` : pr.checks === 'pending' ? `⏳ ${t('shell.prPending')}` : t('shell.prNone')}</span>
+              {pr.draft && <span className="px-1.5 py-px rounded-full border border-amber-500/50 text-amber-300 bg-amber-500/10 text-[9px] font-mono">{t('shell.prDraft')}</span>}
+            </div>
             <div className="truncate text-[11px] text-gray-300" title={pr.title}>{pr.title}</div>
+            <div className="flex items-center gap-1 flex-wrap text-[9px] font-mono text-gray-500">
+              {(pr.areas || []).map(a => (
+                <span key={a} className="px-1.5 py-px rounded-full border border-cyan-500/40 text-cyan-300 bg-cyan-500/10">{t(`shell.area.${a}`)}</span>
+              ))}
+              {pr.created_at && <span>{t('shell.prCreated')} {pr.created_at.slice(0, 10)}</span>}
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button

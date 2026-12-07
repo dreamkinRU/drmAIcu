@@ -38,6 +38,7 @@ export interface MasterVisibility {
   commits: boolean; prs: boolean; merged: boolean;
   branches: boolean; branchPr: boolean; branchAhead: boolean; branchName: boolean; branchStatus: boolean; branchAction: boolean;
   processes: boolean; progress: boolean; actions: boolean;
+  colGithub: boolean; colInstalled: boolean; colRunning: boolean;
 }
 
 export interface UiVisibility {
@@ -94,6 +95,7 @@ export const DEFAULT_PREFS: UiPrefs = {
       commits: true, prs: true, merged: true,
       branches: true, branchPr: true, branchAhead: true, branchName: true, branchStatus: true, branchAction: true,
       processes: true, progress: true, actions: true,
+      colGithub: true, colInstalled: true, colRunning: true,
     },
   },
   updatesOverviewPollTimeoutSec: 10,
