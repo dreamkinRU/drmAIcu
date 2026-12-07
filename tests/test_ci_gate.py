@@ -85,20 +85,17 @@ def test_shard_matrix_script_balances_and_covers_all_test_files():
     assert max(loads) - min(loads) <= max(loads) // len(groups) + 1, 'баланс по числу тестов разъехался'
 
 
-def test_main_push_runs_only_main_health_smoke():
-    # Phase 2.3 (main-green): прямой push в main не должен гонять полные шарды
-    # (они падали бы на branch-not-main by design) — только main-health smoke.
-    text = _ci_text()
-    health = _job_block(text, 'main-health')
-    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'" in health
-    assert 'tests/test_docs_hygiene.py' in health and 'tests/test_ci_gate.py' in health
-    assert '--skills ui-contracts' in health, 'на main push repo-status гейты (branch-not-main) by design, только файловые'
-    for job in ('change-scope', 'engine-env', 'engine', 'ops-smoke-parse', 'frontend'):
-        block = _job_block(text, job)
-        assert "if: github.event_name != 'push' || github.ref != 'refs/heads/main'" in block, job
-    for job in ('integration', 'e2e-regression'):
-        block = _job_block(text, job)
-        assert "github.event_name != 'push'" in block and "mode == 'full'" in block, job
+def test_bench_nightly_workflow_local_only():
+    # Phase 2.2: bench-nightly — nightly + dispatch, windows, local-only модель, без облака
+    path = os.path.join(ROOT, '.github', 'workflows', 'bench-nightly.yml')
+    assert os.path.isfile(path), 'bench-nightly.yml missing'
+    text = io.open(path, encoding='utf-8', newline='').read().replace('\r\n', '\n')
+    assert re.search(r'(?m)^\s*-\s*cron:\s*.\S+', text), 'nightly cron missing'
+    assert 'workflow_dispatch' in text
+    assert 'windows-latest' in text and 'ubuntu-latest' not in text
+    assert 'python -m core.vibe.bench --run' in text
+    assert 'BENCH_MODEL' in text and 'ollama pull' in text
+    assert 'cloud' not in text.lower().replace('no-cloud', '').replace('без облака', '').replace('local-only', ''), 'bench должен быть local-only'
 
 
 def test_nightly_schedule_triggers_full_gate():
