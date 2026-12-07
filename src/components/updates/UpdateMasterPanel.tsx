@@ -107,7 +107,8 @@ export default function UpdateMasterPanel({
   const { data: resources } = useSystemResources();
   const processes = resources?.processes ?? [];
   const commits = versions?.behind?.commits ?? [];
-  const commitCount = versions?.behind?.count ?? commits.length;
+  // счётчик не должен быть меньше видимого списка (count и commits могут разъехаться на границе fetch)
+  const commitCount = Math.max(versions?.behind?.count ?? 0, commits.length);
   const prs = versions?.open_prs ?? [];
   const merged = (versions?.merged_prs ?? []).slice(0, 8);
   const branches = versions?.branches ?? [];

@@ -255,6 +255,24 @@ def test_push_main_nothing_to_push(monkeypatch):
     assert res["pushed"] is False
 
 
+def test_behind_commits_count_matches_list(monkeypatch):
+    # регрессия: count и commits должны быть консистентны (одна и та же refs/remotes/* точка)
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    shas = ["%040x" % i for i in range(1, 9)]
+    def git(args, timeout=30):
+        if args[:2] == ["rev-list", "--count"]:
+            return "8"
+        if args[:2] == ["rev-list", "--format=%H%x1f%s"]:
+            return "\n".join("%s\x1fcommit %d" % (s, i) for i, s in enumerate(shas, 1))
+        return "c" * 40
+    monkeypatch.setattr(updater, "_git_ok", git)
+    res = updater._behind_commits()
+    assert res["count"] == 8 and len(res["commits"]) == 8
+    assert res["count"] == len(res["commits"])
+
+
+>>>>>>> Stashed changes
 def test_push_main_refuses_non_main_branch(monkeypatch):
     monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("vibe/x", "origin/x", "origin", "x"))
     try:

@@ -32,6 +32,9 @@ _LOCK = threading.RLock()
 _REBUILD_LOCK = threading.Lock()  # non-blocking: повторный rebuild сразу получает 409, а не висит в очереди
 _PROCESS_LOCK_HELD = {"held": False}
 _REMOTE_REFRESH_LOCK = threading.Lock()
+# Пара (rev-list --count, rev-list --format) в _unpushed_commits/_behind_commits должна быть
+# атомарна относительно fetch из refresh_remote, иначе count и список коммитов расходятся.
+_COUNTS_LOCK = threading.Lock()
 _REMOTE_REFRESH = {"ts": 0.0, "busy": False}
 _ALLOWED_REMOTE_HOST = "github.com"
 _ALLOWED_REMOTE_PATH = "/dreamkinRU/drmAIcu"
@@ -578,20 +581,22 @@ _version_tuple = _upd_history.version_tuple
 
 
 def _unpushed_commits():
-    """Local-only (no network): commits ahead of origin/<branch>; None on any error."""
+    """Local-only (no network): commits ahead of origin/<branch>; None on any error.
+    count+commits читаются под _COUNTS_LOCK, чтобы не разъехаться с fetch из refresh_remote."""
     try:
-        branch, _upstream, remote, remote_branch = _branch_and_upstream()
-        _validate_official_remote(remote)
-        track = "refs/remotes/%s/%s" % (remote, remote_branch)
-        count = int(_git_ok(["rev-list", "--count", "%s..HEAD" % track], timeout=10))
-        commits = []
-        if count > 0:
-            out = _git_ok(["rev-list", "--format=%H%x1f%s", "%s..HEAD" % track, "-n", "20"], timeout=10)
-            for line in out.splitlines():
-                sha, sep, subject = line.partition("\x1f")
-                if sep and re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
-                    commits.append({"sha": sha, "subject": subject})
-        return {"branch": branch, "track": track, "count": count, "commits": commits}
+        with _COUNTS_LOCK:
+            branch, _upstream, remote, remote_branch = _branch_and_upstream()
+            _validate_official_remote(remote)
+            track = "refs/remotes/%s/%s" % (remote, remote_branch)
+            count = int(_git_ok(["rev-list", "--count", "%s..HEAD" % track], timeout=10))
+            commits = []
+            if count > 0:
+                out = _git_ok(["rev-list", "--format=%H%x1f%s", "%s..HEAD" % track, "-n", "20"], timeout=10)
+                for line in out.splitlines():
+                    sha, sep, subject = line.partition("\x1f")
+                    if sep and re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
+                        commits.append({"sha": sha, "subject": subject})
+            return {"branch": branch, "track": track, "count": count, "commits": commits}
     except Exception:
         return None
 
@@ -601,18 +606,19 @@ def _behind_commits():
     (remote ahead of installed HEAD); None on any error. Complements _unpushed_commits:
     unpushed = track..HEAD, behind = HEAD..track."""
     try:
-        branch, _upstream, remote, remote_branch = _branch_and_upstream()
-        _validate_official_remote(remote)
-        track = "refs/remotes/%s/%s" % (remote, remote_branch)
-        count = int(_git_ok(["rev-list", "--count", "HEAD..%s" % track], timeout=10))
-        commits = []
-        if count > 0:
-            out = _git_ok(["rev-list", "--format=%H%x1f%s", "HEAD..%s" % track, "-n", "20"], timeout=10)
-            for line in out.splitlines():
-                sha, sep, subject = line.partition("\x1f")
-                if sep and re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
-                    commits.append({"sha": sha, "subject": subject})
-        return {"branch": branch, "track": track, "count": count, "commits": commits}
+        with _COUNTS_LOCK:
+            branch, _upstream, remote, remote_branch = _branch_and_upstream()
+            _validate_official_remote(remote)
+            track = "refs/remotes/%s/%s" % (remote, remote_branch)
+            count = int(_git_ok(["rev-list", "--count", "HEAD..%s" % track], timeout=10))
+            commits = []
+            if count > 0:
+                out = _git_ok(["rev-list", "--format=%H%x1f%s", "HEAD..%s" % track, "-n", "20"], timeout=10)
+                for line in out.splitlines():
+                    sha, sep, subject = line.partition("\x1f")
+                    if sep and re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
+                        commits.append({"sha": sha, "subject": subject})
+            return {"branch": branch, "track": track, "count": count, "commits": commits}
     except Exception:
         return None
 
@@ -1740,7 +1746,8 @@ class UpdateManager:
             except UpdateError:
                 local_sha = None
             if remote_sha != local_sha:
-                _git_ok(["fetch", "--no-tags", remote, remote_branch], timeout=30)
+                with _COUNTS_LOCK:
+                    _git_ok(["fetch", "--no-tags", remote, remote_branch], timeout=30)
                 _REMOTE_REFRESH["ts"] = time.monotonic()
                 return True
             _REMOTE_REFRESH["ts"] = time.monotonic()

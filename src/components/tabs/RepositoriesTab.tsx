@@ -502,7 +502,7 @@ function OverviewSection({
               </div>
             ) : syncPreview.incoming && syncPreview.incoming.length > 0 ? (
               <p className="text-xs text-gray-400">
-                Локальных изменённых файлов нет, но Sync выполнит pull --rebase → push и получит с remote {syncPreview.behind ?? syncPreview.incoming.length} коммит(ов) — см. список ниже.
+                Локальных изменённых файлов нет, но Sync выполнит pull --rebase → push и получит с remote {Math.max(syncPreview.behind ?? 0, syncPreview.incoming.length)} коммит(ов) — см. список ниже.
               </p>
             ) : (
               <p className="text-xs text-gray-400">Изменённых файлов нет. Sync выполнит только pull --rebase → push.</p>
@@ -516,7 +516,7 @@ function OverviewSection({
             {syncPreview.incoming && syncPreview.incoming.length > 0 && (
               <div className="space-y-1">
                 <p className="text-xs text-cyan-300 font-semibold">
-                  Придёт с remote ({syncPreview.behind ?? syncPreview.incoming.length})
+                  Придёт с remote ({Math.max(syncPreview.behind ?? 0, syncPreview.incoming.length)})
                   {syncPreview.incoming.length >= 20 ? ' — первые 20:' : ':'}
                 </p>
                 {syncPreview.incoming.map(c => (
