@@ -121,7 +121,7 @@ def test_unpushed_push_feature_wired():
     routes = _read("api/routes_updates.py")
     assert '@router.post("/api/updates/push-main")' in routes
     manager = _read("core/updater/manager.py")
-    assert "def push_main(self)" in manager and "def _unpushed_commits()" in manager
+    assert 'def push_main(self, mode="push")' in manager and "def _unpushed_commits()" in manager
     watch = _read("src/hooks/useVersionWatch.ts")
     assert "unpushedToast" in watch and "doPushMain" in watch
     header = _read("src/components/updates/UpdateHeader.tsx")

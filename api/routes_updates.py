@@ -122,7 +122,12 @@ def update_check(request: Request):
 async def update_push_main(request: Request):
     try:
         _check_local_browser_request(request)
-        return JSONResponse(await run_in_threadpool(manager.push_main))
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        mode = body.get("mode") if isinstance(body, dict) else None
+        return JSONResponse(await run_in_threadpool(manager.push_main, mode or "push"))
     except Exception as exc:
         return _error(exc)
 
