@@ -195,6 +195,11 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
               <NumberSetting label={t('settings.agentsPollSec')} value={prefs.agentsPollSec} min={5} max={300} onCommit={v => updatePrefs({ agentsPollSec: v })} />
               <NumberSetting label={t('settings.panelsPollSec')} value={prefs.panelsPollSec} min={5} max={300} onCommit={v => updatePrefs({ panelsPollSec: v })} />
               <NumberSetting label={t('settings.logsTailLines')} value={prefs.logsTailLines} min={50} max={2000} onCommit={v => updatePrefs({ logsTailLines: v })} />
+              <NumberSetting label={t('settings.pluginsPollSec')} value={prefs.pluginsPollSec} min={5} max={300} onCommit={v => updatePrefs({ pluginsPollSec: v })} />
+              <NumberSetting label={t('settings.ollamaPollSec')} value={prefs.ollamaPollSec} min={5} max={300} onCommit={v => updatePrefs({ ollamaPollSec: v })} />
+              <NumberSetting label={t('settings.modelsPollSec')} value={prefs.modelsPollSec} min={5} max={300} onCommit={v => updatePrefs({ modelsPollSec: v })} />
+              <NumberSetting label={t('settings.domainStatusPollSec')} value={prefs.domainStatusPollSec} min={5} max={300} onCommit={v => updatePrefs({ domainStatusPollSec: v })} />
+              <NumberSetting label={t('settings.obsSummaryPollSec')} value={prefs.obsSummaryPollSec} min={5} max={300} onCommit={v => updatePrefs({ obsSummaryPollSec: v })} />
               <NumberSetting
                 label={t('settings.mergedPrCacheSec')}
                 value={mergedPrCacheSec}
@@ -204,6 +209,108 @@ export default function SettingsModal({ open, onClose }: SettingsModalProps) {
               />
             </div>
             {timersSaved && <p className="text-[11px] text-emerald-300 mt-1.5">{t('settings.saved')}</p>}
+          </div>
+
+          <div>
+            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">{t('settings.skins')}</div>
+            <p className="text-[11px] text-gray-600 mb-2">{t('settings.skinsHint')}</p>
+            <div className="flex flex-wrap gap-4">
+              {(
+                [
+                  { key: 'cards' as const, labelKey: 'settings.skins.cards' as const, options: [['row3', 'skin.row3'], ['stats', 'skin.stats'], ['split', 'skin.split']] as const },
+                  { key: 'branches' as const, labelKey: 'settings.skins.branches' as const, options: [['table', 'skin.table'], ['cards', 'skin.cards'], ['compact', 'skin.compact']] as const },
+                  { key: 'processes' as const, labelKey: 'settings.skins.processes' as const, options: [['accordion', 'skin.accordion'], ['table', 'skin.table'], ['chips', 'skin.chips']] as const },
+                ]
+              ).map(({ key, labelKey, options }) => (
+                <label key={key} className="flex flex-col gap-1">
+                  <span className="text-[11px] text-gray-400">{t(labelKey)}</span>
+                  <select
+                    data-testid={`settings-skin-${key}`}
+                    value={prefs.skins[key]}
+                    onChange={e => updatePrefs({ skins: { ...prefs.skins, [key]: e.target.value } as typeof prefs.skins })}
+                    className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-200"
+                  >
+                    {options.map(([v, k]) => <option key={v} value={v}>{t(k)}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">{t('settings.visibility')}</div>
+            <p className="text-[11px] text-gray-600 mb-2">{t('settings.visibilityHint')}</p>
+            <label className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-gray-800 bg-gray-800/40 cursor-pointer w-fit mb-2">
+              <input
+                type="checkbox"
+                data-testid="settings-editmode"
+                checked={prefs.editMode}
+                onChange={e => updatePrefs({ editMode: e.target.checked })}
+                className="accent-amber-400"
+              />
+              <span className="text-xs text-gray-300">{t('settings.editMode')}</span>
+            </label>
+            <p className="text-[11px] text-gray-600 mb-2">{t('settings.editModeHint')}</p>
+            <div className="space-y-3">
+              <div>
+                <div className="text-[11px] font-bold text-gray-500 mb-1">{t('vis.group.header')}</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {(
+                    [
+                      ['version', 'headerVersion', 'vis.header.version'],
+                      ['disks', 'headerDisks', 'vis.header.disks'],
+                      ['bell', 'headerBell', 'vis.header.bell'],
+                      ['update', 'headerUpdate', 'vis.header.update'],
+                    ] as const
+                  ).map(([key, blockKey, labelKey]) => (
+                    <label key={key} className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid={`vis-header-${key}`}
+                        checked={prefs.blocks[blockKey]}
+                        onChange={e => updatePrefs({ blocks: { ...prefs.blocks, [blockKey]: e.target.checked } })}
+                        className="accent-cyan-400"
+                      />
+                      <span className="text-xs text-gray-300">{t(labelKey)}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold text-gray-500 mb-1">{t('vis.group.footer')}</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {(Object.keys(prefs.visibility.footer) as Array<keyof typeof prefs.visibility.footer>).map(key => (
+                    <label key={key} className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid={`vis-footer-${key}`}
+                        checked={prefs.visibility.footer[key]}
+                        onChange={e => updatePrefs({ visibility: { footer: { ...prefs.visibility.footer, [key]: e.target.checked } } })}
+                        className="accent-cyan-400"
+                      />
+                      <span className="text-xs text-gray-300">{t(`vis.footer.${key}` as 'vis.footer.ram')}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold text-gray-500 mb-1">{t('vis.group.master')}</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {(Object.keys(prefs.visibility.master) as Array<keyof typeof prefs.visibility.master>).map(key => (
+                    <label key={key} className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid={`vis-master-${key}`}
+                        checked={prefs.visibility.master[key]}
+                        onChange={e => updatePrefs({ visibility: { master: { ...prefs.visibility.master, [key]: e.target.checked } } })}
+                        className="accent-cyan-400"
+                      />
+                      <span className="text-xs text-gray-300">{t(`vis.master.${key}` as 'vis.master.commits')}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>

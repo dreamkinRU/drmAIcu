@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { POLL_INTERVALS } from '../utils/constants';
+import { getPrefs } from '../utils/prefs';
 
 export interface PanelsSnapshot {
   plugins?: { success?: boolean; plugins?: unknown[]; data_warnings?: unknown };
@@ -31,7 +31,7 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   if (timer === null) {
     void load();
-    timer = window.setInterval(() => { if (!document.hidden) void load(); }, POLL_INTERVALS.PLUGINS);
+    timer = window.setInterval(() => { if (!document.hidden) void load(); }, getPrefs().pluginsPollSec * 1000);
   }
   return () => {
     listeners.delete(listener);

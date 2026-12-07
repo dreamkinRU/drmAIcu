@@ -8,7 +8,8 @@ import OtpRequestsPopover from './OtpRequestsPopover';
 import { usePoll } from '../../utils/poll';
 import { t } from '../../i18n';
 import { fetchOtpPending, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
-import { usePrefs } from '../../utils/prefs';
+import { usePrefs, updatePrefs } from '../../utils/prefs';
+import EditWrap from '../ui/EditWrap';
 import { useSystemResources } from '../../hooks/useSystemResources';
 
 interface HeaderProps {
@@ -162,9 +163,23 @@ export default function Header(props: HeaderProps) {
           <MicBadge />
           <PrivacyBadge />
           <OtpBadge />
-          <DiskCluster />
-          {prefs.blocks.headerBell && (
-            <OtpRequestsPopover
+          <EditWrap group="header" k="headerDisks" className="inline-flex"><DiskCluster /></EditWrap>
+          <Tooltip text={t('settings.editMode')} position="bottom">
+            <button
+              type="button"
+              data-testid="header-editmode-toggle"
+              onClick={() => updatePrefs({ editMode: !prefs.editMode })}
+              aria-pressed={prefs.editMode}
+              className={`w-6 h-6 rounded-md border flex items-center justify-center text-[11px] ${
+                prefs.editMode
+                  ? 'border-amber-400/70 bg-amber-500/15 text-amber-300'
+                  : 'border-gray-700 bg-gray-800/60 text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              ✎
+            </button>
+          </Tooltip>
+          <EditWrap group="header" k="headerBell" className="inline-flex"><OtpRequestsPopover
               pending={otpPending}
               diag={otpDiag}
               prs={openPrs}
@@ -175,13 +190,10 @@ export default function Header(props: HeaderProps) {
               onRebuildFrontend={onRebuildFrontend}
               rebuildingFrontend={rebuildingFrontend}
               rebuildResult={rebuildResult}
-            />
-          )}
-          {prefs.blocks.headerVersion && (
-            <span className="h-6 px-2 inline-flex items-center rounded-md border border-emerald-500/50 bg-emerald-500/10 text-[10px] font-mono font-bold text-emerald-300" title={version ?? ''}>
+            /></EditWrap>
+          <EditWrap group="header" k="headerVersion" className="inline-flex"><span className="h-6 px-2 inline-flex items-center rounded-md border border-emerald-500/50 bg-emerald-500/10 text-[10px] font-mono font-bold text-emerald-300" title={version ?? ''}>
               {version ? `v${version}` : '…'}
-            </span>
-          )}
+            </span></EditWrap>
           {!updateCase && (
             <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
               <button
@@ -196,7 +208,7 @@ export default function Header(props: HeaderProps) {
               </button>
             </Tooltip>
           )}
-          {showUpdateBadge && (
+          <EditWrap group="header" k="headerUpdate" className="inline-flex">{showUpdateBadge && (
             <span className="flex items-center gap-1">
               <Tooltip text={badgeTooltip} position="bottom">
                 <button
@@ -223,7 +235,7 @@ export default function Header(props: HeaderProps) {
                 >✕</button>
               )}
             </span>
-          )}
+          )}</EditWrap>
         </div>
       </div>
     </header>

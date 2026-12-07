@@ -390,33 +390,6 @@ export default function UpdateHeader({
               </div>
             </div>
           )}
-          {mergedPrs.length > 0 && (
-            <details className="pt-1 group" data-testid="updates-merged-prs">
-              <summary className="cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden text-[10px] font-bold uppercase tracking-wider text-gray-500 hover:text-gray-300"><span className="inline-block mr-1 transition-transform group-open:rotate-90">▸</span>{t('shell.mergedPrs')} ⇪ · {mergedPrs.length}</summary>
-              <div className="mt-1 space-y-0.5 max-h-32 overflow-y-auto">
-                {mergedPrs.map(m => (
-                  <div key={m.sha || m.number} className="flex items-center justify-between gap-2 text-[11px] font-mono text-gray-400" title={m.subject}>
-                    <span className="truncate">
-                      <a
-                        href={`https://github.com/dreamkinRU/drmAIcu/pull/${m.number}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-emerald-300 hover:underline font-bold"
-                      >#{m.number}</a> {m.subject}
-                    </span>
-                    <span
-                      title={m.applied === true ? t('shell.appliedYes') : m.applied === false ? t('shell.appliedNo') : t('shell.appliedUnknown')}
-                      className={`inline-flex items-center justify-center w-4 h-4 rounded-full border text-[9px] font-bold ${
-                        m.applied === true ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
-                        : m.applied === false ? 'border-gray-700 text-gray-500 bg-gray-800'
-                        : 'border-amber-500/50 text-amber-300 bg-amber-500/10'
-                      }`}
-                    >{m.applied === true ? '✓' : ''}</span>
-                  </div>
-                ))}
-              </div>
-            </details>
-          )}
         </GroupRow>
 
         <GroupRow

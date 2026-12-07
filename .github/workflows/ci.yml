@@ -218,6 +218,7 @@ jobs:
         with:
           node-version: '22.18.0'
           cache: npm
+          cache-dependency-path: package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Frontend regression tests
@@ -226,3 +227,19 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+
+  pr-anchor-audit:
+    name: PR anchor audit (data-testid / i18n keys)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch base
+        run: git fetch origin ${{ github.base_ref }} --depth=1
+      - name: Check anchors
+        run: python scripts/check_pr_anchors.py origin/${{ github.base_ref }}

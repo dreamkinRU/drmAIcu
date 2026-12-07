@@ -85,7 +85,10 @@ def test_updates_header_layout_compact():
     assert "shell.attnTitle" in uh  # attention-bar «Требует внимания»
     assert "shell.attnNotApplied" in uh and "shell.attnUnpushed" in uh and "shell.attnDirty" in uh
     assert "grid grid-cols-1 md:grid-cols-3 gap-2" in uh  # три колонки A1
-    assert "shell.appliedYes" in uh and "shell.appliedNo" in uh  # бейджи применён/нет у merged PR
+    # merged-PR перенесены в мастер обновлений (карточка «PR залиты»), в хедере их больше нет
+    assert "updates-merged-prs" not in uh
+    panel = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "merged_prs" in panel and "um-card-merged" in panel
 
 
 def test_updates_backend_frontend_side_by_side_no_design_row():
@@ -147,9 +150,11 @@ def test_pr_merge_feature_wired():
     assert "um-force-pr-" in _read("src/components/updates/UpdateMasterPanel.tsx")
     assert "def _merged_prs(" in manager and '"merged_prs": _merged_prs()' in manager
     header = _read("src/components/updates/UpdateHeader.tsx")
-    assert "merged_prs" in header and "shell.mergedPrs" in header
+    assert "updates-merged-prs" not in header  # блок merged PR теперь в мастере обновлений
+    panel = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "merged_prs" in panel and "um.mergedPrs" in panel
     i18n2 = _read("src/i18n.ts")
-    assert i18n2.count("shell.mergedPrs") == 2
+    assert i18n2.count("um.mergedPrs") == 2
     watch = _read("src/hooks/useVersionWatch.ts")
     assert "prToast" in watch and "doMergePr" in watch and "open_prs" in watch
     header = _read("src/components/updates/UpdateHeader.tsx")
@@ -166,14 +171,18 @@ def test_mic_system_mute_wired():
     util = _read("src/utils/micMute.ts")
     assert "BroadcastChannel" in util and "drmMicMuted" in util
     mic = _read("src/components/layout/MicBadge.tsx")
-    assert "setMicMuted" in mic and "onMicMuteChange" in mic and "isMicMuted" in mic and "setMicPowerMuted" in mic
+    assert "setMicMuted" in mic and "onMicMuteChange" in mic and "isMicMuted" in mic
     assert "if (isMicMuted()) return;" in mic and "onended" in mic
+    # клик по иконке — это уровень=0, а не системный mute; слайдер уровня при наведении
+    assert "fetchMicLevel" in mic and "setMicLevel" in mic and "mic-level-slider" in mic and "applyLevel" in mic
     voice = _read("src/components/tabs/VoiceTab.tsx")
     assert "isMicMuted" in voice and "onMicMuteChange" in voice and "onended" in voice
     api = _read("src/services/api.ts")
     assert "/api/system/mic-mute" in api and "/api/system/mic-power" in api
+    assert "/api/system/mic-level" in api
     routes = _read("api/routes_system.py")
     assert "@router.post('/api/system/mic-mute')" in routes and "@router.get('/api/system/mic-power')" in routes
+    assert "@router.post('/api/system/mic-level')" in routes and "@router.get('/api/system/mic-level')" in routes
     assert "Disable-PnpDevice" in routes and "Enable-PnpDevice" in routes
     assert "foreach" in routes and "AudioEndpoint" in routes
     assert "_MIC_PRIVACY_DENY_HKLM" in routes and "_MIC_PRIVACY_RESTORE_HKLM" in routes
@@ -209,7 +218,7 @@ def test_restart_elevated_hardened_gate():
     app = _read("src/App.tsx")
     assert "restartError" in app and "success === false" in app
     mic = _read("src/components/layout/MicBadge.tsx")
-    assert "sysErr" in mic and "await setMicPowerMuted" in mic and "r.success" in mic
+    assert "sysErr" in mic and "applyLevel" in mic and "micLevel" in mic
 
 
 def test_pr_areas_and_emoji_icon_wired():
@@ -229,7 +238,9 @@ def test_mic_admin_hint_wired():
     routes = _read("api/routes_system.py")
     assert "гарнитура" in routes and "headset" in routes and "'admin': _is_admin()" in routes
     mic = _read("src/components/layout/MicBadge.tsx")
-    assert "micNeedsAdmin" in mic and "r.admin === false" in mic
+    assert "mic-level-slider" in mic and "setMicLevel" in mic  # уровень вместо системного mute
+    routes2 = routes
+    assert "mic_level" in routes2 and "SetMasterVolumeLevelScalar" in routes2
     api = _read("src/services/api.ts")
     assert "admin?: boolean" in api and "devices?" in api
     i18n = _read("src/i18n.ts")

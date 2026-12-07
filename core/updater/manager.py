@@ -586,6 +586,71 @@ def _prs_via_api():
     return result
 
 
+_BRANCHES_CACHE = {"ts": 0.0, "data": None}
+_BRANCHES_MIN_INTERVAL = 30.0
+
+
+def _branches(limit=25):
+    """Remote branches (кроме main) со счётом коммитов вне origin/main и привязкой к PR.
+
+    Показывает «отвязавшиеся» ветки: коммиты запушены, PR смержен или закрыт — ветка осталась.
+    Read-only, throttled-кэш 30с (как _merged_prs), never raises -> [] при любой ошибке.
+    """
+    now = time.monotonic()
+    with _PR_LOCK:
+        cached = _BRANCHES_CACHE["data"]
+        if cached is not None and (now - _BRANCHES_CACHE["ts"]) < _BRANCHES_MIN_INTERVAL:
+            return cached
+    try:
+        out = _git_ok(["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"], timeout=10)
+        names = []
+        for line in out.splitlines():
+            name = line.strip()
+            if name.startswith("origin/") and name not in ("origin/main", "origin/HEAD"):
+                names.append(name[len("origin/"):])
+        open_prs = _open_prs()
+        merged = _merged_prs(limit=50)
+        rows = []
+        for branch in names[:limit]:
+            ref = "refs/remotes/origin/" + branch
+            try:
+                tip = _git_ok(["rev-parse", "--verify", ref], timeout=10).strip()
+            except Exception:
+                continue
+            try:
+                ahead = int(_git_ok(["rev-list", "--count", "refs/remotes/origin/main..%s" % ref], timeout=10).strip() or "0")
+            except Exception:
+                ahead = 0
+            pr = next((p for p in open_prs if p.get("ref") == branch), None)
+            merged_pr = next((m for m in merged if m.get("sha") and m.get("sha") == tip), None)
+            if pr is not None:
+                status = "draft" if pr.get("draft") else "open"
+                pr_number, pr_title = pr.get("number"), pr.get("title")
+            elif merged_pr is not None:
+                status = "merged"
+                pr_number, pr_title = merged_pr.get("number"), merged_pr.get("subject")
+            else:
+                status = "none"
+                pr_number, pr_title = None, None
+            rows.append({
+                "branch": branch,
+                "ahead": ahead,
+                "pr": pr_number,
+                "pr_title": pr_title,
+                "status": status,
+            })
+        rows.sort(key=lambda r: (r["status"] != "none", -(r["ahead"] or 0), r["branch"]))
+        with _PR_LOCK:
+            _BRANCHES_CACHE["data"] = rows
+            _BRANCHES_CACHE["ts"] = now
+        return rows
+    except Exception:
+        with _PR_LOCK:
+            _BRANCHES_CACHE["data"] = []
+            _BRANCHES_CACHE["ts"] = now
+        return []
+
+
 def _list_open_prs():
     try:
         data = _prs_via_gh()
@@ -1455,6 +1520,26 @@ class UpdateManager:
                 post["postmerge_error"] = str(exc)[:300]
             return {"success": True, "merged": True, "pushed": True, "forced": bool(force), "number": number, "head": sha, "title": title, "auto_version": auto_version, **post}
 
+    def delete_branch(self, branch):
+        """Удалить remote-ветку origin/<branch> (git push origin --delete).
+
+        Только после merge PR или для веток без PR — проверка: main/HEAD и подозрительные
+        имена запрещены. Локальный репозиторий не трогаем.
+        """
+        name = str(branch or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._/-]+", name) or name in ("main", "HEAD") or name.startswith("-") or ".." in name:
+            raise UpdateError("Некорректное имя ветки.", "invalid_branch", 422)
+        with _LOCK, _process_lock():
+            _git_ok(["push", "origin", "--delete", name], timeout=60)
+            try:
+                _git_ok(["fetch", "origin", "--prune"], timeout=30)
+            except UpdateError:
+                pass
+        with _PR_LOCK:
+            _BRANCHES_CACHE["data"] = None
+            _BRANCHES_CACHE["ts"] = 0.0
+        return {"success": True, "branch": name}
+
     def retest_pr(self, number):
         """Rerun failed CI workflow runs on the PR head branch (gh run rerun --failed). Local repo untouched."""
         if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
@@ -1527,6 +1612,7 @@ class UpdateManager:
             "behind": _behind_commits(),
             "open_prs": _open_prs(force=refreshed),
             "merged_prs": _merged_prs(),
+            "branches": _branches(),
             "dirty_count": _dirty_count(),
             "process": {"pid": os.getpid()},
             "dates": {

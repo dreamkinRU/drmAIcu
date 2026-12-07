@@ -1,12 +1,77 @@
 import { useState } from 'react';
-import type { UpdateVersions } from '../../types';
+import type { BranchRow, UpdateVersions } from '../../types';
 import { mergePr } from '../../services/api';
 import { useSystemResources } from '../../hooks/useSystemResources';
+import { usePrefs, vis } from '../../utils/prefs';
 import { t } from '../../i18n';
+import EditWrap from '../ui/EditWrap';
 
-interface AccordionState { commits: boolean; prs: boolean; processes: boolean }
+interface AccordionState { commits: boolean; prs: boolean; merged: boolean; processes: boolean }
 
 const shortSha = (sha?: string | null) => (sha ? sha.slice(0, 7) : '—');
+
+const STATUS_STYLE: Record<string, string> = {
+  open: 'border-sky-500/50 text-sky-300 bg-sky-500/10',
+  draft: 'border-amber-500/50 text-amber-300 bg-amber-500/10',
+  merged: 'border-gray-600 text-gray-400 bg-gray-800',
+  none: 'border-gray-700 text-gray-500 bg-gray-800',
+};
+
+function statusLabel(status?: string): string {
+  if (status === 'open') return t('um.statusOpen');
+  if (status === 'draft') return t('um.statusDraft');
+  if (status === 'merged') return t('um.statusMerged');
+  return t('um.statusNone');
+}
+
+async function deleteBranch(branch: string): Promise<void> {
+  try {
+    await fetch('/api/updates/branch-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ branch }),
+    });
+  } catch { /* server restart or old version */ }
+}
+
+function fmtUptime(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+function DiagnoseButton() {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const run = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const res = await fetch('/api/system/diagnose');
+      const data = await res.json();
+      setMsg(data?.success ? `OK, строк: ${(data.output || '').split('\n').length}` : (data?.code || 'error'));
+    } catch {
+      setMsg('error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="flex items-center gap-1">
+      <button
+        type="button"
+        data-testid="um-diagnose"
+        onClick={e => { e.stopPropagation(); void run(); }}
+        disabled={busy}
+        className="rounded-md border border-gray-600 bg-gray-800 px-2 py-0.5 text-[10px] font-bold text-gray-300 hover:border-emerald-400/60 hover:text-emerald-300 disabled:opacity-40"
+        title="scripts/diagnose-processes.ps1 — one-shot диагностика процессов/портов"
+      >
+        {busy ? '…' : 'Диагностика'}
+      </button>
+      {msg && <span className="text-[9px] font-mono text-gray-500">{msg}</span>}
+    </span>
+  );
+}
 
 export default function UpdateMasterPanel({
   versions,
@@ -33,12 +98,16 @@ export default function UpdateMasterPanel({
   onRecover: () => void;
   onRestart: () => void;
 }) {
-  const [open, setOpen] = useState<AccordionState>({ commits: true, prs: true, processes: false });
+  const prefs = usePrefs();
+  const skins = prefs.skins;
+  const [open, setOpen] = useState<AccordionState>({ commits: true, prs: true, merged: true, processes: false });
   const { data: resources } = useSystemResources();
   const processes = resources?.processes ?? [];
   const commits = versions?.behind?.commits ?? [];
   const commitCount = versions?.behind?.count ?? commits.length;
   const prs = versions?.open_prs ?? [];
+  const merged = (versions?.merged_prs ?? []).slice(0, 8);
+  const branches = versions?.branches ?? [];
   const disabled = busy || restarting;
   const doneSteps = steps.filter(s => s.state === 'done').length;
   const percent = busy && steps.length > 0 ? Math.round((doneSteps / steps.length) * 100) : 0;
@@ -58,9 +127,264 @@ export default function UpdateMasterPanel({
         ? `\u2713 #${res.number} ${res.forced ? '\u0437\u0430\u043b\u0438\u0442 \u0432 main \u0431\u0435\u0437 \u043f\u0440\u043e\u0432\u0435\u0440\u043e\u043a' : (res.note || '\u0432 main')}`
         : res
           ? `\u2717 ${res.error || 'merge failed'}${res.code ? ` [${res.code}]` : ''}`
-          : '\u2717 нет ответа от API (сеть/прокси)'
+          : '\u2717 \u043d\u0435\u0442 \u043e\u0442\u0432\u0435\u0442\u0430 \u043e\u0442 API (\u0441\u0435\u0442\u044c/\u043f\u0440\u043e\u043a\u0441\u0438)'
     );
   };
+
+  const commitsList = (
+    <div className="space-y-1 max-h-48 overflow-y-auto" data-testid="um-commits-list">
+      {commits.length === 0 && <div className="text-[11px] text-gray-500">Нет входящих коммитов</div>}
+      {commits.map(c => (
+        <div key={c.sha} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
+          <div className="min-w-0">
+            <div className="font-mono text-[11px] text-amber-300">#{shortSha(c.sha)}</div>
+            <div className="truncate text-[11px] text-gray-300" title={c.subject}>{c.subject}</div>
+          </div>
+          <button
+            type="button"
+            data-testid={`um-apply-commit-${shortSha(c.sha)}`}
+            disabled={disabled || !canApply}
+            onClick={e => { e.stopPropagation(); onApply(); }}
+            className="shrink-0 rounded-md border border-amber-400/60 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-300 hover:bg-amber-400/20 disabled:opacity-40"
+          >
+            Залить
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+
+  const prsList = (
+    <div className="space-y-1 max-h-48 overflow-y-auto" data-testid="um-prs-list">
+      {prs.length === 0 && <div className="text-[11px] text-gray-500">Нет открытых PR</div>}
+      {prs.map(pr => (
+        <div key={pr.number} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
+          <div className="min-w-0">
+            <div className="font-mono text-[11px] text-sky-300">PR #{pr.number}{pr.draft ? ' · draft' : ''}</div>
+            <div className="truncate text-[11px] text-gray-300" title={pr.title}>{pr.title}</div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              data-testid={`um-apply-pr-${pr.number}`}
+              disabled={disabled || mergeBusy !== null}
+              onClick={e => { e.stopPropagation(); void pourPr(pr.number); }}
+              className="shrink-0 rounded-md border border-sky-400/60 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold text-sky-300 hover:bg-sky-400/20 disabled:opacity-40"
+            >
+              {mergeBusy === pr.number ? '…' : 'Залить'}
+            </button>
+            {pr.checks !== 'green' && pr.checks !== 'none' && (
+              <button
+                type="button"
+                data-testid={`um-force-pr-${pr.number}`}
+                title="Слить в main несмотря на красный/ожидающий CI"
+                disabled={disabled || mergeBusy !== null}
+                onClick={e => { e.stopPropagation(); void pourPr(pr.number, true); }}
+                className="shrink-0 whitespace-nowrap rounded-md border border-amber-400/60 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-300 hover:bg-amber-400/20 disabled:opacity-40"
+              >
+                {mergeBusy === pr.number ? '…' : 'Залить без проверок'}
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+      {mergeMsg && <p role="status" data-testid="um-merge-msg" className={`mt-2 text-[11px] font-mono ${mergeMsg.startsWith('✓') ? 'text-emerald-300' : 'text-red-300'}`}>{mergeMsg}</p>}
+    </div>
+  );
+
+  const mergedList = (
+    <div className="space-y-1 max-h-48 overflow-y-auto" data-testid="um-merged-list">
+      {merged.length === 0 && <div className="text-[11px] text-gray-500">Нет залитых PR</div>}
+      {merged.map(m => (
+        <div key={m.sha || m.number} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
+          <div className="min-w-0">
+            <div className="font-mono text-[11px] text-emerald-300">PR #{m.number}</div>
+            <div className="truncate text-[11px] text-gray-300" title={m.subject}>{m.subject}</div>
+          </div>
+          <span
+            title={m.applied === true ? 'применён локально' : m.applied === false ? 'ещё не применён локально' : '?'}
+            className={`inline-flex items-center justify-center w-4 h-4 rounded-full border text-[9px] font-bold shrink-0 ${
+              m.applied === true ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'
+              : m.applied === false ? 'border-gray-700 text-gray-500 bg-gray-800'
+              : 'border-amber-500/50 text-amber-300 bg-amber-500/10'
+            }`}
+          >{m.applied === true ? '✓' : ''}</span>
+        </div>
+      ))}
+    </div>
+  );
+
+  const cardShell = (
+    key: 'commits' | 'prs' | 'merged',
+    testId: string,
+    title: string,
+    count: number,
+    accent: string,
+    border: string,
+    children: React.ReactNode,
+  ) => (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={() => toggle(key)}
+      aria-expanded={open[key]}
+      className={`rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
+        open[key] ? border : 'border-gray-800 hover:border-gray-600'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-1">
+        <span className={`text-[10px] font-bold uppercase tracking-wider ${accent}`}>{title}</span>
+        <span className={`${accent} text-[10px] transition-transform ${open[key] ? 'rotate-90' : ''}`}>▸</span>
+      </div>
+      <div className={`mt-1 text-2xl font-bold ${accent}`}>{count}</div>
+      {open[key] && <div className="mt-2">{children}</div>}
+    </button>
+  );
+
+  const branchesRow = (b: BranchRow) => (
+    <>
+      {vis(prefs, 'master', 'branchPr') && (
+        <td className="py-1.5 pr-2 font-mono text-[11px] text-gray-200 whitespace-nowrap">
+          {b.pr ? (
+            <a href={`https://github.com/dreamkinRU/drmAIcu/pull/${b.pr}`} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:underline font-bold">#{b.pr}</a>
+          ) : '—'}
+        </td>
+      )}
+      {vis(prefs, 'master', 'branchAhead') && <td className="py-1.5 pr-2 font-mono text-[11px] text-amber-300 whitespace-nowrap">{b.ahead ?? 0}</td>}
+      {vis(prefs, 'master', 'branchName') && <td className="py-1.5 pr-2 font-mono text-[11px] text-gray-400 max-w-[220px] truncate" title={b.branch}>{b.branch}</td>}
+      {vis(prefs, 'master', 'branchStatus') && (
+        <td className="py-1.5 pr-2 whitespace-nowrap">
+          <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${STATUS_STYLE[b.status ?? 'none'] ?? STATUS_STYLE.none}`}>{statusLabel(b.status)}</span>
+        </td>
+      )}
+      {vis(prefs, 'master', 'branchAction') && (
+        <td className="py-1.5 whitespace-nowrap">
+          {b.pr ? (
+            <a
+              href={`https://github.com/dreamkinRU/drmAIcu/pull/${b.pr}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-md border border-sky-400/60 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold text-sky-300 hover:bg-sky-400/20"
+            >
+              {t('um.openPr')}
+            </a>
+          ) : b.status === 'merged' || b.status === 'none' ? (
+            <button
+              type="button"
+              data-testid={`um-del-branch-${b.branch}`}
+              disabled={disabled}
+              onClick={() => void deleteBranch(b.branch)}
+              className="rounded-md border border-red-500/50 bg-red-500/10 px-2 py-0.5 text-[10px] font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-40"
+            >
+              {t('um.delBranch')}
+            </button>
+          ) : null}
+        </td>
+      )}
+    </>
+  );
+
+  const branchesBlock = skins.branches === 'table' ? (
+    <div className="overflow-x-auto" data-testid="um-branches-table">
+      <table className="w-full text-left">
+        <thead>
+          <tr className="text-[10px] uppercase tracking-wider text-gray-500">
+            {vis(prefs, 'master', 'branchPr') && <th className="pb-1.5 pr-2 font-bold">{t('um.colPr')}</th>}
+            {vis(prefs, 'master', 'branchAhead') && <th className="pb-1.5 pr-2 font-bold">{t('um.colAhead')}</th>}
+            {vis(prefs, 'master', 'branchName') && <th className="pb-1.5 pr-2 font-bold">{t('um.colBranch')}</th>}
+            {vis(prefs, 'master', 'branchStatus') && <th className="pb-1.5 pr-2 font-bold">{t('um.colStatus')}</th>}
+            {vis(prefs, 'master', 'branchAction') && <th className="pb-1.5 font-bold">{t('um.colAction')}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {branches.map(b => <tr key={b.branch} className="border-t border-gray-800/70">{branchesRow(b)}</tr>)}
+        </tbody>
+      </table>
+    </div>
+  ) : skins.branches === 'cards' ? (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-2" data-testid="um-branches-cards">
+      {branches.map(b => (
+        <div key={b.branch} className="rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="font-mono text-[11px] text-gray-200 truncate" title={b.branch}>{b.branch}</div>
+            <div className="text-[10px] text-gray-500 font-mono">PR {b.pr ? `#${b.pr}` : '—'} · {b.ahead ?? 0} коммитов вне main</div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${STATUS_STYLE[b.status ?? 'none'] ?? STATUS_STYLE.none}`}>{statusLabel(b.status)}</span>
+            {b.pr ? (
+              <a href={`https://github.com/dreamkinRU/drmAIcu/pull/${b.pr}`} target="_blank" rel="noopener noreferrer" className="text-[10px] font-bold text-sky-300 hover:underline">{t('um.openPr')}</a>
+            ) : (
+              <button type="button" data-testid={`um-del-branch-${b.branch}`} disabled={disabled} onClick={() => void deleteBranch(b.branch)} className="text-[10px] font-bold text-red-300 hover:underline disabled:opacity-40">{t('um.delBranch')}</button>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  ) : (
+    <div className="space-y-0.5 font-mono text-[11px]" data-testid="um-branches-compact">
+      {branches.map(b => (
+        <div key={b.branch} className="flex items-center justify-between gap-2 border-b border-gray-800/60 py-1">
+          <span className="text-gray-300 truncate" title={b.branch}>{b.branch}</span>
+          <span className="text-gray-500 whitespace-nowrap">PR {b.pr ? `#${b.pr}` : '—'} · {b.ahead ?? 0} комм.</span>
+          <span className={`text-[9px] px-1.5 py-px rounded-full border ${STATUS_STYLE[b.status ?? 'none'] ?? STATUS_STYLE.none}`}>{statusLabel(b.status)}</span>
+        </div>
+      ))}
+    </div>
+  );
+
+  const processesBlock = skins.processes === 'chips' ? (
+    <div className="flex flex-wrap gap-1.5" data-testid="um-processes-list">
+      {processes.length === 0 && <div className="text-[11px] text-gray-500">{t('um.noProcesses')}</div>}
+      {processes.map(p => (
+        <span key={p.pid} className="rounded-md border border-gray-800 bg-gray-900/60 px-2 py-1 text-[10px] font-mono text-emerald-300" title={`${p.name} · pid ${p.pid}${p.port ? ` · порт ${p.port}` : ''} · ${fmtUptime(p.uptime_seconds)} · CPU ${p.cpu_percent ?? '—'}% · RAM ${p.ram_mb ?? '—'} МБ`}>
+          {p.name} · {p.pid}{p.port ? `:${p.port}` : ''}
+        </span>
+      ))}
+    </div>
+  ) : skins.processes === 'table' ? (
+    <div className="overflow-x-auto" data-testid="um-processes-list">
+      <table className="w-full text-left">
+        <thead>
+          <tr className="text-[10px] uppercase tracking-wider text-gray-500">
+            <th className="pb-1 pr-2 font-bold">процесс</th>
+            <th className="pb-1 pr-2 font-bold">pid</th>
+            <th className="pb-1 pr-2 font-bold">порт</th>
+            <th className="pb-1 pr-2 font-bold">аптайм</th>
+            <th className="pb-1 pr-2 font-bold">CPU</th>
+            <th className="pb-1 font-bold">RAM</th>
+          </tr>
+        </thead>
+        <tbody>
+          {processes.map(p => (
+            <tr key={p.pid} className="border-t border-gray-800/70 text-[11px] font-mono">
+              <td className="py-1 pr-2 text-emerald-300">{p.name}</td>
+              <td className="py-1 pr-2 text-gray-300">{p.pid}</td>
+              <td className="py-1 pr-2 text-gray-400">{p.port ?? '—'}</td>
+              <td className="py-1 pr-2 text-gray-400">{fmtUptime(p.uptime_seconds)}</td>
+              <td className="py-1 pr-2 text-gray-400">{p.cpu_percent ?? '—'}%</td>
+              <td className="py-1 text-gray-400">{p.ram_mb ?? '—'} МБ</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div className="space-y-1 max-h-48 overflow-y-auto" data-testid="um-processes-list">
+      {processes.length === 0 && <div className="text-[11px] text-gray-500">{t('um.noProcesses')}</div>}
+      {processes.map(p => (
+        <div key={p.pid} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
+          <div className="min-w-0">
+            <div className="font-mono text-[11px] text-emerald-300">
+              {p.name} · pid {p.pid}{p.port ? ` · ${t('um.port')} ${p.port}` : ''}
+            </div>
+            <div className="text-[11px] text-gray-400 font-mono">
+              ⏱ {fmtUptime(p.uptime_seconds)} · CPU {p.cpu_percent ?? '—'}% · RAM {p.ram_mb ?? '—'} МБ
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 
   return (
     <section data-testid="update-master-panel" className="rounded-2xl border border-gray-800 bg-gray-900/60 p-4 space-y-4">
@@ -68,7 +392,7 @@ export default function UpdateMasterPanel({
         <div role="alert" data-testid="um-restart-pending" className="rounded-xl border border-cyan-500/50 bg-cyan-500/10 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
           <div className="min-w-0">
             <b className="text-xs font-bold text-cyan-300">Требуется перезапуск API</b>
-            <div className="text-[11px] text-cyan-200/80">Перезапуск уже запрошен — watchdog перезапускает Core/UI (в его консоли: «restart requested by flag»). На Windows без прав админа сначала подтвердите UAC-окно launcher. Страница обновится сама после перезапуска.</div>
+            <div className="text-[11px] text-cyan-200/80">Перезапуск утверждён — watchdog перезапускает Core/UI (в его консоли: «restart requested by flag»). На Windows без прав администратора сначала подтвердите UAC-окно launcher. Страница обновится сама после перезапуска.</div>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -91,100 +415,110 @@ export default function UpdateMasterPanel({
           </div>
         </div>
       )}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-start">
+
+      {skins.cards === 'row3' && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-start">
+          <EditWrap group="master" k="commits" className="h-full">cardShell('commits', 'um-card-commits', 'Коммиты на GitHub', commitCount, 'text-amber-300', 'border-amber-400/70', commitsList)</EditWrap>
+          <EditWrap group="master" k="prs" className="h-full">cardShell('prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70', prsList)</EditWrap>
+          <EditWrap group="master" k="merged" className="h-full">cardShell('merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70', mergedList)</EditWrap>
+        </div>
+      )}
+      {skins.cards === 'stats' && (
+        <div className="space-y-2">
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                ['commits', 'um-card-commits', 'Коммиты', commitCount, 'text-amber-300', 'border-amber-400/70'],
+                ['prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70'],
+                ['merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70'],
+              ] as const
+            ).map(([key, testId, title, count, accent, border]) => (
+              <EditWrap key={key} group="master" k={key}><button
+                key={key}
+                type="button"
+                data-testid={testId}
+                onClick={() => toggle(key)}
+                className={`rounded-xl border bg-gray-950/60 px-3 py-2 text-left ${open[key] ? border : 'border-gray-800 hover:border-gray-600'}`}
+              >
+                <div className={`text-[10px] font-bold uppercase tracking-wider ${accent}`}>{title}</div>
+                <div className={`text-xl font-bold ${accent}`}>{count}</div>
+              </button></EditWrap>
+            ))}
+          </div>
+          {open.commits && commitsList}
+          {open.prs && prsList}
+          {open.merged && mergedList}
+        </div>
+      )}
+      {skins.cards === 'split' && (
+        <div className="flex flex-col md:flex-row gap-2 items-start">
+          <div className="w-full md:w-56 shrink-0 space-y-2">
+            {(
+              [
+                ['commits', 'um-card-commits', 'Коммиты', commitCount, 'text-amber-300', 'border-amber-400/70'],
+                ['prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70'],
+                ['merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70'],
+              ] as const
+            ).map(([key, testId, title, count, accent, border]) => (
+              <EditWrap key={key} group="master" k={key}><button
+                key={key}
+                type="button"
+                data-testid={testId}
+                onClick={() => toggle(key)}
+                className={`w-full rounded-xl border bg-gray-950/60 px-3 py-2 text-left ${open[key] ? border : 'border-gray-800 hover:border-gray-600'}`}
+              >
+                <div className={`text-[10px] font-bold uppercase tracking-wider ${accent}`}>{title}</div>
+                <div className={`text-lg font-bold ${accent}`}>{count}</div>
+              </button></EditWrap>
+            ))}
+          </div>
+          <div className="flex-1 min-w-0 w-full rounded-xl border border-gray-800 bg-gray-950/60 p-3">
+            {open.commits && commitsList}
+            {open.prs && prsList}
+            {open.merged && mergedList}
+            {!open.commits && !open.prs && !open.merged && <div className="text-[11px] text-gray-500">Выберите блок слева</div>}
+          </div>
+        </div>
+      )}
+
+      <EditWrap group="master" k="branches">
+        <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3" data-testid="um-branches">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-300 mb-2">{t('um.branches')} · {branches.length}</div>
+          {branches.length === 0 ? <div className="text-[11px] text-gray-500">{t('um.noBranches')}</div> : branchesBlock}
+        </div>
+      </EditWrap>
+
+      <EditWrap group="master" k="processes">{skins.processes === 'accordion' ? (
         <button
           type="button"
-          data-testid="um-card-commits"
-          onClick={() => toggle('commits')}
-          aria-expanded={open.commits}
-          className={`rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
-            open.commits ? 'border-amber-400/70' : 'border-gray-800 hover:border-amber-400/40'
+          data-testid="um-card-processes"
+          onClick={() => toggle('processes')}
+          aria-expanded={open.processes}
+          className={`w-full rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
+            open.processes ? 'border-emerald-400/70' : 'border-gray-800 hover:border-emerald-400/40'
           }`}
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Коммиты на GitHub</span>
-            <span className={`text-amber-300 text-[10px] transition-transform ${open.commits ? 'rotate-90' : ''}`}>▸</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">{t('um.processes')}</span>
+            <span className="flex items-center gap-1">
+              <DiagnoseButton />
+              <span className={`text-emerald-300 text-[10px] transition-transform ${open.processes ? 'rotate-90' : ''}`}>▸</span>
+            </span>
           </div>
-          <div className="mt-1 text-2xl font-bold text-amber-300">{commitCount}</div>
-          {open.commits && (
-            <div className="mt-2 space-y-1 max-h-48 overflow-y-auto" data-testid="um-commits-list">
-              {commits.length === 0 && <div className="text-[11px] text-gray-500">Нет входящих коммитов</div>}
-              {commits.map(c => (
-                <div key={c.sha} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
-                  <div className="min-w-0">
-                    <div className="font-mono text-[11px] text-amber-300">#{shortSha(c.sha)}</div>
-                    <div className="truncate text-[11px] text-gray-300" title={c.subject}>{c.subject}</div>
-                  </div>
-                  <button
-                    type="button"
-                    data-testid={`um-apply-commit-${shortSha(c.sha)}`}
-                    disabled={disabled || !canApply}
-                    onClick={e => { e.stopPropagation(); onApply(); }}
-                    className="shrink-0 rounded-md border border-amber-400/60 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-300 hover:bg-amber-400/20 disabled:opacity-40"
-                  >
-                    Залить
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+          <div className="mt-1 text-2xl font-bold text-emerald-300">{processes.length}</div>
+          {open.processes && <div className="mt-2">{processesBlock}</div>}
         </button>
-
-        <button
-          type="button"
-          data-testid="um-card-prs"
-          onClick={() => toggle('prs')}
-          aria-expanded={open.prs}
-          className={`rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
-            open.prs ? 'border-sky-400/70' : 'border-gray-800 hover:border-sky-400/40'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">PR открыты</span>
-            <span className={`text-sky-300 text-[10px] transition-transform ${open.prs ? 'rotate-90' : ''}`}>▸</span>
+      ) : (
+        <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">{t('um.processes')} · {processes.length}</span>
+            <DiagnoseButton />
           </div>
-          <div className="mt-1 text-2xl font-bold text-sky-300">{prs.length}</div>
-          {open.prs && (
-            <div className="mt-2 space-y-1 max-h-48 overflow-y-auto" data-testid="um-prs-list">
-              {prs.length === 0 && <div className="text-[11px] text-gray-500">Нет открытых PR</div>}
-              {prs.map(pr => (
-                <div key={pr.number} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
-                  <div className="min-w-0">
-                    <div className="font-mono text-[11px] text-sky-300">PR #{pr.number}</div>
-                    <div className="truncate text-[11px] text-gray-300" title={pr.title}>{pr.title}</div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        data-testid={`um-apply-pr-${pr.number}`}
-                        disabled={disabled || mergeBusy !== null}
-                        onClick={e => { e.stopPropagation(); void pourPr(pr.number); }}
-                        className="shrink-0 rounded-md border border-sky-400/60 bg-sky-400/10 px-2 py-0.5 text-[10px] font-bold text-sky-300 hover:bg-sky-400/20 disabled:opacity-40"
-                      >
-                        {mergeBusy === pr.number ? '…' : '\u0417\u0430\u043b\u0438\u0442\u044c'}
-                      </button>
-                      {pr.checks !== 'green' && pr.checks !== 'none' && (
-                        <button
-                          type="button"
-                          data-testid={`um-force-pr-${pr.number}`}
-                          title="Слить в main несмотря на красный/ожидающий CI"
-                          disabled={disabled || mergeBusy !== null}
-                          onClick={e => { e.stopPropagation(); void pourPr(pr.number, true); }}
-                          className="shrink-0 whitespace-nowrap rounded-md border border-amber-400/60 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-300 hover:bg-amber-400/20 disabled:opacity-40"
-                        >
-                          {mergeBusy === pr.number ? '…' : '\u0417\u0430\u043b\u0438\u0442\u044c \u0431\u0435\u0437 \u043f\u0440\u043e\u0432\u0435\u0440\u043e\u043a'}
-                        </button>
-                      )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {mergeMsg && <p role="status" data-testid="um-merge-msg" className={`mt-2 text-[11px] font-mono ${mergeMsg.startsWith('\u2713') ? 'text-emerald-300' : 'text-red-300'}`}>{mergeMsg}</p>}
-        </button>
-      </div>
+          {processesBlock}
+        </div>
+      )}</EditWrap>
 
-      {busy && (
+      <EditWrap group="master" k="progress">{busy && (
         <div data-testid="um-progress">
           <div className="mb-1 flex items-center justify-between gap-2">
             <span className="text-[11px] text-gray-400">{activity || 'Применение обновлений…'}</span>
@@ -197,44 +531,9 @@ export default function UpdateMasterPanel({
             />
           </div>
         </div>
-      )}
+      )}</EditWrap>
 
-      <button
-        type="button"
-        data-testid="um-card-processes"
-        onClick={() => toggle('processes')}
-        aria-expanded={open.processes}
-        className={`w-full rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
-          open.processes ? 'border-emerald-400/70' : 'border-gray-800 hover:border-emerald-400/40'
-        }`}
-      >
-        <div className="flex items-center justify-between gap-1">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">{t('um.processes')}</span>
-          <span className={`text-emerald-300 text-[10px] transition-transform ${open.processes ? 'rotate-90' : ''}`}>▸</span>
-        </div>
-        <div className="mt-1 text-2xl font-bold text-emerald-300">{processes.length}</div>
-        {open.processes && (
-          <div className="mt-2 space-y-1 max-h-48 overflow-y-auto" data-testid="um-processes-list">
-            {processes.length === 0 && <div className="text-[11px] text-gray-500">{t('um.noProcesses')}</div>}
-            {processes.map(p => (
-              <div key={p.pid} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
-                <div className="min-w-0">
-                  <div className="font-mono text-[11px] text-emerald-300">
-                    {p.name} · pid {p.pid}{p.port ? ` · ${t('um.port')} ${p.port}` : ''}
-                  </div>
-                  <div className="text-[11px] text-gray-400 font-mono">
-                    ⏱ {Math.floor(p.uptime_seconds / 60)}m {Math.floor(p.uptime_seconds % 60)}s
-                    {' · '}CPU {p.cpu_percent ?? '—'}%
-                    {' · '}RAM {p.ram_mb ?? '—'} МБ
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </button>
-
-      <div className="flex flex-wrap items-center gap-2" data-testid="um-actions">
+      <EditWrap group="master" k="actions"><div className="flex flex-wrap items-center gap-2" data-testid="um-actions">
         <button
           type="button"
           data-testid="um-apply-all"
@@ -255,7 +554,7 @@ export default function UpdateMasterPanel({
             Восстановить
           </button>
         )}
-      </div>
+      </div></EditWrap>
     </section>
   );
 }

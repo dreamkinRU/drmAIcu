@@ -33,7 +33,7 @@ def test_versions_independent_of_journal(monkeypatch):
         "running": "3.19.8", "installed": "3.19.8", "cached_remote": "3.19.9", "frontend": FRONTEND,
         "unpushed": None,
         "behind": None,
-        "open_prs": [], "merged_prs": [],
+        "open_prs": [], "merged_prs": [], "branches": [],
         "dirty_count": None,
         "process": {"pid": os.getpid()},
         "dates": {"running": None, "installed": None, "cached_remote": None},

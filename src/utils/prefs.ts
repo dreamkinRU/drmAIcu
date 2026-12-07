@@ -15,12 +15,46 @@ export interface UiBlocks {
   footerStatus: boolean;
 }
 
+export type SkinCards = 'row3' | 'stats' | 'split';
+export type SkinBranches = 'table' | 'cards' | 'compact';
+export type SkinProcesses = 'accordion' | 'table' | 'chips';
+
+export interface UpdateSkins {
+  /** Верхние блоки мастера (Коммиты / PR открыты / PR залиты). */
+  cards: SkinCards;
+  /** Таблица «PR на ветках». */
+  branches: SkinBranches;
+  /** Блок «Процессы». */
+  processes: SkinProcesses;
+}
+
+export interface FooterVisibility {
+  ram: boolean; vram: boolean; cpu: boolean; net: boolean;
+  logsBtn: boolean; ollama: boolean; patches: boolean; agents: boolean;
+  model: boolean; lastLog: boolean; timers: boolean; uptime: boolean; lang: boolean; restart: boolean;
+}
+
+export interface MasterVisibility {
+  commits: boolean; prs: boolean; merged: boolean;
+  branches: boolean; branchPr: boolean; branchAhead: boolean; branchName: boolean; branchStatus: boolean; branchAction: boolean;
+  processes: boolean; progress: boolean; actions: boolean;
+}
+
+export interface UiVisibility {
+  footer: FooterVisibility;
+  master: MasterVisibility;
+}
+
 export interface UiPrefs {
   language: Lang;
   theme: Theme;
   view: ViewMode;
   railCollapsed: boolean;
   railWidth: number;
+  skins: UpdateSkins;
+  visibility: UiVisibility;
+  /** Inline-режим правки: 👁-переключатели прямо на элементах (скрытые — «призраки»). */
+  editMode: boolean;
   updatesOverviewPollTimeoutSec: number;
   updatesPollActiveSec: number;
   updatesPollIdleSec: number;
@@ -35,6 +69,10 @@ export interface UiPrefs {
   agentsPollSec: number;
   panelsPollSec: number;
   logsTailLines: number;
+  pluginsPollSec: number;
+  ollamaPollSec: number;
+  domainStatusPollSec: number;
+  obsSummaryPollSec: number;
   blocks: UiBlocks;
 }
 
@@ -44,6 +82,20 @@ export const DEFAULT_PREFS: UiPrefs = {
   view: 'comfort',
   railCollapsed: false,
   railWidth: 240,
+  skins: { cards: 'row3', branches: 'table', processes: 'accordion' },
+  editMode: false,
+  visibility: {
+    footer: {
+      ram: true, vram: true, cpu: true, net: true,
+      logsBtn: true, ollama: true, patches: true, agents: true,
+      model: true, lastLog: true, timers: true, uptime: true, lang: true, restart: true,
+    },
+    master: {
+      commits: true, prs: true, merged: true,
+      branches: true, branchPr: true, branchAhead: true, branchName: true, branchStatus: true, branchAction: true,
+      processes: true, progress: true, actions: true,
+    },
+  },
   updatesOverviewPollTimeoutSec: 10,
   updatesPollActiveSec: 5,
   updatesPollIdleSec: 30,
@@ -58,6 +110,10 @@ export const DEFAULT_PREFS: UiPrefs = {
   agentsPollSec: 30,
   panelsPollSec: 30,
   logsTailLines: 200,
+  pluginsPollSec: 30,
+  ollamaPollSec: 30,
+  domainStatusPollSec: 30,
+  obsSummaryPollSec: 30,
   blocks: {
     rail: true,
     headerDisks: true,
@@ -78,7 +134,26 @@ function loadPrefs(): UiPrefs {
       ...DEFAULT_PREFS,
       ...parsed,
       blocks: { ...DEFAULT_PREFS.blocks, ...(parsed.blocks || {}) },
+      skins: { ...DEFAULT_PREFS.skins, ...(parsed.skins || {}) },
+      visibility: {
+        footer: { ...DEFAULT_PREFS.visibility.footer, ...((parsed.visibility || {}).footer || {}) },
+        master: { ...DEFAULT_PREFS.visibility.master, ...((parsed.visibility || {}).master || {}) },
+      },
     };
+    for (const group of ['footer', 'master'] as const) {
+      for (const k of Object.keys(merged.visibility[group]) as Array<keyof UiVisibility[typeof group]>) {
+        if (typeof merged.visibility[group][k] !== 'boolean') merged.visibility[group][k] = DEFAULT_PREFS.visibility[group][k];
+      }
+    }
+    if (typeof merged.editMode !== 'boolean') merged.editMode = DEFAULT_PREFS.editMode;
+    const skinChoices: Array<[keyof UpdateSkins, string[]]> = [
+      ['cards', ['row3', 'stats', 'split']],
+      ['branches', ['table', 'cards', 'compact']],
+      ['processes', ['accordion', 'table', 'chips']],
+    ];
+    for (const [key, allowed] of skinChoices) {
+      if (!allowed.includes(merged.skins[key])) merged.skins[key] = DEFAULT_PREFS.skins[key];
+    }
     if (typeof merged.railWidth !== 'number' || !(merged.railWidth >= 56 && merged.railWidth <= 420)) {
       merged.railWidth = DEFAULT_PREFS.railWidth;
     }
@@ -99,6 +174,10 @@ function loadPrefs(): UiPrefs {
       ['agentsPollSec', 5, 300],
       ['panelsPollSec', 5, 300],
       ['logsTailLines', 50, 2000],
+      ['pluginsPollSec', 5, 300],
+      ['ollamaPollSec', 5, 300],
+      ['domainStatusPollSec', 5, 300],
+      ['obsSummaryPollSec', 5, 300],
     ];
     for (const [key, lo, hi] of ranges) {
       if (typeof merged[key] !== 'number' || !(merged[key] >= lo && merged[key] <= hi)) {
@@ -133,11 +212,16 @@ export function subscribePrefs(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function updatePrefs(patch: Partial<Omit<UiPrefs, 'blocks'>> & { blocks?: Partial<UiBlocks> }): void {
+export function updatePrefs(patch: Partial<Omit<UiPrefs, 'blocks' | 'skins' | 'visibility'>> & { blocks?: Partial<UiBlocks>; skins?: Partial<UpdateSkins>; visibility?: { footer?: Partial<FooterVisibility>; master?: Partial<MasterVisibility> } }): void {
   current = {
     ...current,
     ...patch,
     blocks: { ...current.blocks, ...(patch.blocks || {}) },
+    skins: { ...current.skins, ...(patch.skins || {}) },
+    visibility: {
+      footer: { ...current.visibility.footer, ...(patch.visibility?.footer || {}) },
+      master: { ...current.visibility.master, ...(patch.visibility?.master || {}) },
+    },
   };
   storage.set(STORAGE_KEYS.UI_PREFS, JSON.stringify(current));
   applyToDom(current);
@@ -146,6 +230,23 @@ export function updatePrefs(patch: Partial<Omit<UiPrefs, 'blocks'>> & { blocks?:
 
 export function usePrefs(): UiPrefs {
   return useSyncExternalStore(subscribePrefs, getPrefs);
+}
+
+export function vis(p: UiPrefs, group: 'header' | 'footer' | 'master', key: string): boolean {
+  if (group === 'header') return p.blocks[key as keyof UiBlocks] !== false;
+  return p.visibility[group][key as keyof UiVisibility[typeof group]] !== false;
+}
+
+export function setVis(group: 'header' | 'footer' | 'master', key: string, on: boolean): void {
+  if (group === 'header') {
+    updatePrefs({ blocks: { ...current.blocks, [key]: on } });
+    return;
+  }
+  if (group === 'footer') {
+    updatePrefs({ visibility: { footer: { ...current.visibility.footer, [key]: on } } });
+  } else {
+    updatePrefs({ visibility: { master: { ...current.visibility.master, [key]: on } } });
+  }
 }
 
 export function getSeenRemoteVersions(): string[] {

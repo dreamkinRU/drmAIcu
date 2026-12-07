@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import { PatchInfo } from '../types';
-import { POLL_INTERVALS } from '../utils/constants';
 import { usePanelsSnapshot } from './usePanelsSnapshot';
 import {
   loadPatchList,
