@@ -122,3 +122,24 @@ def test_cpu_wmic_utf16_bytes(monkeypatch):
     monkeypatch.setattr(rsys.sys, "platform", "win32")
     monkeypatch.setattr(rsys.subprocess, "run", lambda *a, **kw: R())
     assert rsys._get_cpu_percent() == 42.0
+
+
+def test_obs_vram_sample_cached(monkeypatch):
+    # nvidia-smi не должен спавниться чаще TTL: второй вызов в пределах кэша — без subprocess.
+    from core import obs
+    obs._VRAM_SAMPLE_CACHE.update({'value': None, 'ts': 0.0})
+    calls = []
+    class R:
+        returncode = 0
+        stdout = '1234, 8192\n'
+    def fake_run(*a, **kw):
+        calls.append(1)
+        return R()
+    monkeypatch.setattr(obs.subprocess, 'run', fake_run)
+    first = obs._sample_vram()
+    second = obs._sample_vram()
+    assert first == second and first['supported'] is True
+    assert len(calls) == 1, "nvidia-smi must be served from cache within TTL"
+    obs._VRAM_SAMPLE_CACHE['ts'] -= obs._VRAM_SAMPLE_TTL + 0.1
+    obs._sample_vram()
+    assert len(calls) == 2, "expired cache must resample"
