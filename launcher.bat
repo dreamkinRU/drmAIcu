@@ -33,6 +33,17 @@ for /f "delims=" %%H in ('powershell -NoProfile -NonInteractive -Command "try { 
 if not "%LOCKHASH%"=="" (
     set "NMHASH16=%LOCKHASH:~0,16%"
     set "NMCACHE=.cache\nm-!NMHASH16!"
+    rem --- integrity: версия react в кэше должна совпадать с lock (защита от протухшего nm-кэша) ---
+    if exist "!NMCACHE!\.ok" (
+        set "LOCKREACT="
+        for /f "delims=" %%V in ('powershell -NoProfile -NonInteractive -Command "try { (Get-Content 'package-lock.json' | ConvertFrom-Json).packages.'node_modules/react'.version } catch { '' }"') do set "LOCKREACT=%%V"
+        set "CACHEREACT="
+        for /f "delims=" %%V in ('powershell -NoProfile -NonInteractive -Command "try { (Get-Content '!NMCACHE!\react\package.json' | ConvertFrom-Json).version } catch { '' }"') do set "CACHEREACT=%%V"
+        if not "!LOCKREACT!"=="" if not "!LOCKREACT!"=="!CACHEREACT!" (
+            echo [WARN] nm-cache react !CACHEREACT! != lock !LOCKREACT! - пересборка node_modules
+            rmdir /s /q "!NMCACHE!" >nul 2>&1
+        )
+    )
     if exist "!NMCACHE!\.ok" (
         if not exist "node_modules" (
             mklink /J "node_modules" "%CD%\!NMCACHE!" >nul 2>&1
