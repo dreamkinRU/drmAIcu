@@ -23,6 +23,13 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Windows CI (cp1252 console): stdout в UTF-8, иначе print() с кириллицей падает (issue #368).
+if hasattr(sys.stdout, 'reconfigure'):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
 SKILLS_DIR = os.path.join(ROOT, 'data', 'skills')
 
 CYRILLIC_RE = re.compile(r'[А-Яа-яЁё]')
