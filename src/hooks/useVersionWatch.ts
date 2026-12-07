@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { fetchUpdateVersions, pushMain, mergePr, rebuildFrontend, type PushMainResult, type MergePrResult, type RebuildFrontendResult } from '../services/api';
+import { fetchUpdateVersions, pushMain, mergePr, rebuildFrontend, type PushMainResult, type PushMode, type MergePrResult, type RebuildFrontendResult } from '../services/api';
 import { isUpdateAvailable } from '../components/tabs/updatePresentation';
 import { usePoll } from '../utils/poll';
 import { getSeenRemoteVersions, markRemoteVersionSeen, getDismissedUnpushedHeads, markUnpushedHeadDismissed, getDismissedPrs, markPrDismissed, getSkippedVersions, skipRemoteVersion, unskipRemoteVersion, usePrefs } from '../utils/prefs';
@@ -41,7 +41,7 @@ export interface VersionWatch {
   dismissToast: () => void;
   dismissUnpushed: () => void;
   dismissPr: () => void;
-  doPushMain: () => Promise<void>;
+  doPushMain: (mode?: PushMode) => Promise<void>;
   doMergePr: (number: number) => Promise<void>;
   doRebuildFrontend: () => Promise<void>;
   openUpdates: () => void;
@@ -179,11 +179,11 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void, activeTab: T
       setRebuildResult(res);
       setRebuildingFrontend(false);
     },
-    doPushMain: async () => {
+    doPushMain: async (mode: PushMode = 'push') => {
       if (pushing) return;
       setPushing(true);
       setPushResult(null);
-      const res = await pushMain();
+      const res = await pushMain(mode);
       setPushResult(res);
       setPushing(false);
       if (res?.success && unpushedToast) {

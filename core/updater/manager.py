@@ -1777,8 +1777,16 @@ class UpdateManager:
             with _REMOTE_REFRESH_LOCK:
                 _REMOTE_REFRESH["busy"] = False
 
-    def push_main(self):
-        """One-click push of local main to the official origin/main (origin-guarded at the route)."""
+    def push_main(self, mode="push"):
+        """One-click push of local main to the official origin/main (origin-guarded at the route).
+
+        mode:
+          - "push"   — fast-forward only; если main отстаёт от origin/main, 409 behind_remote;
+          - "rebase" — fetch + pull --rebase на origin/main, затем push (нужно чистое дерево);
+          - "lease"  — push --force-with-lease (локально переписанная история main, защищено lease).
+        """
+        if mode not in ("push", "rebase", "lease"):
+            raise UpdateError("Неизвестный режим push: %r (ожидается push|rebase|lease)" % mode, "invalid_push_mode", 422)
         with _LOCK, _process_lock(), _repo_lock():
             branch, _upstream, remote, remote_branch = _branch_and_upstream()
             if branch != "main":
@@ -1787,11 +1795,34 @@ class UpdateManager:
                 raise UpdateError("Upstream-ветка: %s (нужна main)" % remote_branch, "not_main_upstream", 409)
             _validate_official_remote(remote)
             head = _git_ok(["rev-parse", "HEAD"])
-            count = int(_git_ok(["rev-list", "--count", "refs/remotes/%s/main..HEAD" % remote], timeout=10))
-            if count <= 0:
-                return {"success": True, "pushed": False, "head": head, "count": 0, "note": "нечего пушить: HEAD == origin/main"}
-            _git_ok(["push", remote, "main:main"], timeout=60)
-            return {"success": True, "pushed": True, "head": head, "count": count}
+            _git_ok(["fetch", "--no-tags", remote], _TIMEOUT)
+            remote_ref = "refs/remotes/%s/main" % remote
+            lr = _git_ok(["rev-list", "--left-right", "--count", "HEAD...%s" % remote_ref], timeout=10).split()
+            ahead, behind = int(lr[0]), int(lr[1])
+            if ahead == 0 and behind == 0:
+                return {"success": True, "pushed": False, "head": head, "count": 0, "mode": mode,
+                        "note": "нечего пушить: HEAD == origin/main"}
+            if mode == "push":
+                if behind > 0:
+                    raise UpdateError(
+                        "main отстаёт от origin/main на %d коммитов — сначала rebase (режим rebase в кнопке «Залить»)" % behind,
+                        "behind_remote", 409, details={"ahead": ahead, "behind": behind})
+                _git_ok(["push", remote, "main:main"], timeout=60)
+                return {"success": True, "pushed": True, "head": head, "count": ahead, "mode": mode}
+            if mode == "rebase":
+                dirty = _git_ok(["status", "--porcelain"], timeout=10).strip()
+                if dirty:
+                    files = [ln[3:].strip() for ln in dirty.splitlines() if ln[3:].strip()][:20]
+                    raise UpdateError(
+                        "Рабочее дерево не чистое — rebase невозможен. Закоммитьте или stash. Мешают файлы: " + ", ".join(files),
+                        "dirty_worktree", 409, details={"files": files})
+                _git_ok(["pull", "--rebase", remote, "main"], timeout=180)
+                new_head = _git_ok(["rev-parse", "HEAD"])
+                _git_ok(["push", remote, "main:main"], timeout=60)
+                return {"success": True, "pushed": True, "rebased": True, "head": new_head, "count": ahead, "mode": mode}
+            # mode == "lease"
+            _git_ok(["push", "--force-with-lease", remote, "main:main"], timeout=60)
+            return {"success": True, "pushed": True, "head": head, "count": ahead, "mode": mode, "force": True}
 
     def merge_pr(self, number):
         """Merge an open PR into local main and push to the official origin/main (origin-guarded at the route).

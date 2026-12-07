@@ -226,33 +226,87 @@ def test_unpushed_none_on_error(monkeypatch):
     assert updater._unpushed_commits() is None
 
 
+def _push_git(calls, lr="1\t0", dirty=""):
+    def git(args, timeout=30):
+        calls.append(list(args))
+        if args[:3] == ["rev-list", "--left-right", "--count"]:
+            return lr
+        if args[0] == "status":
+            return dirty
+        if args[0] in ("push", "fetch", "pull"):
+            return ""
+        return "c" * 40
+    return git
+
+
 def test_push_main_pushes_when_ahead(monkeypatch):
     monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
     monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
     calls = []
-    def git(args, timeout=30):
-        calls.append(list(args))
-        if args[:2] == ["rev-list", "--count"]:
-            return "1"
-        if args[0] == "push":
-            return ""
-        return "c" * 40
-    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_git_ok", _push_git(calls, lr="1\t0"))
     res = updater.manager.push_main()
-    assert res["success"] is True and res["pushed"] is True and res["count"] == 1
+    assert res["success"] is True and res["pushed"] is True and res["count"] == 1 and res["mode"] == "push"
     assert any(c[0] == "push" and c[1] == "origin" and c[2] == "main:main" for c in calls)
 
 
 def test_push_main_nothing_to_push(monkeypatch):
     monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
     monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
-    def git(args, timeout=30):
-        if args[:2] == ["rev-list", "--count"]:
-            return "0"
-        return "c" * 40
-    monkeypatch.setattr(updater, "_git_ok", git)
+    calls = []
+    monkeypatch.setattr(updater, "_git_ok", _push_git(calls, lr="0\t0"))
     res = updater.manager.push_main()
     assert res["pushed"] is False
+
+
+def test_push_main_push_mode_refuses_when_behind(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    monkeypatch.setattr(updater, "_git_ok", _push_git([], lr="1\t2"))
+    try:
+        updater.manager.push_main("push")
+        raise AssertionError("must refuse behind")
+    except updater.UpdateError as exc:
+        assert exc.code == "behind_remote" and exc.details["behind"] == 2
+
+
+def test_push_main_rebase_mode_pulls_and_pushes(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    calls = []
+    monkeypatch.setattr(updater, "_git_ok", _push_git(calls, lr="1\t2"))
+    res = updater.manager.push_main("rebase")
+    assert res["success"] and res["pushed"] and res["rebased"] is True
+    assert any(c[:3] == ["pull", "--rebase", "origin"] for c in calls)
+    assert any(c[0] == "push" for c in calls)
+
+
+def test_push_main_rebase_refuses_dirty(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    monkeypatch.setattr(updater, "_git_ok", _push_git([], lr="1\t2", dirty=" M version.py"))
+    try:
+        updater.manager.push_main("rebase")
+        raise AssertionError("must refuse dirty")
+    except updater.UpdateError as exc:
+        assert exc.code == "dirty_worktree"
+
+
+def test_push_main_lease_mode_force_with_lease(monkeypatch):
+    monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
+    monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
+    calls = []
+    monkeypatch.setattr(updater, "_git_ok", _push_git(calls, lr="2\t1"))
+    res = updater.manager.push_main("lease")
+    assert res["success"] and res["pushed"] and res["force"] is True
+    assert any(c[:2] == ["push", "--force-with-lease"] for c in calls)
+
+
+def test_push_main_invalid_mode(monkeypatch):
+    try:
+        updater.manager.push_main("rm-rf")
+        raise AssertionError("must refuse bad mode")
+    except updater.UpdateError as exc:
+        assert exc.code == "invalid_push_mode" and exc.status == 422
 
 
 def test_push_main_refuses_non_main_branch(monkeypatch):
