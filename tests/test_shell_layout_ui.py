@@ -501,3 +501,9 @@ def test_updates_read_path_caching_wiring():
     assert "def ensure_versions_poller(" in panel_backend and "_VERSIONS_POLLER_IDLE_AFTER" in panel_backend
     assert "EventSource('/api/updates/events')" in _read("src/hooks/useVersionWatch.ts")
     assert "'If-None-Match'" in _read("src/services/api.ts")
+
+
+def test_header_badges_pause_when_tab_hidden():
+    # OtpBadge/PrivacyBadge: опрос 5с не должен работать в скрытой вкладке (как MicBadge).
+    assert "document.hidden" in _read("src/components/layout/OtpBadge.tsx")
+    assert "document.hidden" in _read("src/components/layout/PrivacyBadge.tsx")
