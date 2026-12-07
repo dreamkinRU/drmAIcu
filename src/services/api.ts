@@ -772,7 +772,6 @@ export async function pushMain(): Promise<PushMainResult | null> {
 export interface MergePrResult {
   success: boolean;
   merged?: boolean;
-  forced?: boolean;
   already_merged?: boolean;
   applied?: boolean | null;
   note?: string;
@@ -795,9 +794,9 @@ export interface MergePrResult {
   postmerge_error?: string;
 }
 
-export async function mergePr(number: number, force = false): Promise<MergePrResult | null> {
+export async function mergePr(number: number): Promise<MergePrResult | null> {
   try {
-    const res = await fetch('/api/updates/merge-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, force }) });
+    const res = await fetch('/api/updates/merge-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
     return await res.json();
   } catch {
     return null;
@@ -836,6 +835,27 @@ export interface RetestPrResult {
 export async function retestPr(number: number): Promise<RetestPrResult | null> {
   try {
     const res = await fetch('/api/updates/retest-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export interface UpdatePrBranchResult {
+  success: boolean;
+  number?: number;
+  branch?: string;
+  rebased?: boolean;
+  rerun?: number;
+  runs_found?: number;
+  note?: string;
+  error?: string;
+  code?: string;
+}
+
+export async function updatePrBranch(number: number): Promise<UpdatePrBranchResult | null> {
+  try {
+    const res = await fetch('/api/updates/pr-update-branch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
     return await res.json();
   } catch {
     return null;
@@ -1242,6 +1262,7 @@ export interface OtpPendingEntry {
   exp?: string;
   expired?: boolean;
   merged?: boolean;
+  approved?: boolean;
 }
 
 export interface OtpPendingDiag {
@@ -1283,6 +1304,25 @@ export interface OtpIssueResult {
 export async function issueOtp(action: string, ttl = 15): Promise<OtpIssueResult | null> {
   try {
     const res = await fetch('/api/otp/issue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ttl }) });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export interface OtpApproveResult {
+  success: boolean;
+  approved?: boolean;
+  action?: string;
+  pr?: number;
+  exp?: string;
+  error?: string;
+  code?: string;
+}
+
+export async function approveOtpAction(action: string, pr?: number): Promise<OtpApproveResult | null> {
+  try {
+    const res = await fetch('/api/otp/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, pr }) });
     return await res.json();
   } catch {
     return null;

@@ -312,6 +312,29 @@ def _rebase_pr_onto_main(remote, number, head_ref):
                 pass
 
 
+def _rerun_failed_ci_runs(branch):
+    """Rerun failed CI workflow runs on the PR head branch (gh run rerun --failed). Local repo untouched.
+    Returns (rerun_count, runs_found)."""
+    runs_raw = _gh_run(["run", "list", "--repo", _REPO_SLUG, "--branch", branch, "--limit", "10",
+                        "--json", "databaseId,status,conclusion,event,name"], timeout=20)
+    runs = []
+    if runs_raw:
+        try:
+            runs = json.loads(runs_raw)
+        except ValueError:
+            runs = []
+    bad = {"failure", "cancelled", "timed_out", "action_required", "stale", "startup_failure"}
+    targets = [r for r in runs if str(r.get("conclusion") or "").lower() in bad]
+    rerun = 0
+    for r in targets[:5]:
+        rid = r.get("databaseId")
+        if not rid:
+            continue
+        if _gh_run(["run", "rerun", str(rid), "--repo", _REPO_SLUG, "--failed"], timeout=30) is not None:
+            rerun += 1
+    return rerun, len(runs)
+
+
 def _pr_conflict_map(remote, number):
     """В temp worktree мержит PR head в свежий origin/main и возвращает
     (head_sha, base_sha, {path: conflicted text}) для неразрешимых файлов.
@@ -1770,15 +1793,14 @@ class UpdateManager:
             _git_ok(["push", remote, "main:main"], timeout=60)
             return {"success": True, "pushed": True, "head": head, "count": count}
 
-    def merge_pr(self, number, force=False):
+    def merge_pr(self, number):
         """Merge an open PR into local main and push to the official origin/main (origin-guarded at the route).
 
-        По умолчанию разрешён только merge при checks green/none; force=True пропускает проверку CI-статуса
-        (конфликты, dirty worktree и head-mismatch при этом всё равно блокируют merge)."""
+        Разрешён только merge при checks green/none (draft PR без запущенного CI — none).
+        Merge без проверок (force) удалён: красный/ожидающий CI, конфликты, dirty worktree и
+        head-mismatch всегда блокируют merge. Обновить ветку PR и перепроверить — update_pr_branch()."""
         if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
             raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
-        if not isinstance(force, bool):
-            raise UpdateError("Некорректный флаг force (ожидается bool).", "invalid_force_flag", 422)
         with _LOCK, _process_lock(), _repo_lock():
             branch, _upstream, remote, remote_branch = _branch_and_upstream()
             if branch != "main":
@@ -1809,8 +1831,8 @@ class UpdateManager:
                 raise UpdateError("PR #%d не открыт или недоступен." % number, "pr_not_open", 404)
             # Разрешаем merge при green и при none (draft PR без запущенного CI) — red/pending блокируем.
             # Push в origin/main всё равно защищён ruleset на GitHub (merge_gate/owner-bypass).
-            if not force and pr.get("checks") not in ("green", "none"):
-                raise UpdateError("PR #%d: проверки не зелёные (статус: %s) — сливать нельзя. Используйте force для слияния без проверок." % (number, pr.get("checks")), "pr_checks_not_green", 409)
+            if pr.get("checks") not in ("green", "none"):
+                raise UpdateError("PR #%d: проверки не зелёные (статус: %s) — сливать нельзя. Обновите ветку PR и дождитесь green CI (update_pr_branch)." % (number, pr.get("checks")), "pr_checks_not_green", 409)
             _git_ok(["fetch", "--no-tags", remote, "pull/%d/head" % number], timeout=60)
             sha = _git_ok(["rev-parse", "FETCH_HEAD"], timeout=10)
             expected = pr.get("sha")
@@ -1879,7 +1901,7 @@ class UpdateManager:
             except Exception as exc:
                 post["frontend_rebuilt"] = None
                 post["postmerge_error"] = str(exc)[:300]
-            return {"success": True, "merged": True, "pushed": True, "forced": bool(force), "number": number, "head": sha, "title": title, "auto_version": auto_version, **post}
+            return {"success": True, "merged": True, "pushed": True, "number": number, "head": sha, "title": title, "auto_version": auto_version, **post}
 
     def pr_conflicts(self, number):
         """Read-only (кроме fetch): список конфликтных файлов PR #N с hunk'ами ours/theirs.
@@ -2009,30 +2031,43 @@ class UpdateManager:
         branch = str(pr.get("headRefName") or "").strip()
         if not branch:
             raise UpdateError("У PR #%d нет head-ветки." % number, "pr_no_branch", 409)
-        runs_raw = _gh_run(["run", "list", "--repo", _REPO_SLUG, "--branch", branch, "--limit", "10",
-                            "--json", "databaseId,status,conclusion,event,name"], timeout=20)
-        runs = []
-        if runs_raw:
-            try:
-                runs = json.loads(runs_raw)
-            except ValueError:
-                runs = []
-        bad = {"failure", "cancelled", "timed_out", "action_required", "stale", "startup_failure"}
-        targets = [r for r in runs if str(r.get("conclusion") or "").lower() in bad]
-        rerun = 0
-        for r in targets[:5]:
-            rid = r.get("databaseId")
-            if not rid:
-                continue
-            if _gh_run(["run", "rerun", str(rid), "--repo", _REPO_SLUG, "--failed"], timeout=30) is not None:
-                rerun += 1
+        rerun, runs_found = _rerun_failed_ci_runs(branch)
         if rerun:
             note = "Перезапущено CI-run'ов: %d (ветка %s)" % (rerun, branch)
-        elif runs:
+        elif runs_found:
             note = "Нет упавших CI-run'ов на ветке %s — ретестить нечего." % branch
         else:
             note = "На ветке %s нет запусков CI (возможно, draft-PR без CI) — ретестить нечего." % branch
-        return {"success": True, "number": number, "branch": branch, "rerun": rerun, "runs_found": len(runs), "note": note}
+        return {"success": True, "number": number, "branch": branch, "rerun": rerun, "runs_found": runs_found, "note": note}
+
+    def update_pr_branch(self, number):
+        """Rebase PR head branch onto fresh origin/main (temp worktree, push back) and rerun failed CI runs.
+        Local checkout untouched; never merges — only updates the branch so CI can go green."""
+        if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
+            raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
+        view = _gh_run(["pr", "view", str(number), "--repo", _REPO_SLUG, "--json", "headRefName,state"], timeout=20)
+        if not view:
+            raise UpdateError("PR #%d не найден через gh." % number, "pr_not_found", 404)
+        try:
+            pr = json.loads(view)
+        except ValueError:
+            raise UpdateError("gh вернул не JSON для PR #%d." % number, "gh_bad_json", 502)
+        if str(pr.get("state") or "").upper() != "OPEN":
+            raise UpdateError("PR #%d не open (state=%s) — обновлять ветку нельзя." % (number, pr.get("state")), "pr_not_open", 409)
+        branch = str(pr.get("headRefName") or "").strip()
+        if not branch:
+            raise UpdateError("У PR #%d нет head-ветки." % number, "pr_no_branch", 409)
+        rebased = _rebase_pr_onto_main("origin", number, branch)
+        rerun, runs_found = _rerun_failed_ci_runs(branch)
+        if rebased and rerun:
+            note = "Ветка %s ребейзнута на свежий main, перезапущено CI-run'ов: %d — ждите green" % (branch, rerun)
+        elif rebased:
+            note = "Ветка %s ребейзнута на свежий main — CI перезапустится сам" % branch
+        elif rerun:
+            note = "Перезапущено CI-run'ов: %d (ветка %s уже свежая)" % (rerun, branch)
+        else:
+            note = "Ветка %s уже свежая, упавших CI-run'ов нет" % branch
+        return {"success": True, "number": number, "branch": branch, "rebased": rebased, "rerun": rerun, "runs_found": runs_found, "note": note}
 
     def versions(self, refresh_remote=False, force_prs=False):
         """Read local version facts without waiting for the update operation lock.
