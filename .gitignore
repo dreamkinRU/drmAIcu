@@ -56,6 +56,7 @@ restart.flag
 # === Plugin System runtime (secrets, registry, journal) ===
 data/plugins/
 data/updater/
+data/ui_build.json
 # === MCP runtime (lane3 MCP + lane13 MCP2): конфиг внешних MCP-серверов (envelope, ссылки на секреты — не значения) не коммитить; в git только каталог data/mcp/README.md ===
 data/mcp/servers.json
 data/mcp/*.tmp
