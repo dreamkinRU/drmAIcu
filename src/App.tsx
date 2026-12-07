@@ -20,7 +20,8 @@ import TabLayout from './components/layout/TabLayout';
 import { usePrefs } from './utils/prefs';
 import { footerHeightPx } from './utils/layout';
 import { canMergePr } from './components/tabs/updatePresentation';
-import { useVersionWatch } from './hooks/useVersionWatch';
+import { useVersionWatch, type VersionWatch } from './hooks/useVersionWatch';
+import { useNow } from './hooks/useNow';
 import { t } from './i18n';
 import { mergePrError } from './components/updates/mergeError';
 import ConsoleTab from './components/tabs/ConsoleTab';
@@ -48,6 +49,31 @@ import SandboxTab from './components/tabs/SandboxTab';
 import { usePlugins } from './hooks/usePlugins';
 import { useSkills } from './hooks/useSkills';
 import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
+
+function UpdateAvailableToast({ watch, footerH, versionTag }: { watch: VersionWatch; footerH: number; versionTag: string | null }) {
+  const now = useNow(1000);
+  const checkFrac = watch.lastCheckAt ? Math.min(1, Math.max(0, (now - watch.lastCheckAt) / watch.pollIntervalMs)) : 0;
+  return (
+    <div className="fixed right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 }}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-sm font-bold text-amber-300">⬇ {t('toast.newVersion')}: v{watch.toastVersion}#{watch.versions?.last_pr?.remote ?? 'manual'}</div>
+        <button type="button" onClick={watch.dismissToast} className="text-gray-500 hover:text-white text-sm leading-none">✕</button>
+      </div>
+      <p className="text-xs text-gray-400">GitHub origin/main · {t('shell.actual')}: v{versionTag ?? '…'}. Обновление применяется только по вашей команде.</p>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={watch.dismissToast} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
+          {t('toast.close')}
+        </button>
+        <button type="button" onClick={watch.openUpdates} data-testid="toast-open-updates" className="relative px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
+          <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" className="absolute -inset-[2px] w-[calc(100%+4px)] h-[calc(100%+4px)] pointer-events-none">
+            <rect x="1" y="1" width="98" height="98" rx="9" stroke="#fbbf24" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.round(checkFrac * 100)} 100`} />
+          </svg>
+          <span className="relative">{t('toast.openUpdates')}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>(() => {
@@ -140,12 +166,6 @@ export default function App() {
   const seenPatchFilesRef = useRef<Set<string>>(new Set());
   const returnTabRef = useRef<TabId | null>(null);
   const versionWatch = useVersionWatch(setActiveTab, activeTab);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);  // было 200ms: 5 перерисовок App/сек ради дуги прогресса
-    return () => window.clearInterval(id);
-  }, []);
-  const checkFrac = versionWatch.lastCheckAt ? Math.min(1, Math.max(0, (now - versionWatch.lastCheckAt) / versionWatch.pollIntervalMs)) : 0;
   const prMergeFailed = !!(versionWatch.mergeResult && !versionWatch.mergeResult.success);
   const prefs = usePrefs();
   const footerH = footerHeightPx(prefs.blocks);
@@ -630,24 +650,7 @@ export default function App() {
       )}
 
       {versionWatch.toastVersion && (
-        <div className="fixed right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 }}>
-          <div className="flex items-start justify-between gap-2">
-            <div className="text-sm font-bold text-amber-300">⬇ {t('toast.newVersion')}: v{versionWatch.toastVersion} #{versionWatch.versions?.last_pr?.remote ?? 'manual'}</div>
-            <button type="button" onClick={versionWatch.dismissToast} className="text-gray-500 hover:text-white text-sm leading-none">✕</button>
-          </div>
-          <p className="text-xs text-gray-400">GitHub origin/main · {t('shell.actual')}: v{versionTag ?? '…'}. Обновление применяется только по вашей команде.</p>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={versionWatch.dismissToast} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
-              {t('toast.close')}
-            </button>
-            <button type="button" onClick={versionWatch.openUpdates} data-testid="toast-open-updates" className="relative px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
-              <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" className="absolute -inset-[2px] w-[calc(100%+4px)] h-[calc(100%+4px)] pointer-events-none">
-                <rect x="1" y="1" width="98" height="98" rx="9" stroke="#fbbf24" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.round(checkFrac * 100)} 100`} />
-              </svg>
-              <span className="relative">{t('toast.openUpdates')}</span>
-            </button>
-          </div>
-        </div>
+        <UpdateAvailableToast watch={versionWatch} footerH={footerH} versionTag={versionTag} />
       )}
 
       <BuildToast />

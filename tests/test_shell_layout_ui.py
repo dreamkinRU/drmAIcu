@@ -516,3 +516,12 @@ def test_system_resources_no_subprocess_on_fast_path():
     assert "psutil.net_io_counters()" in src
     assert "psutil.boot_time()" in src
     assert "_VRAM_USED_TTL" in src
+
+
+def test_app_has_no_global_1s_rerender_timer():
+    # 1-секундный тик дуги прогресса живёт в UpdateAvailableToast (useNow), не в App:
+    # ежесекундный setNow на уровне App перерисовывал всё дерево.
+    app = _read("src/App.tsx")
+    assert "useNow(1000)" in app and "setNow(Date.now()), 1000" not in app
+    assert "UpdateAvailableToast" in app
+    assert "function useNow" in _read("src/hooks/useNow.ts")
