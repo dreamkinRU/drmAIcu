@@ -501,6 +501,42 @@ def test_prs_via_gh_parses_dates_and_areas(monkeypatch):
     assert pr["areas"] == ["backend", "frontend"]
 
 
+
+def test_prs_via_gh_checks_call_has_no_limit_flag(monkeypatch):
+    # gh pr checks не поддерживает --limit: с ним команда падает (unknown flag),
+    # _gh_run молча вернул бы None и checks навсегда остался бы "none" (issue #368-like regression).
+    calls = []
+    def gh(args, timeout=20):
+        calls.append(list(args))
+        if args[0] == "pr" and args[1] == "list":
+            return '[{"number": 7, "title": "t", "headRefName": "b", "url": "u", "headRefOid": "' + "c" * 40 + '"}]'
+        if args[1] == "checks":
+            # gh 2.x отдаёт pass/fail/skipping; нормализуем в success/failure/neutral
+            return '[{"name": "ci", "bucket": "pass"}, {"name": "lint", "bucket": "fail"}]'
+        if args[1] == "view":
+            return '{"createdAt": "2026-11-30T10:00:00Z", "updatedAt": "2026-12-01T12:00:00Z", "files": []}'
+        return None
+    monkeypatch.setattr(updater, "_gh_run", gh)
+    prs = updater._prs_via_gh()
+    checks_calls = [c for c in calls if c[:2] == ["pr", "checks"]]
+    assert checks_calls, "gh pr checks must be called"
+    assert all("--limit" not in c for c in checks_calls), "gh pr checks must not use unsupported --limit flag"
+    pr = prs[0]
+    assert pr["checks"] == "red"  # fail -> failure -> red
+    assert {c["bucket"] for c in pr["checks_list"]} == {"success", "failure"}
+
+
+def test_pr_status_from_checks_bucket_aliases():
+    f = updater._pr_status_from_checks
+    assert f([]) == "none"
+    assert f([("ci", "pass")]) == "green"
+    assert f([("ci", "success"), ("lint", "skipping")]) == "green"
+    assert f([("ci", "fail")]) == "red"
+    assert f([("ci", "failure")]) == "red"
+    assert f([("ci", "in_progress")]) == "pending"
+    assert f([("ci", "weird-unknown")]) == "pending"
+
+
 def test_behind_commits_parsed_into_versions(monkeypatch):
     monkeypatch.setattr(updater, "_branch_and_upstream", lambda: ("main", "origin/main", "origin", "main"))
     monkeypatch.setattr(updater, "_validate_official_remote", lambda remote: None)
