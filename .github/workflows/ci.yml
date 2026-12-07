@@ -28,6 +28,8 @@ jobs:
   # полный suite — в nightly (schedule выше) или по label `full-ci` на PR.
   change-scope:
     name: Change scope (CI-03 path-filter)
+    # Phase 2.3 (main-green): на прямом push в main тяжёлые джобы не нужны — там только main-health smoke
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: windows-latest
     outputs:
       mode: ${{ steps.scope.outputs.mode }}
@@ -94,6 +96,7 @@ jobs:
   # Ключ кэша = hash(requirements.txt + ci-constraints.txt); фолбэк в шардах — обычный pip install при miss.
   engine-env:
     name: Prepare python deps (shared shard env)
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -115,6 +118,7 @@ jobs:
     # Full suite разбит на 10 равномерных шарда (issue #241): windows-раннер присылает SIGINT ~через 5 минут,
     # целый suite не успевает — каждый шард (~148 из 1480 тестов) укладывается в лимит по времени.
     name: Patch engine (pytest) — ${{ matrix.os }} — shard ${{ matrix.shard }}/${{ needs.change-scope.outputs.shard_total }} — ${{ needs.change-scope.outputs.mode }}
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     needs: [change-scope, engine-env]
     strategy:
       fail-fast: false
@@ -163,7 +167,7 @@ jobs:
         if: needs.change-scope.outputs.mode == 'frontend'
         run: python -m pytest tests/test_shell_layout_ui.py tests/test_agents_ui.py tests/test_failover_ui.py tests/test_sandbox_ui.py tests/test_docs_hygiene.py tests/test_docs_api.py tests/test_docs_version_sync.py tests/test_dod_audit.py -v
       - name: Run tests (shard ${{ matrix.shard }}/${{ needs.change-scope.outputs.shard_total }} — precomputed file list)
-        if: needs.change-scope.outputs.mode == 'full'
+        if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.change-scope.outputs.mode == 'full'
         run: python -m pytest ${{ matrix.files }} -v
 
   # CI-02 (R-028): интеграционные/e2e API-тесты. Slim-deps без nicegui: сам тест собирает
@@ -171,7 +175,7 @@ jobs:
   integration:
     name: Integration (pytest) — ${{ matrix.os }}
     needs: change-scope
-    if: needs.change-scope.outputs.mode == 'full'
+    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.change-scope.outputs.mode == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -195,7 +199,7 @@ jobs:
   e2e-regression:
     name: E2E regression pack (R-174)
     needs: change-scope
-    if: needs.change-scope.outputs.mode == 'full'
+    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.change-scope.outputs.mode == 'full'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -212,6 +216,7 @@ jobs:
   # OPS-01 (R-030): smoke-скрипт на реальной Windows-машине. CI только парсит его (dry), без запуска.
   ops-smoke-parse:
     name: OPS-01 smoke script parse (no run)
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -249,6 +254,7 @@ jobs:
 
   frontend:
     name: Frontend (typecheck + build)
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -281,3 +287,24 @@ jobs:
         run: git fetch origin ${{ github.base_ref }} --depth=1
       - name: Check anchors
         run: python scripts/check_pr_anchors.py origin/${{ github.base_ref }}
+
+  # Phase 2.3 (main-green signal): прямой push в main — лёгкий smoke вместо полных шардов.
+  # Раньше все тяжёлые джобы падали на гейте branch-not-main (прямой push запрещён by design),
+  # сжигая минуты раннера и делая красный badge на main бессмысленным. Теперь push в main = зелёный smoke.
+  main-health:
+    name: Main health (push smoke)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Deps (smoke only)
+        run: python -m pip install "--only-binary=:all:" -c ci-constraints.txt pytest pyflakes
+      - name: Skill gates (file-only; repo-status/branch-not-main на main-push by design)
+        run: python scripts/skill_gate.py --skills ui-contracts
+      - name: Smoke tests
+        run: python -m pytest tests/test_docs_hygiene.py tests/test_shell_layout_ui.py tests/test_docs_version_sync.py tests/test_ci_gate.py -v
