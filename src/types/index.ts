@@ -3719,6 +3719,25 @@ export interface QuotaResetResponse {
 // lane51 R-179 (issue #200, §9.4): OBS-DASHBOARD — read-only GET /api/obs/summary (append-only)
 export type ObsSummaryStatus = 'OK' | 'DEGRADED' | 'UNAVAILABLE';
 
+export interface ObsAlert {
+  name: string;
+  metric: string;
+  op: string;
+  threshold: number;
+  value: number;
+  severity: 'info' | 'warn' | 'critical';
+}
+
+export interface ObsAlertsResponse {
+  success: boolean;
+  ok?: boolean;
+  active?: ObsAlert[];
+  checked?: number;
+  at?: number;
+  rules?: unknown[];
+  error?: string;
+}
+
 export interface ObsSummaryMetric {
   metric: string;
   value: number | null;
