@@ -1,3 +1,4 @@
+import { session } from '../utils/storage';
 import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult, UpdateVersions, MemoryExportResponse, MemoryForgetResponse, MemoryImportResponse, MemoryProfileWriteResponse, MemoryProfilesResponse, PrConflictsResult, PrFileResolution, ResolvePrResult, ProvidersAvailability } from '../types';
 
 // ============================================================================
@@ -916,13 +917,29 @@ export async function fetchProvidersAvailability(): Promise<ProvidersAvailabilit
   }
 }
 
+const VERSIONS_ETAG_KEY = 'drmUpdateVersionsEtag';
+
 export async function fetchUpdateVersions(forcePrs = false): Promise<UpdateVersions | null> {
   try {
     const { getPrefs } = await import('../utils/prefs');
     const url = forcePrs ? '/api/updates/versions?force_prs=1' : '/api/updates/versions';
-    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(getPrefs().versionsFetchTimeoutSec * 1000) });
+    const etag = forcePrs ? null : session.get(VERSIONS_ETAG_KEY);
+    const res = await fetch(url, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(getPrefs().versionsFetchTimeoutSec * 1000),
+      headers: etag ? { 'If-None-Match': etag } : {},
+    });
+    if (res.status === 304) {
+      const cached = session.get(VERSIONS_ETAG_KEY + ':data');
+      return cached ? (JSON.parse(cached) as UpdateVersions) : null;
+    }
     if (!res.ok) return null;
     const data = (await res.json()) as UpdateVersionsPayload;
+    const freshEtag = res.headers.get('ETag');
+    if (data.versions && freshEtag) {
+      session.set(VERSIONS_ETAG_KEY, freshEtag);
+      session.set(VERSIONS_ETAG_KEY + ':data', JSON.stringify(data.versions));
+    }
     return data.versions ?? null;
   } catch {
     return null;

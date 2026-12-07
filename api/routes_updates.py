@@ -4,10 +4,12 @@ import ipaddress
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from core.updater.manager import UpdateError, manager, get_updater_settings, set_updater_settings
+import json
+
+from core.updater.manager import UpdateError, manager, get_updater_settings, set_updater_settings, _etag_matches
 
 router = APIRouter()
 
@@ -73,7 +75,13 @@ def update_versions(request: Request):
         _check_local_browser_request(request, require_origin=False)
         force_prs = request.query_params.get("force_prs") in ("1", "true", "yes")
         manager.ensure_versions_poller()
-        return JSONResponse(manager.versions(refresh_remote=True, force_prs=force_prs), headers={"Cache-Control": "no-store"})
+        if not force_prs:
+            rev, payload = manager.versions_snapshot()
+            etag = '"v%d"' % rev
+            if _etag_matches(request.headers.get("if-none-match", ""), etag):
+                return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-store"})
+            return JSONResponse(payload, headers={"ETag": etag, "Cache-Control": "no-store"})
+        return JSONResponse(manager.versions(refresh_remote=True, force_prs=True), headers={"Cache-Control": "no-store"})
     except Exception as exc:
         return _error(exc)
 
