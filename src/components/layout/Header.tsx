@@ -234,7 +234,8 @@ export default function Header(props: HeaderProps) {
                   className="h-6 w-6 rounded-md border border-gray-700 bg-gray-800/70 text-[10px] font-bold text-gray-400 hover:text-red-300 hover:border-red-500/50"
                 >✕</button>
               )}
-            </span></EditWrap>
+            </span>
+          )}</EditWrap>
         </div>
       </div>
     </header>
