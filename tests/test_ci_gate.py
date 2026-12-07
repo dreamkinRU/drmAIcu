@@ -39,7 +39,7 @@ def test_integration_job_runs_e2e_on_windows_with_slim_deps():
 def test_engine_job_has_adaptive_docs_only_gate_and_full_suite():
     text = _ci_text()
     engine = _job_block(text, 'engine')
-    assert 'needs: change-scope' in engine
+    assert re.search(r'needs:\s*(\[[^\]]*)?change-scope', engine), 'engine должен need-ить change-scope'
     assert "needs.change-scope.outputs.mode == 'docs-only'" in engine, 'docs-only step (path-filter) missing'
     assert "needs.change-scope.outputs.mode == 'frontend'" in engine, 'frontend-only step (path-filter) missing'
     assert 'tests/test_shell_layout_ui.py' in engine
