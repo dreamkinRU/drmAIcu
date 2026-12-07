@@ -32,6 +32,7 @@ config.json
 *.log
 report.txt
 diag.bat
+gate-report.json
 !patch_system.txt
 
 # === Ëîêàëüíûå áýêàïû è àðõèâû (íå íóæíû â Git) ===
