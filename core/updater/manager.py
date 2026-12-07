@@ -42,9 +42,66 @@ _PR_MIN_INTERVAL = 30.0
 _CHECKS_CACHE = {}  # head sha -> {"checks": [(name, bucket)], "ts": monotonic, "pending": bool}
 _CHECKS_DONE_TTL = 60.0
 _CHECKS_PENDING_TTL = 15.0
-_VERSIONS_SNAPSHOT = {"data": None, "ts": 0.0, "busy": False}
+_VERSIONS_SNAPSHOT = {"data": None, "ts": 0.0, "busy": False, "rev": 0, "consumer_ts": 0.0}
 _VERSIONS_SNAPSHOT_LOCK = threading.Lock()
 _VERSIONS_SNAPSHOT_TTL = 3.0
+_VERSIONS_POLL_INTERVAL = 5.0
+_VERSIONS_POLLER_IDLE_AFTER = 60.0
+_POLLER_START_LOCK = threading.Lock()
+_POLLER_THREAD = None
+
+
+def _snapshot_ttl():
+    """TTL снапшота: пока фоновый поллер жив, он — единственный писатель, и TTL
+    растягивается на интервал поллера (каждый GET читает готовый словарь)."""
+    thread = _POLLER_THREAD
+    if thread is not None and thread.is_alive():
+        return max(_VERSIONS_SNAPSHOT_TTL, _VERSIONS_POLL_INTERVAL + 1.0)
+    return _VERSIONS_SNAPSHOT_TTL
+
+
+def _versions_poller_tick():
+    """Один тик фонового поллера: пересчитывает снапшот только пока есть живые
+    потребители UI; без них (local-first простое) — ноль работы."""
+    now = time.monotonic()
+    with _VERSIONS_SNAPSHOT_LOCK:
+        snap = _VERSIONS_SNAPSHOT
+        if snap["busy"]:
+            return
+        if not snap["consumer_ts"] or (now - snap["consumer_ts"]) > _VERSIONS_POLLER_IDLE_AFTER:
+            return
+        snap["busy"] = True
+    try:
+        result = manager._versions_uncached(refresh_remote=True, force_prs=False)
+    except Exception:
+        with _VERSIONS_SNAPSHOT_LOCK:
+            _VERSIONS_SNAPSHOT["busy"] = False
+        return
+    _store_versions_snapshot(result)
+
+
+def _versions_poller_loop():
+    while True:
+        time.sleep(_VERSIONS_POLL_INTERVAL)
+        try:
+            _versions_poller_tick()
+        except Exception:
+            pass
+
+
+def ensure_versions_poller():
+    """Ленивый старт daemon-поллера (идемпотентно); помечает активного потребителя."""
+    global _POLLER_THREAD
+    with _VERSIONS_SNAPSHOT_LOCK:
+        _VERSIONS_SNAPSHOT["consumer_ts"] = time.monotonic()
+    if _POLLER_THREAD is not None and _POLLER_THREAD.is_alive():
+        return
+    with _POLLER_START_LOCK:
+        if _POLLER_THREAD is not None and _POLLER_THREAD.is_alive():
+            return
+        thread = threading.Thread(target=_versions_poller_loop, name="versions-poller", daemon=True)
+        _POLLER_THREAD = thread
+        thread.start()
 
 
 def _store_versions_snapshot(result):
@@ -1987,8 +2044,9 @@ class UpdateManager:
         now = time.monotonic()
         with _VERSIONS_SNAPSHOT_LOCK:
             snap = _VERSIONS_SNAPSHOT
+            snap["consumer_ts"] = now
             if snap["data"] is not None:
-                if (now - snap["ts"]) < _VERSIONS_SNAPSHOT_TTL:
+                if (now - snap["ts"]) < _snapshot_ttl():
                     return copy.deepcopy(snap["data"])
                 if snap["busy"]:
                     return copy.deepcopy(snap["data"])
@@ -2001,6 +2059,26 @@ class UpdateManager:
             raise
         _store_versions_snapshot(result)
         return copy.deepcopy(result)
+
+    def versions_snapshot(self):
+        """Атомарная пара (rev, deepcopy данных) для GET /api/updates/versions:
+        при живом поллере это O(1)-чтение; иначе ленивое вычисление с записью."""
+        now = time.monotonic()
+        with _VERSIONS_SNAPSHOT_LOCK:
+            snap = _VERSIONS_SNAPSHOT
+            snap["consumer_ts"] = now
+            if snap["data"] is not None and (now - snap["ts"]) < _snapshot_ttl():
+                return int(snap["rev"]), copy.deepcopy(snap["data"])
+        self.versions(refresh_remote=True, force_prs=False)
+        with _VERSIONS_SNAPSHOT_LOCK:
+            snap = _VERSIONS_SNAPSHOT
+            if snap["data"] is None:
+                raise UpdateError("versions snapshot unavailable", "snapshot_unavailable", 503)
+            return int(snap["rev"]), copy.deepcopy(snap["data"])
+
+    def versions_snapshot_rev(self):
+        """Дешёвое чтение rev снапшота для SSE-ленты (без вычислений и deepcopy)."""
+        return _versions_snapshot_rev()
 
     def _versions_uncached(self, refresh_remote=False, force_prs=False):
         if refresh_remote:

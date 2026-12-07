@@ -72,6 +72,7 @@ def update_versions(request: Request):
     try:
         _check_local_browser_request(request, require_origin=False)
         force_prs = request.query_params.get("force_prs") in ("1", "true", "yes")
+        manager.ensure_versions_poller()
         return JSONResponse(manager.versions(refresh_remote=True, force_prs=force_prs), headers={"Cache-Control": "no-store"})
     except Exception as exc:
         return _error(exc)

@@ -884,3 +884,58 @@ def test_github_head_sha_failure_falls_back(monkeypatch):
         raise OSError("offline")
     monkeypatch.setattr(updater.urllib.request, "urlopen", fake_urlopen)
     assert updater._github_head_sha("main") is None
+
+
+def test_versions_poller_tick_updates_snapshot_and_rev(monkeypatch):
+    updater._VERSIONS_SNAPSHOT.update({"data": None, "ts": 0.0, "busy": False, "rev": 0, "consumer_ts": time.monotonic()})
+    payloads = [{"n": 1}, {"n": 1}, {"n": 2}]
+    seen = []
+    def fake_uncached(refresh_remote=False, force_prs=False):
+        seen.append(1)
+        return payloads[min(len(seen) - 1, len(payloads) - 1)]
+    monkeypatch.setattr(updater.manager, "_versions_uncached", fake_uncached)
+    updater._versions_poller_tick()
+    assert updater._versions_snapshot_rev() == 1
+    updater._versions_poller_tick()
+    assert updater._versions_snapshot_rev() == 1, "identical payload must not bump rev"
+    updater._versions_poller_tick()
+    assert updater._versions_snapshot_rev() == 2, "changed payload must bump rev"
+    assert updater._VERSIONS_SNAPSHOT["data"] == {"n": 2}
+
+
+def test_versions_poller_tick_skips_without_consumers(monkeypatch):
+    updater._VERSIONS_SNAPSHOT.update({"data": None, "ts": 0.0, "busy": False, "rev": 0, "consumer_ts": 0.0})
+    def boom(refresh_remote=False, force_prs=False):
+        raise AssertionError("idle poller must not compute")
+    monkeypatch.setattr(updater.manager, "_versions_uncached", boom)
+    updater._versions_poller_tick()
+    assert updater._VERSIONS_SNAPSHOT["data"] is None
+
+
+def test_versions_poller_tick_skips_when_busy(monkeypatch):
+    updater._VERSIONS_SNAPSHOT.update({"data": None, "ts": 0.0, "busy": True, "rev": 0, "consumer_ts": time.monotonic()})
+    def boom(refresh_remote=False, force_prs=False):
+        raise AssertionError("busy snapshot must not be recomputed by poller")
+    monkeypatch.setattr(updater.manager, "_versions_uncached", boom)
+    updater._versions_poller_tick()
+    assert updater._VERSIONS_SNAPSHOT["busy"] is True, "busy flag must stay owned by the in-flight computation"
+
+
+def test_ensure_versions_poller_idempotent(monkeypatch):
+    created = []
+    class FakeThread:
+        def __init__(self, target=None, name=None, daemon=None):
+            created.append(1)
+            self._alive = True
+        def is_alive(self):
+            return self._alive
+        def start(self):
+            pass
+    monkeypatch.setattr(updater.threading, "Thread", FakeThread)
+    updater._POLLER_THREAD = None
+    try:
+        updater.ensure_versions_poller()
+        updater.ensure_versions_poller()
+        assert len(created) == 1, "poller thread must start exactly once"
+    finally:
+        updater._POLLER_THREAD = None
