@@ -591,6 +591,56 @@ def _http_json(url, timeout=12):
         return json.load(response)
 
 
+_GH_TOKEN_CACHE = {"value": None, "ts": 0.0}
+_GH_TOKEN_TTL = 600.0
+_GITHUB_ETAGS = {}  # remote_branch -> ETag последнего 200-ответа
+
+
+def _github_token():
+    """Токен для REST-пробника из 'gh auth token' (кэш 10 мин); None -> анонимный режим.
+    Значение никогда не логируется."""
+    now = time.monotonic()
+    if _GH_TOKEN_CACHE["value"] is not None and (now - _GH_TOKEN_CACHE["ts"]) < _GH_TOKEN_TTL:
+        return _GH_TOKEN_CACHE["value"]
+    raw = _gh_run(["auth", "token"])
+    token = raw.strip() if raw and raw.strip() else None
+    _GH_TOKEN_CACHE.update({"value": token, "ts": now})
+    return token
+
+
+def _github_head_sha(remote_branch):
+    """Conditional REST probe ветки: If-None-Match/ETag, 304 не расходует rate limit GitHub.
+    'unchanged' -> HEAD не двигался; sha -> сдвинулся; None -> пробник недоступен
+    (нет сети/лимит исчерпан) — вызывающий уходит в ls-remote (git-протокол, вне лимитов)."""
+    url = "https://api.github.com/repos/%s/commits/%s" % (_REPO_SLUG, remote_branch)
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "drmAIcu-local-updater",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    etag = _GITHUB_ETAGS.get(remote_branch)
+    if etag:
+        headers["If-None-Match"] = etag
+    token = _github_token()
+    if token:
+        headers["Authorization"] = "Bearer %s" % token
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            new_etag = response.headers.get("ETag")
+            payload = json.load(response)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 304:
+            return "unchanged"
+        return None
+    except (OSError, ValueError):
+        return None
+    if new_etag:
+        _GITHUB_ETAGS[remote_branch] = new_etag
+    sha = payload.get("sha") if isinstance(payload, dict) else None
+    return sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40,64}", sha) else None
+
+
 _BUCKET_ALIASES = {
     "success": "success", "pass": "success",
     "failure": "failure", "fail": "failure",
@@ -1602,8 +1652,10 @@ class UpdateManager:
             return {"success": True, "progress": {}}
 
     def refresh_remote(self, min_interval=5.0):
-        """Auto-check network probe for the polled /api/updates/versions: cheap ls-remote,
-        fetch only when the upstream head moved. Throttled + busy-guarded; never raises."""
+        """Auto-check network probe for the polled /api/updates/versions: conditional REST
+        probe (ETag/304, не расходует rate limit), fallback на ls-remote (git-протокол,
+        вне лимитов REST). Fetch only when the upstream head moved. Throttled + busy-guarded;
+        never raises."""
         now = time.monotonic()
         with _REMOTE_REFRESH_LOCK:
             if _REMOTE_REFRESH["busy"] or (now - _REMOTE_REFRESH["ts"]) < min_interval:
@@ -1614,9 +1666,16 @@ class UpdateManager:
             _validate_official_remote(remote)
             head_ref = "refs/heads/%s" % remote_branch
             track_ref = "refs/remotes/%s/%s" % (remote, remote_branch)
-            out = _git_ok(["ls-remote", remote, head_ref], timeout=8)
-            parts = out.split()
-            remote_sha = parts[0] if parts else None
+            probe = _github_head_sha(remote_branch)
+            if probe == "unchanged":
+                _REMOTE_REFRESH["ts"] = time.monotonic()
+                return False
+            if probe:
+                remote_sha = probe
+            else:
+                out = _git_ok(["ls-remote", remote, head_ref], timeout=8)
+                parts = out.split()
+                remote_sha = parts[0] if parts else None
             if not remote_sha:
                 return False
             try:
