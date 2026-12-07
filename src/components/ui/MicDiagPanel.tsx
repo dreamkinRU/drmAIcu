@@ -1,13 +1,37 @@
 import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
-import { fetchMicPower, type MicPowerState } from '../../services/api';
+import { fetchMicPower, setMicPowerMuted, type MicPowerState } from '../../services/api';
 import { loadMicDiag, type MicDiagSnapshot } from '../../utils/micDiag';
+import { isMicMuted, setMicMuted } from '../../utils/micMute';
 
 const DIAG_KEY = 'drmMicDiag';
 
 export default function MicDiagPanel() {
   const [power, setPower] = useState<MicPowerState | null>(null);
   const [diag, setDiag] = useState<MicDiagSnapshot | null>(() => loadMicDiag());
+  const [muted, setMuted] = useState<boolean>(() => isMicMuted());
+  const [devBusy, setDevBusy] = useState(false);
+  const [devMsg, setDevMsg] = useState('');
+
+  // Полное отключение микрофона на уровне устройства (PnP/диспетчер задач) — отдельная фича:
+  // POST /api/system/mic-mute, требует admin (UAC) или вернёт partial/reboot_required.
+  const onToggleDevice = async () => {
+    if (devBusy) return;
+    setDevBusy(true);
+    setDevMsg('');
+    const next = !muted;
+    const res = await setMicPowerMuted(next);
+    setMicMuted(next);
+    setMuted(next);
+    setDevBusy(false);
+    if (res && res.success) {
+      setDevMsg(next ? t('diag.mic.deviceDisabled') : t('diag.mic.deviceEnabled'));
+    } else {
+      const code = (res as Record<string, unknown> | null)?.code;
+      setDevMsg(`✗ ${t('diag.mic.deviceFailed')} ${code ? `(${String(code)})` : ''}`);
+    }
+    void fetchMicPower().then(st => { if (st) setPower(st); });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -69,6 +93,20 @@ export default function MicDiagPanel() {
       ) : (
         <p className="text-xs text-gray-500">{t('diag.mic.none')}</p>
       )}
+      <div className="mt-3 flex items-center gap-2 flex-wrap">
+        <button type="button" data-testid="mic-device-disable" onClick={() => void onToggleDevice()}
+          disabled={devBusy || !power?.supported}
+          title={t('diag.mic.deviceHint')}
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap disabled:opacity-40 ${
+            muted
+              ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+              : 'border-red-500/60 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+          }`}
+        >
+          {devBusy ? '…' : muted ? `⏻ ${t('diag.mic.deviceEnable')}` : `⏻ ${t('diag.mic.deviceDisable')}`}
+        </button>
+        {devMsg && <span className={`text-[11px] font-mono ${devMsg.startsWith('✗') ? 'text-red-300' : 'text-emerald-300'}`}>{devMsg}</span>}
+      </div>
     </section>
   );
 }
