@@ -85,6 +85,19 @@ def test_shard_matrix_script_balances_and_covers_all_test_files():
     assert max(loads) - min(loads) <= max(loads) // len(groups) + 1, 'баланс по числу тестов разъехался'
 
 
+def test_bench_nightly_workflow_local_only():
+    # Phase 2.2: bench-nightly — nightly + dispatch, windows, local-only модель, без облака
+    path = os.path.join(ROOT, '.github', 'workflows', 'bench-nightly.yml')
+    assert os.path.isfile(path), 'bench-nightly.yml missing'
+    text = io.open(path, encoding='utf-8', newline='').read().replace('\r\n', '\n')
+    assert re.search(r'(?m)^\s*-\s*cron:\s*.\S+', text), 'nightly cron missing'
+    assert 'workflow_dispatch' in text
+    assert 'windows-latest' in text and 'ubuntu-latest' not in text
+    assert 'python -m core.vibe.bench --run' in text
+    assert 'BENCH_MODEL' in text and 'ollama pull' in text
+    assert 'cloud' not in text.lower().replace('no-cloud', '').replace('без облака', '').replace('local-only', ''), 'bench должен быть local-only'
+
+
 def test_nightly_schedule_triggers_full_gate():
     text = _ci_text()
     assert 'workflow_dispatch' in text
