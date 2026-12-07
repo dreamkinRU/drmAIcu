@@ -223,12 +223,14 @@ export default function UpdateMasterPanel({
     border: string,
     children: React.ReactNode,
   ) => (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       data-testid={testId}
       onClick={() => toggle(key)}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(key); } }}
       aria-expanded={open[key]}
-      className={`rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
+      className={`flex h-full cursor-pointer flex-col rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
         open[key] ? border : 'border-gray-800 hover:border-gray-600'
       }`}
     >
@@ -237,8 +239,8 @@ export default function UpdateMasterPanel({
         <span className={`${accent} text-[10px] transition-transform ${open[key] ? 'rotate-90' : ''}`}>▸</span>
       </div>
       <div className={`mt-1 text-2xl font-bold ${accent}`}>{count}</div>
-      {open[key] && <div className="mt-2">{children}</div>}
-    </button>
+      {open[key] && <div className="mt-2 min-h-0 flex-1">{children}</div>}
+    </div>
   );
 
   const branchesRow = (b: BranchRow) => (
@@ -251,7 +253,7 @@ export default function UpdateMasterPanel({
         </td>
       )}
       {vis(prefs, 'master', 'branchAhead') && <td className="py-1.5 pr-2 font-mono text-[11px] text-amber-300 whitespace-nowrap">{b.ahead ?? 0}</td>}
-      {vis(prefs, 'master', 'branchName') && <td className="py-1.5 pr-2 font-mono text-[11px] text-gray-400 max-w-[220px] truncate" title={b.branch}>{b.branch}</td>}
+      {vis(prefs, 'master', 'branchName') && <td className="py-1.5 pr-2 font-mono text-[11px] text-gray-400 truncate" title={b.branch}>{b.branch}</td>}
       {vis(prefs, 'master', 'branchStatus') && (
         <td className="py-1.5 pr-2 whitespace-nowrap">
           <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${STATUS_STYLE[b.status ?? 'none'] ?? STATUS_STYLE.none}`}>{statusLabel(b.status)}</span>
@@ -286,12 +288,12 @@ export default function UpdateMasterPanel({
 
   const branchesBlock = skins.branches === 'table' ? (
     <div className="overflow-x-auto" data-testid="um-branches-table">
-      <table className="w-full text-left">
+      <table className="w-full table-fixed text-left">
         <thead>
           <tr className="text-[10px] uppercase tracking-wider text-gray-500">
             {vis(prefs, 'master', 'branchPr') && <th className="pb-1.5 pr-2 font-bold">{t('um.colPr')}</th>}
             {vis(prefs, 'master', 'branchAhead') && <th className="pb-1.5 pr-2 font-bold">{t('um.colAhead')}</th>}
-            {vis(prefs, 'master', 'branchName') && <th className="pb-1.5 pr-2 font-bold">{t('um.colBranch')}</th>}
+            {vis(prefs, 'master', 'branchName') && <th className="w-[220px] pb-1.5 pr-2 font-bold">{t('um.colBranch')}</th>}
             {vis(prefs, 'master', 'branchStatus') && <th className="pb-1.5 pr-2 font-bold">{t('um.colStatus')}</th>}
             {vis(prefs, 'master', 'branchAction') && <th className="pb-1.5 font-bold">{t('um.colAction')}</th>}
           </tr>
@@ -417,7 +419,7 @@ export default function UpdateMasterPanel({
       )}
 
       {skins.cards === 'row3' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
           <EditWrap group="master" k="commits" className="h-full">{cardShell('commits', 'um-card-commits', 'Коммиты на GitHub', commitCount, 'text-amber-300', 'border-amber-400/70', commitsList)}</EditWrap>
           <EditWrap group="master" k="prs" className="h-full">{cardShell('prs', 'um-card-prs', 'PR открыты', prs.length, 'text-sky-300', 'border-sky-400/70', prsList)}</EditWrap>
           <EditWrap group="master" k="merged" className="h-full">{cardShell('merged', 'um-card-merged', t('um.mergedPrs'), merged.length, 'text-emerald-300', 'border-emerald-400/70', mergedList)}</EditWrap>
@@ -489,12 +491,14 @@ export default function UpdateMasterPanel({
       </EditWrap>
 
       <EditWrap group="master" k="processes">{skins.processes === 'accordion' ? (
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           data-testid="um-card-processes"
           onClick={() => toggle('processes')}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle('processes'); } }}
           aria-expanded={open.processes}
-          className={`w-full rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
+          className={`w-full cursor-pointer rounded-xl border bg-gray-950/60 p-3 text-left transition-colors ${
             open.processes ? 'border-emerald-400/70' : 'border-gray-800 hover:border-emerald-400/40'
           }`}
         >
@@ -507,7 +511,7 @@ export default function UpdateMasterPanel({
           </div>
           <div className="mt-1 text-2xl font-bold text-emerald-300">{processes.length}</div>
           {open.processes && <div className="mt-2">{processesBlock}</div>}
-        </button>
+        </div>
       ) : (
         <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3">
           <div className="flex items-center justify-between mb-2">
