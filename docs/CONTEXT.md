@@ -6,7 +6,7 @@
 
 | Профиль | Что включает | max_tokens |
 |---|---|---|
-| `minimal` | `README.md`, `docs/HANDOFF.md`, `docs/ARCHITECTURE.md` | 2000 |
+| `minimal` | `README.md`, `docs/AGENT_NOTES.md`, `docs/HANDOFF.md`, `docs/ARCHITECTURE.md` | 2000 |
 | `roadmap-work` (default) | продуктовые доки: `README.md`, `docs/ROADMAP_CONSOLIDATED.md`, `docs/ROADMAP_ARCHIVE.md`, `docs/HANDOFF.md`, `docs/ARCHITECTURE.md`, `docs/CHANGELOG.md`, `docs/NEW_FEATURES.md` | 8000 |
 | `debug` | вся `docs/*` + код (`core/*`, `api/*`, `tests/*`, корневые `agent_engine.py`/`patch_engine.py`/`guards.py`/`main.py`) | 16000 |
 | `voice` | `docs/VOICE.md`, `core/voice/*`, `api/routes_voice*`, `src/components/tabs/VoiceTab.tsx` | 8000 |
