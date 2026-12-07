@@ -182,18 +182,20 @@ export default function Header(props: HeaderProps) {
               {version ? `v${version}` : '…'}
             </span>
           )}
-          <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
-            <button
-              type="button"
-              onClick={onIncomingUpdate}
-              disabled={incomingBusy || applyingPatch}
-              aria-label={t('header.incomingUpdate')} data-testid="open-updates-btn"
-              className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center focus:outline-none"
-            >
-              <BorderArc frac={checkFrac} />
-              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
-            </button>
-          </Tooltip>
+          {!updateCase && (
+            <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
+              <button
+                type="button"
+                onClick={onIncomingUpdate}
+                disabled={incomingBusy || applyingPatch}
+                aria-label={t('header.incomingUpdate')} data-testid="open-updates-btn"
+                className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center focus:outline-none"
+              >
+                <BorderArc frac={checkFrac} />
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+              </button>
+            </Tooltip>
+          )}
           {showUpdateBadge && (
             <span className="flex items-center gap-1">
               <Tooltip text={badgeTooltip} position="bottom">
