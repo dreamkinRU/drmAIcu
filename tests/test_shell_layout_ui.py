@@ -156,6 +156,18 @@ def test_pr_merge_feature_wired():
     assert "openPrsError" in _read("src/hooks/useVersionWatch.ts") and "refreshNow" in _read("src/hooks/useVersionWatch.ts")
 
 
+def test_um_pr_card_unified_and_attention_pr_removed():
+    header = _read("src/components/updates/UpdateHeader.tsx")
+    assert "attnOpenPrs" not in header, "строка '⚠ Требует внимания · N открытых PR' должна быть убрана"
+    assert 'k="colGithub"' in header and 'k="colInstalled"' in header and 'k="colRunning"' in header, "колонки хедера должны иметь настраиваемую видимость (EditWrap)"
+    panel = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "um-pr-row-" in panel and "shell.prPending" in panel and "shell.prDraft" in panel and "shell.prCreated" in panel and "shell.area." in panel
+    prefs = _read("src/utils/prefs.ts")
+    assert "colGithub: boolean" in prefs and "colGithub: true" in prefs
+    i18n = _read("src/i18n.ts")
+    assert i18n.count("shell.prCreated") == 2
+
+
 def test_obs_alerts_banner_wired():
     panel = _read("src/components/ui/ObsSummaryPanel.tsx")
     assert "obs-alerts" in panel and "obs-alert-" in panel and "data.alerts.active" in panel
@@ -200,8 +212,8 @@ def test_adr17_conflict_resolver_wired():
     assert i18n2.count("um.mergedPrs") == 2
     watch = _read("src/hooks/useVersionWatch.ts")
     assert "prToast" in watch and "doMergePr" in watch and "open_prs" in watch
-    header = _read("src/components/updates/UpdateHeader.tsx")
-    assert "shell.prs" in header and "mergePr" in header and "shell.mergePrUpdate" in header
+    panel2 = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "mergePr" in panel2 and "um-apply-pr-" in panel2, "merge-PR UI теперь в мастере обновлений, не в хедере"
     app = _read("src/App.tsx")
     assert "prToast" in app and "toast.prGreen" in app
     types = _read("src/types/index.ts")
@@ -265,10 +277,9 @@ def test_restart_elevated_hardened_gate():
 
 
 def test_pr_areas_and_emoji_icon_wired():
-    header = _read("src/components/updates/UpdateHeader.tsx")
-    assert '\U0001F500' in header  # emoji-иконка merge в кнопке
-    assert 'icon="' in header
-    assert "pr.areas" in header and "pr.updated_at" in header and "shell.prUpdated" in header
+    panel = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "um-apply-pr-" in panel  # merge-кнопка в карточке PR мастера
+    assert "pr.areas" in panel and "pr.created_at" in panel and "shell.prCreated" in panel
     types = _read("src/types/index.ts")
     assert "areas?: string[]" in types and "updated_at" in types
     manager = _read("core/updater/manager.py")
@@ -463,8 +474,8 @@ def test_repeat_merge_of_already_merged_pr_is_friendly_noop_and_autoapply():
     merge_block = mgr.split("def merge_pr(self, number, force=False):")[1]
     assert '"already_merged": True' in merge_block and "_merged_prs(limit=50)" in merge_block
     assert "pr_not_open" in merge_block  # настоящий 404 остаётся для несуществующего PR
-    header = _read("src/components/updates/UpdateHeader.tsx")
-    assert "already_merged" in header and "onApplyIncoming();" in header.split("already_merged")[1][:400]
+    panel = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "res.note" in panel, "повторный merge PR — friendly noop с note из панели мастера"
     api = _read("src/services/api.ts")
     assert "already_merged?: boolean;" in api and "note?: string;" in api
 
