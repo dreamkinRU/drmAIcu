@@ -85,6 +85,7 @@ export default function UpdateMasterPanel({
   onApply,
   onRecover,
   onRestart,
+  onRefreshVersions,
 }: {
   versions: UpdateVersions | null;
   busy: boolean;
@@ -97,6 +98,7 @@ export default function UpdateMasterPanel({
   onApply: () => void;
   onRecover: () => void;
   onRestart: () => void;
+  onRefreshVersions?: () => void;
 }) {
   const prefs = usePrefs();
   const skins = prefs.skins;
@@ -154,9 +156,32 @@ export default function UpdateMasterPanel({
     </div>
   );
 
+  const prsError = versions?.open_prs_error ?? null;
+  const prsAge = versions?.open_prs_age_sec;
   const prsList = (
     <div className="space-y-1 max-h-48 overflow-y-auto" data-testid="um-prs-list">
-      {prs.length === 0 && <div className="text-[11px] text-gray-500">Нет открытых PR</div>}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[9px] font-mono text-gray-600">
+          {prsAge != null ? `кэш ${prsAge < 10 ? prsAge.toFixed(0) : Math.round(prsAge)}с` : ''}
+        </span>
+        {onRefreshVersions && (
+          <button
+            type="button"
+            data-testid="um-refresh-prs"
+            title="Сбросить кэш и перечитать PR с GitHub прямо сейчас"
+            onClick={e => { e.stopPropagation(); onRefreshVersions(); }}
+            className="rounded-md border border-gray-600 bg-gray-800 px-2 py-0.5 text-[10px] font-bold text-gray-300 hover:border-sky-400/60 hover:text-sky-300"
+          >
+            ⟳ обновить
+          </button>
+        )}
+      </div>
+      {prsError && (
+        <div role="alert" data-testid="um-prs-error" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300 break-all">
+          PR не получены: {prsError}
+        </div>
+      )}
+      {prs.length === 0 && !prsError && <div className="text-[11px] text-gray-500">Нет открытых PR</div>}
       {prs.map(pr => (
         <div key={pr.number} className="flex items-center justify-between gap-2 rounded-lg border border-gray-800 bg-gray-900/60 px-2 py-1.5">
           <div className="min-w-0">

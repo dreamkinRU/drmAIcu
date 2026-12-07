@@ -769,6 +769,10 @@ export interface UpdateVersions {
   /** Коммиты на origin/main, которых нет в локальном HEAD (HEAD..origin/main); null при ошибке. */
   behind?: UnpushedCommits | null;
   open_prs?: OpenPr[] | null;
+  /** Ошибка последнего получения open_prs (gh/API); null — ок. Показываем вместо молчаливого пустого списка. */
+  open_prs_error?: string | null;
+  /** Возраст кэша open_prs в секундах; null — кэша ещё нет. */
+  open_prs_age_sec?: number | null;
   merged_prs?: MergedPr[] | null;
   /** Ветки origin (кроме main) со счётом коммитов вне main и привязкой к PR — «PR на ветках». */
   branches?: BranchRow[] | null;
