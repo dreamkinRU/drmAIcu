@@ -13,7 +13,7 @@ from starlette.responses import StreamingResponse
 
 import json
 
-from core.updater.manager import UpdateError, manager, get_updater_settings, set_updater_settings, _etag_matches
+from core.updater.manager import UpdateError, manager, get_updater_settings, set_updater_settings, _etag_matches, ensure_versions_poller
 
 router = APIRouter()
 
@@ -79,7 +79,7 @@ def update_versions(request: Request):
     try:
         _check_local_browser_request(request, require_origin=False)
         force_prs = request.query_params.get("force_prs") in ("1", "true", "yes")
-        manager.ensure_versions_poller()
+        ensure_versions_poller()
         if not force_prs:
             rev, payload = manager.versions_snapshot()
             etag = '"v%d"' % rev
@@ -96,7 +96,7 @@ async def update_events(request: Request):
     """SSE-лента изменений версий: пуши только {rev} при фактическом изменении снапшота;
     клиент дергает /versions условным GET (ETag) — 304 бесплатен. Keepalive против прокси-таймаутов."""
     _check_local_browser_request(request, require_origin=False)
-    manager.ensure_versions_poller()
+    ensure_versions_poller()
 
     async def stream():
         last_rev = -1
