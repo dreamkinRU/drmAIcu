@@ -19,6 +19,8 @@ export interface PrToast {
 export interface VersionWatch {
   remoteVersion: string | null;
   openPrs: OpenPr[];
+  openPrsError: string | null;
+  refreshNow: () => void;
   versions: UpdateVersions | null;
   updateAvailable: boolean;
   frontendStale: boolean;
@@ -67,15 +69,17 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void, activeTab: T
   const unpushedDismissedRef = useRef<Set<string>>(new Set(getDismissedUnpushedHeads()));
   const prDismissedRef = useRef<Set<string>>(new Set(getDismissedPrs()));
 
+  const forcePrsRef = useRef(false);
   const pollRef = useRef<() => void>(() => {});
   pollRef.current = () => {
     void (async () => {
       let v: UpdateVersions | null = null;
       try {
-        v = await fetchUpdateVersions();
+        v = await fetchUpdateVersions(forcePrsRef.current);
       } catch {
         v = null;
       }
+      forcePrsRef.current = false;
       // lastCheckAt обновляем при любой попытке опроса — иначе кольцо прогресса в шапке навсегда остаётся на 0.
       setLastCheckAt(Date.now());
       if (!v) return;
@@ -122,6 +126,8 @@ export function useVersionWatch(setActiveTab: (tab: TabId) => void, activeTab: T
   return {
     remoteVersion,
     openPrs,
+    openPrsError: versions?.open_prs_error ?? null,
+    refreshNow: () => { forcePrsRef.current = true; pollRef.current(); },
     versions,
     updateAvailable,
     frontendStale,

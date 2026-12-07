@@ -888,10 +888,11 @@ export interface UpdateVersionsPayload {
   versions?: UpdateVersions;
 }
 
-export async function fetchUpdateVersions(): Promise<UpdateVersions | null> {
+export async function fetchUpdateVersions(forcePrs = false): Promise<UpdateVersions | null> {
   try {
     const { getPrefs } = await import('../utils/prefs');
-    const res = await fetch('/api/updates/versions', { cache: 'no-store', signal: AbortSignal.timeout(getPrefs().versionsFetchTimeoutSec * 1000) });
+    const url = forcePrs ? '/api/updates/versions?force_prs=1' : '/api/updates/versions';
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(getPrefs().versionsFetchTimeoutSec * 1000) });
     if (!res.ok) return null;
     const data = (await res.json()) as UpdateVersionsPayload;
     return data.versions ?? null;

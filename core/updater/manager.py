@@ -35,8 +35,9 @@ _REMOTE_REFRESH = {"ts": 0.0, "busy": False}
 _ALLOWED_REMOTE_HOST = "github.com"
 _ALLOWED_REMOTE_PATH = "/dreamkinRU/drmAIcu"
 _PR_LOCK = threading.Lock()
-_PR_CACHE = {"ts": 0.0, "busy": False, "data": None}
-_PR_MIN_INTERVAL = 120.0
+_PR_CACHE = {"ts": 0.0, "busy": False, "data": None, "error": None, "source": None}
+_PR_FETCH_ERROR = {"msg": None, "source": None}
+_PR_MIN_INTERVAL = 30.0
 _MERGED_PR_CACHE = {"ts": 0.0, "data": None}
 _MERGED_PR_MIN_INTERVAL = 30.0
 _REPO_SLUG = _ALLOWED_REMOTE_PATH.lstrip("/").removesuffix(".git")
@@ -652,12 +653,25 @@ def _branches(limit=25):
 
 
 def _list_open_prs():
+    """(prs|None). Записывает последнюю ошибку выборки в _PR_FETCH_ERROR, чтобы панель
+    показывала, почему open_prs пуст, вместо молчаливого [] при сбое gh/API."""
     try:
         data = _prs_via_gh()
         if data is not None:
+            _PR_FETCH_ERROR["msg"] = None
+            _PR_FETCH_ERROR["source"] = "gh"
             return data
-        return _prs_via_api()
-    except Exception:
+        api = _prs_via_api()
+        if api is not None:
+            _PR_FETCH_ERROR["msg"] = None
+            _PR_FETCH_ERROR["source"] = "api"
+            return api
+        _PR_FETCH_ERROR["msg"] = "gh: no data (gh missing/failed); api: unexpected response"
+        _PR_FETCH_ERROR["source"] = None
+        return None
+    except Exception as exc:
+        _PR_FETCH_ERROR["msg"] = "%s: %s" % (type(exc).__name__, exc)
+        _PR_FETCH_ERROR["source"] = None
         return None
 
 
@@ -675,10 +689,24 @@ def _open_prs(force=False):
         with _PR_LOCK:
             _PR_CACHE["ts"] = time.monotonic()
             _PR_CACHE["data"] = data if data is not None else []
+            _PR_CACHE["error"] = None if data is not None else _PR_FETCH_ERROR.get("msg")
+            _PR_CACHE["source"] = _PR_FETCH_ERROR.get("source") if data is not None else None
             return _PR_CACHE["data"]
     finally:
         with _PR_LOCK:
             _PR_CACHE["busy"] = False
+
+
+def _open_prs_meta():
+    """Диагностика кэша PR для /api/updates/versions: последняя ошибка, источник, возраст. Never raises."""
+    with _PR_LOCK:
+        ts = _PR_CACHE.get("ts") or 0.0
+        data = _PR_CACHE.get("data")
+        return {
+            "error": _PR_CACHE.get("error"),
+            "source": _PR_CACHE.get("source"),
+            "age_sec": round(time.monotonic() - ts, 1) if ts and data is not None else None,
+        }
 
 
 def _load_settings():
@@ -1581,12 +1609,13 @@ class UpdateManager:
             note = "На ветке %s нет запусков CI (возможно, draft-PR без CI) — ретестить нечего." % branch
         return {"success": True, "number": number, "branch": branch, "rerun": rerun, "runs_found": len(runs), "note": note}
 
-    def versions(self, refresh_remote=False):
+    def versions(self, refresh_remote=False, force_prs=False):
         """Read local version facts without waiting for the update operation lock.
         origin/main is a cached Git ref, not a fresh network query.
         With refresh_remote=True a throttled ls-remote probe runs first (auto-poll path).
         Включает фактическую версию статического frontend (dist/)."""
         refreshed = self.refresh_remote() if refresh_remote else False
+        # force_prs=True bypasses the open-PR cache TTL (manual "обновить" button in the panel)
         def read_ref(ref):
             try:
                 return _version_or_none(_git_ok(["rev-parse", "--verify", ref]))
@@ -1610,7 +1639,9 @@ class UpdateManager:
             "frontend": _frontend_facts(),
             "unpushed": _unpushed_commits(),
             "behind": _behind_commits(),
-            "open_prs": _open_prs(force=refreshed),
+            "open_prs": _open_prs(force=refreshed or force_prs),
+            "open_prs_error": _open_prs_meta()["error"],
+            "open_prs_age_sec": _open_prs_meta()["age_sec"],
             "merged_prs": _merged_prs(),
             "branches": _branches(),
             "dirty_count": _dirty_count(),

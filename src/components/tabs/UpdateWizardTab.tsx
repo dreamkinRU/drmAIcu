@@ -6,7 +6,7 @@ import UpdateHistorySection from '../updates/UpdateHistorySection';
 import UpdateMasterPanel from '../updates/UpdateMasterPanel';
 import { cleanCommandOutput } from './updatePresentation';
 
-export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog, skippedVersions, onUnskipVersion, sharedVersions }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[]; skippedVersions: string[]; onUnskipVersion: (v: string) => void; sharedVersions?: import('../../types').UpdateVersions | null }) {
+export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange, onOpenRepositories, appVersion, patchLog, skippedVersions, onUnskipVersion, sharedVersions, onRefreshVersions }: { visible: boolean; incomingRequest: number; onBusyChange: (busy: boolean) => void; onOpenRepositories: () => void; appVersion: string | null; patchLog?: string[]; skippedVersions: string[]; onUnskipVersion: (v: string) => void; sharedVersions?: import('../../types').UpdateVersions | null; onRefreshVersions?: () => void }) {
   const wiz = useUpdateWizard({ visible, incomingRequest, onBusyChange, externalVersions: sharedVersions });
 
   return (
@@ -53,6 +53,7 @@ export default function UpdateWizardTab({ visible, incomingRequest, onBusyChange
         onApply={() => void wiz.run('/api/updates/incoming')}
         onRecover={() => void wiz.recover()}
         onRestart={() => void wiz.restart()}
+        onRefreshVersions={onRefreshVersions}
       />
       {wiz.error && (
         <div role="alert" data-testid="updates-error" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200 whitespace-pre-wrap">

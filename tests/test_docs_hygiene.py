@@ -78,6 +78,8 @@ def test_gitattributes_pins_changelog_crlf():
 def test_ci_workflow_green_baseline_matrix():
     """CI-00 (R-026): ci.yml обязан гонять pytest на Windows (ubuntu-раннеры отключены) + typecheck/build фронтенда на PR."""
     raw = io.open(ROOT / '.github' / 'workflows' / 'ci.yml', encoding='utf-8', newline='').read()
+    # windows-раннер может чек-аутить yml с CRLF — regex ниже заточен под \n; нормализуем (flaky, видели в run 47824718419)
+    raw = raw.replace('\r\n', '\n')
     assert 'pull_request' in raw, 'CI должен триггериться на pull_request'
     assert 'windows-latest' in raw, 'CI должен гонять pytest на windows-latest'
     # ubuntu-раннеры запрещены только для pytest-джобов; read-only audit (pr-anchor-audit) на ubuntu допустим

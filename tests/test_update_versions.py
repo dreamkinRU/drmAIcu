@@ -1,4 +1,5 @@
 import importlib
+import time
 
 import pytest
 
@@ -33,7 +34,7 @@ def test_versions_independent_of_journal(monkeypatch):
         "running": "3.19.8", "installed": "3.19.8", "cached_remote": "3.19.9", "frontend": FRONTEND,
         "unpushed": None,
         "behind": None,
-        "open_prs": [], "merged_prs": [], "branches": [],
+        "open_prs": [], "open_prs_error": None, "open_prs_age_sec": None, "merged_prs": [], "branches": [],
         "dirty_count": None,
         "process": {"pid": os.getpid()},
         "dates": {"running": None, "installed": None, "cached_remote": None},
@@ -307,6 +308,48 @@ def test_open_prs_failure_returns_empty_and_caches(monkeypatch):
     assert updater._open_prs() == []
     assert updater._open_prs() == []
     assert len(calls) == 1
+
+
+def test_pr_min_interval_is_short_enough_for_live_panel():
+    assert updater._PR_MIN_INTERVAL <= 30.0
+
+
+def test_open_prs_error_recorded_then_cleared(monkeypatch):
+    monkeypatch.setattr(updater, "_open_prs", _REAL_OPEN_PRS)
+    monkeypatch.setattr(updater, "_PR_CACHE", {"ts": 0.0, "busy": False, "data": None})
+    monkeypatch.setattr(updater, "_prs_via_gh", lambda: None)
+    def api_boom():
+        raise RuntimeError("api down")
+    monkeypatch.setattr(updater, "_prs_via_api", api_boom)
+    assert updater._open_prs(force=True) == []
+    meta = updater._open_prs_meta()
+    assert meta["error"] and "api down" in meta["error"]
+    assert meta["source"] is None
+    monkeypatch.setattr(updater, "_prs_via_api", lambda: [{"number": 5}])
+    assert updater._open_prs(force=True) == [{"number": 5}]
+    meta = updater._open_prs_meta()
+    assert meta["error"] is None and meta["source"] == "api" and meta["age_sec"] is not None
+
+
+def test_versions_force_prs_bypasses_ttl(monkeypatch):
+    monkeypatch.setattr(updater, "_open_prs", _REAL_OPEN_PRS)
+    monkeypatch.setattr(updater, "_PR_CACHE", {"ts": time.monotonic(), "busy": False, "data": [{"number": 1}]})
+    calls = []
+    monkeypatch.setattr(updater, "_list_open_prs", lambda: calls.append(1) or [{"number": 2}])
+    def git(args, timeout=30):
+        return {"HEAD": "local", "refs/remotes/origin/main": "remote"}[args[-1]]
+    monkeypatch.setattr(updater, "_git_ok", git)
+    monkeypatch.setattr(updater, "_version_or_none", lambda head: "4.1.5")
+    monkeypatch.setattr(updater, "_frontend_facts", lambda: dict(FRONTEND))
+    monkeypatch.setattr(updater, "_ref_commit_date", lambda ref: None)
+    monkeypatch.setattr(updater, "_unpushed_commits", lambda: None)
+    v = updater.manager.versions(force_prs=True)["versions"]
+    assert v["open_prs"] == [{"number": 2}]
+    assert len(calls) == 1
+    v2 = updater.manager.versions()["versions"]
+    assert v2["open_prs"] == [{"number": 2}]
+    assert len(calls) == 1
+    assert v["open_prs_error"] is None and v["open_prs_age_sec"] is not None
 
 
 def _merge_pr_stubs(monkeypatch, prs):

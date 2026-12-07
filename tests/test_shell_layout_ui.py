@@ -146,8 +146,14 @@ def test_pr_merge_feature_wired():
     routes = _read("api/routes_updates.py")
     assert '@router.post("/api/updates/merge-pr")' in routes
     manager = _read("core/updater/manager.py")
-    assert "def merge_pr(self, number, force=False)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs(force=refreshed)' in manager
+    assert "def merge_pr(self, number, force=False)" in manager and "def _open_prs(" in manager and '"open_prs": _open_prs(force=refreshed or force_prs)' in manager
+    assert '"open_prs_error": _open_prs_meta()["error"]' in manager and "_PR_MIN_INTERVAL = 30.0" in manager
+    routes = _read("api/routes_updates.py")
+    assert 'force_prs' in routes and "force_prs=1" in _read("src/services/api.ts")
     assert "um-force-pr-" in _read("src/components/updates/UpdateMasterPanel.tsx")
+    panel0 = _read("src/components/updates/UpdateMasterPanel.tsx")
+    assert "um-refresh-prs" in panel0 and "um-prs-error" in panel0 and "open_prs_error" in panel0
+    assert "openPrsError" in _read("src/hooks/useVersionWatch.ts") and "refreshNow" in _read("src/hooks/useVersionWatch.ts")
     assert "def _merged_prs(" in manager and '"merged_prs": _merged_prs()' in manager
     header = _read("src/components/updates/UpdateHeader.tsx")
     assert "updates-merged-prs" not in header  # блок merged PR теперь в мастере обновлений
