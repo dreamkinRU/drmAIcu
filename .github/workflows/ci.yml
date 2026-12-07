@@ -17,6 +17,12 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Windows-раннеры: консоль cp1252, любой print() с кириллицей падает (issue #368).
+# UTF-8 режим для всех python-шагов всех джобов (вместе с фиксом skill_gate.py в PR #370).
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
 jobs:
   # CI-03 (R-029): path-filter. PR, меняющий только docs/**/*.md, не гоняет полный pytest-suite;
   # полный suite — в nightly (schedule выше) или по label `full-ci` на PR.
