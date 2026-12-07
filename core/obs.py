@@ -38,11 +38,22 @@ _SECRET_KEY_RE = re.compile(r'(?i)(password|passwd|token|secret|api[_-]?key|auth
 _cid_var = contextvars.ContextVar('obs_correlation_id', default='')
 
 
+_redact_text_fn = None  # lazy singleton: повторный import модуля на каждый emit — узкое место hot path
+
+
 def _redact(value):
     """SEC-02 redaction через api.shared.redact_text (lazy, без cycle на import)."""
+    global _redact_text_fn
+    if _redact_text_fn is None:
+        try:
+            from api.shared import redact_text as _rt
+            _redact_text_fn = _rt
+        except Exception:
+            _redact_text_fn = False
+    if _redact_text_fn is False:
+        return str(value or '')
     try:
-        from api.shared import redact_text
-        return redact_text(value)
+        return _redact_text_fn(value)
     except Exception:
         return str(value or '')
 

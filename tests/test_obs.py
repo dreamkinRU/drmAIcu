@@ -15,8 +15,10 @@ from core import obs
 @pytest.fixture(autouse=True)
 def _reset_store():
     obs.reset()
+    obs.bind_correlation_id('')  # contextvar переживает obs.reset() — иначе leak между файлами шарда
     yield
     obs.reset()
+    obs.bind_correlation_id('')
 
 
 def test_emit_and_query_filters():

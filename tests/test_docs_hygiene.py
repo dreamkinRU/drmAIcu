@@ -79,7 +79,12 @@ def test_ci_workflow_green_baseline_matrix():
     """CI-00 (R-026): ci.yml обязан гонять pytest на Windows (ubuntu-раннеры отключены) + typecheck/build фронтенда на PR."""
     raw = io.open(ROOT / '.github' / 'workflows' / 'ci.yml', encoding='utf-8', newline='').read()
     assert 'pull_request' in raw, 'CI должен триггериться на pull_request'
-    assert 'windows-latest' in raw and 'ubuntu-latest' not in raw, 'pytest-матрица на windows-latest (ubuntu-раннеры отключены)'
+    assert 'windows-latest' in raw, 'CI должен гонять pytest на windows-latest'
+    # ubuntu-раннеры запрещены только для pytest-джобов; read-only audit (pr-anchor-audit) на ubuntu допустим
+    for job in ('engine', 'integration', 'e2e-regression'):
+        m = re.search(r'(?m)^  %s:\n(.*?)(?=^  [a-zA-Z0-9_-]+:|\Z)' % job, raw, re.S)
+        assert m, 'job %r not found in ci.yml' % job
+        assert 'ubuntu-latest' not in m.group(1), 'pytest-джоба %s должна быть только на windows-latest' % job
     assert 'pytest' in raw, 'CI обязан запускать pytest'
     assert 'typecheck' in raw and 'build' in raw, 'CI обязан запускать typecheck и build фронтенда'
 
