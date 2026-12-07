@@ -2217,9 +2217,15 @@ class UpdateManager:
                 # принудительное обновление обязано пересобрать фронт, иначе stale-уведомление висит.
                 stale = _frontend_stale() or pending_rebuild
                 rebuilt = None
+                rebuild_err = None
                 if stale:
-                    rebuilt = self.rebuild_frontend()["rebuilt"]
-                return {"success": True, "plan": plan, "frontend_stale": stale, "frontend_rebuilt": rebuilt}
+                    try:
+                        rebuilt = self.rebuild_frontend()["rebuilt"]
+                    except UpdateError as exc:
+                        # rebuild не должен ронять весь incoming в 500 — отдаём структурированный результат.
+                        rebuild_err = {"code": exc.code, "error": str(exc)}
+                return {"success": True, "plan": plan, "frontend_stale": stale, "frontend_rebuilt": rebuilt,
+                        "rebuild_error": rebuild_err}
             operation_id = plan["id"]
             applied = self.apply(operation_id)["journal"]
             if applied.get("state") != "CODE_UPDATED" or applied.get("id") != operation_id:

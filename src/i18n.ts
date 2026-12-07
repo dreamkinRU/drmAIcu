@@ -420,7 +420,7 @@ const en: Record<string, string> = {
   'metric.diskMin': 'Disk min',
   'metric.net': 'Net',
   'shell.mic': 'Mic',
-  'shell.micOn': 'Mic on · click to fully disable (tracks stopped)',
+  'shell.micOn': 'Mic on · click = level 0',
   'shell.micOff': 'Mic off · click to enable',
   'shell.micDenied': 'Mic unavailable (needs localhost/HTTPS + permission)',
   'metric.min': 'min',

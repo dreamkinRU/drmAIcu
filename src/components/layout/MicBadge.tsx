@@ -55,7 +55,10 @@ export default function MicBadge() {
   const [sysErr, setSysErr] = useState('');
   const [admin, setAdmin] = useState<boolean | null>(null);
   const [lastCode, setLastCode] = useState('');
+  const [hover, setHover] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const liveRef = useRef<LiveMic | null>(null);
+  const barRef = useRef<HTMLSpanElement>(null);
 
   const stopAll = useCallback(() => {
     const live = liveRef.current;
@@ -184,7 +187,6 @@ export default function MicBadge() {
 
   const pct = Math.round(level * 100);
   const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : micLevel === 0 ? t('shell.micMuted') : t('shell.micOff');
-  const levelTip = ` · ур. ${micLevel}%`;
   const adminLabel = admin === null ? t('shell.micAdminUnknown') : admin ? t('shell.micAdminYes') : t('shell.micAdminNo');
   const statusLine = `${adminLabel} · ${t('shell.micLastCode')}: ${lastCode || '—'}`;
   const applyLevel = async (lv: number) => {
@@ -200,21 +202,44 @@ export default function MicBadge() {
     }
   };
 
-  // Клик по иконке — НЕ системный mute, а уровень=0 (или восстановить последний ненулевой).
+  // Клик по иконке — НЕ системный mute (диспетчер устройств не трогаем), а уровень = 0.
   const onToggle = () => {
-    void applyLevel(micLevel > 0 ? 0 : (lastLevelRef.current || 100));
+    void applyLevel(0);
   };
-  const fillW = on ? Math.max(8, pct) : 0;
+  // Вне hover полоса показывает реальный уровень, который слышит микрофон прямо сейчас;
+  // при hover полоса становится регулятором Уровня (заполнение 0..текущий уровень, можно тянуть).
+  const liveFill = on && micLevel > 0 ? Math.max(8, pct) : 0;
+  const fillW = hover ? micLevel : liveFill;
+  const barLevelFromEvent = (e: React.PointerEvent): number => {
+    const el = barRef.current;
+    if (!el) return micLevel;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0) return micLevel;
+    return Math.max(0, Math.min(100, Math.round(((e.clientX - r.left) / r.width) * 100)));
+  };
+  const onBarPointerDown = (e: React.PointerEvent) => {
+    if (!hover) return;
+    setDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    void applyLevel(barLevelFromEvent(e));
+  };
+  const onBarPointerMove = (e: React.PointerEvent) => {
+    if (!dragging) return;
+    void applyLevel(barLevelFromEvent(e));
+  };
+  const onBarPointerUp = (e: React.PointerEvent) => {
+    setDragging(false);
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { void 0; }
+  };
 
   return (
-    <div className="relative group">
-    <Tooltip text={`${tooltip} · ${pct}%${levelTip}${sysErr ? ` [${sysErr}]` : ''} · ${statusLine}`} position="bottom">
+    <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => { setHover(false); setDragging(false); }}>
+    <Tooltip text={`${tooltip} · ${hover ? `ур. ${micLevel}%` : `${pct}%`}${sysErr ? ` [${sysErr}]` : ''} · ${statusLine}`} position="bottom">
       <button
         type="button"
         onClick={onToggle}
         aria-pressed={on}
         aria-label={t('shell.mic')}
-        title="клик = уровень 0 / восстановить; наведите — ползунок уровня"
         className="flex items-center gap-1.5 w-[120px] h-6 px-2 rounded-md bg-[#0b0f19] select-none"
       >
         {on && micLevel > 0 ? (
@@ -228,32 +253,27 @@ export default function MicBadge() {
             <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M3.5 3.5l17 17" />
           </svg>
         )}
-        <span className="relative flex-1 h-1.5 rounded-full overflow-visible" aria-hidden="true">
+        <span
+          ref={barRef}
+          className={`relative flex-1 h-1.5 rounded-full overflow-visible ${hover ? 'cursor-pointer' : ''}`}
+          data-testid="mic-level-slider"
+          role={hover ? 'slider' : undefined}
+          aria-hidden={!hover}
+          aria-label="уровень микрофона"
+          aria-valuemin={hover ? 0 : undefined}
+          aria-valuemax={hover ? 100 : undefined}
+          aria-valuenow={hover ? micLevel : undefined}
+          onPointerDown={onBarPointerDown}
+          onPointerMove={onBarPointerMove}
+          onPointerUp={onBarPointerUp}
+        >
           <span
-            className={`absolute inset-y-0 left-0 rounded-full ${micLevel === 0 ? 'bg-gray-600' : 'bg-[#22c55e]'}`}
-            style={{ width: `${micLevel}%` }}
+            className={`absolute inset-y-0 left-0 rounded-full ${fillW === 0 ? 'bg-gray-600' : 'bg-[#22c55e]'}`}
+            style={{ width: `${fillW}%` }}
           />
-          {on && fillW > 0 && micLevel > 0 && (
-            <span
-              className="absolute top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#4ade80]"
-              style={{ left: `calc(${fillW}% - 3px)` }}
-            />
-          )}
         </span>
       </button>
     </Tooltip>
-      <div className="absolute top-7 left-0 z-50 hidden group-hover:block rounded-lg border border-gray-700 bg-gray-900/95 backdrop-blur-md px-2 py-1.5 shadow-xl" data-testid="mic-level-slider">
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={micLevel}
-          aria-label="уровень микрофона"
-          onChange={e => void applyLevel(Number(e.target.value))}
-          className="w-28 accent-emerald-400"
-        />
-        <span className="ml-1 text-[10px] font-mono text-gray-300">{micLevel}%</span>
-      </div>
     </div>
   );
 }
