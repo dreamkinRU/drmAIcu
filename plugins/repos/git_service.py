@@ -19,13 +19,14 @@ GIT_COMMANDS = {
     'status', 'branch', 'remote', 'log', 'diff', 'fetch', 'pull', 'push',
     'checkout', 'rev-parse', 'rev-list', 'show-ref', 'ls-files', 'merge-base',
     'add', 'commit', 'switch', 'check-ref-format', 'rebase', 'write-tree',
+    'restore', 'reset',
 }
 GIT_GLOBAL_FLAGS = {'--version', '--help'}
 
 DEFAULT_TIMEOUT = 30
 PUSH_TIMEOUT = 120
 REPO_LOCK_TIMEOUT = 30
-MUTATING_GIT_COMMANDS = {'add', 'branch', 'checkout', 'commit', 'fetch', 'pull', 'push', 'remote', 'rebase', 'switch'}
+MUTATING_GIT_COMMANDS = {'add', 'branch', 'checkout', 'commit', 'fetch', 'pull', 'push', 'remote', 'rebase', 'switch', 'restore', 'reset'}
 _REPO_LOCKS = weakref.WeakValueDictionary()
 _REPO_LOCKS_GUARD = threading.Lock()
 _REPO_LOCK_LOCAL = threading.local()

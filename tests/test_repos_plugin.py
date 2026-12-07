@@ -362,3 +362,53 @@ def test_sync_aborts_when_staged_tree_changes_before_commit(tmp_path, monkeypatc
     assert result['snapshot_changed'] is True
     assert 'index изменился' in result['error']
     assert before == after
+
+
+def test_discard_reverts_staged_and_unstaged_keeps_untracked(tmp_path):
+    """repos.discard: restore --staged . + checkout -- . — staged/unstaged откатываются до HEAD, untracked-файл остаётся."""
+    from plugins.repos import repos_service
+    repo = make_repo(tmp_path)
+    with open(os.path.join(repo, 'README.md'), 'a') as f:
+        f.write('dirty\n')
+    subprocess.run(['git', 'add', '-A'], cwd=repo, check=True, capture_output=True)
+    with open(os.path.join(repo, 'README.md'), 'a') as f:
+        f.write('more\n')
+    with open(os.path.join(repo, 'untracked.txt'), 'w') as f:
+        f.write('keep\n')
+    r = repos_service.repo_discard(repo)
+    assert r['ok'] is True and 'README.md' in r['discarded']
+    with open(os.path.join(repo, 'README.md')) as f:
+        assert f.read() == 'hi\n'
+    st = subprocess.run(['git', 'status', '--porcelain'], cwd=repo, capture_output=True, text=True).stdout
+    assert 'README.md' not in st
+    assert 'untracked.txt' in st
+    assert os.path.isfile(os.path.join(repo, 'untracked.txt'))
+
+
+def test_discard_requires_confirmation_via_manager(tmp_path):
+    """repos.discard — WRITE: без confirmation_token приходит confirmation_required (как repos.add)."""
+    from core.plugins.manager import PluginManager
+    base = str(tmp_path / 'base')
+    os.makedirs(base, exist_ok=True)
+    data = tmp_path / 'data'
+    builtin = tmp_path / 'builtin'
+    (builtin / 'repos').mkdir(parents=True)
+    for fn in ('plugin.json', 'plugin.py', 'git_service.py', 'repos_service.py'):
+        with open(os.path.join(PLUGIN_DIR, fn), encoding='utf-8') as f:
+            (builtin / 'repos' / fn).write_text(f.read(), encoding='utf-8')
+    mgr = PluginManager(base_dir=base, data_dir=str(data), builtin_dir=str(builtin))
+    mgr.install('builtin:repos')
+    mgr.enable('repos')
+    rows = [{'permission': row['permission'], 'granted': True}
+            for row in mgr.permissions_status('repos')['permissions']]
+    mgr.permissions_put('repos', rows)
+    repo = make_repo(tmp_path)
+    with open(os.path.join(repo, 'dirty.txt'), 'w') as f:
+        f.write('x\n')
+    out = mgr.exec('repos', 'repos.discard', {'path': repo})
+    assert out['status'] == 'confirmation_required'
+    assert out['confirmation']['policy'] == 'confirm'
+    out2 = mgr.exec('repos', 'repos.discard', {'path': repo}, confirmation_token=out['confirmation']['id'])
+    assert out2['status'] == 'done' and out2['result']['ok'] is True
+    st = subprocess.run(['git', 'status', '--porcelain'], cwd=repo, capture_output=True, text=True).stdout
+    assert 'dirty.txt' in st  # untracked не удалён

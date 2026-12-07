@@ -20,6 +20,7 @@ import {
   reposBranches,
   reposCheckout,
   reposCommit,
+  reposDiscard,
   reposDiff,
   reposFetch,
   reposLastSync,
@@ -971,12 +972,23 @@ function ChangesSection({
       <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-4 space-y-2">
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-white text-sm">Файлы с изменениями в этом репозитории ({status?.entries.length ?? 0})</h3>
-          <button
-            onClick={refresh}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-200 hover:border-gray-500"
-          >
-            ↻ Обновить
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={refresh}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-200 hover:border-gray-500"
+            >
+              ↻ Обновить
+            </button>
+            <button
+              data-testid="repos-discard-btn"
+              disabled={busy || !status || status.entries.length === 0}
+              onClick={() => write('Сброс незакоммиченных изменений', t => reposDiscard(repoPath, t))}
+              title="git restore --staged . + git checkout -- . — отменить все незакоммиченные изменения (untracked не трогает)"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-500/10 border border-red-400/50 text-red-300 hover:bg-red-500/20 disabled:opacity-40"
+            >
+              ✕ Сбросить изменения
+            </button>
+          </div>
         </div>
         {status && status.entries.length > 0 ? (
           <div className="space-y-1">

@@ -594,6 +594,34 @@ def repo_checkout(path, branch, create=False):
     return {'ok': True, 'branch': clean, 'created': bool(create)}
 
 
+def repo_discard(path):
+    """
+    Отмена всех незакоммиченных изменений: снять staging (git restore --staged .)
+    и откатить worktree до HEAD (git checkout -- .). Untracked-файлы НЕ удаляет.
+    Fail-closed во время активного rebase/merge (WRITE, с подтверждением)."""
+    validate(path)
+    state = repo_rebase_state(path)
+    if state.get('active'):
+        return {'ok': False, 'error': 'активный rebase — сначала завершите или отмените его (rebase --continue/--abort). Откат изменений во время rebase запрещён.'}
+    mh_r = _r(['rev-parse', '--git-path', 'MERGE_HEAD'], path)
+    mh = mh_r.get('stdout', '').strip() if mh_r.get('ok') else ''
+    if mh:
+        mh_abs = mh if os.path.isabs(mh) else os.path.join(path, mh)
+        if os.path.isfile(mh_abs):
+            return {'ok': False, 'error': 'идёт merge — сначала завершите или отмените merge (git merge --abort). Откат во время merge запрещён.'}
+    st = _r(['status', '--porcelain'], path)
+    changed = [ln[3:] for ln in (st.get('stdout') or '').splitlines() if ln.strip()] if st.get('ok') else []
+    unstage = _r(['restore', '--staged', '.'], path)
+    if not unstage['ok']:
+        unstage = _r(['reset'], path)  # fallback для git < 2.23
+    if not unstage['ok']:
+        return {'ok': False, 'error': (unstage['stderr'].strip() or 'git restore --staged failed')[-1500:]}
+    r = _r(['checkout', '--', '.'], path)
+    if not r['ok']:
+        return {'ok': False, 'error': (r['stderr'].strip() or 'git checkout -- . failed')[-1500:]}
+    return {'ok': True, 'discarded': changed}
+
+
 def repo_sync(path, message, expected_snapshot=None):
     """Одна sync-сессия под общей блокировкой drmAIcu; внешние Git CLI не обязаны её соблюдать."""
     validate(path)
