@@ -85,6 +85,22 @@ def test_shard_matrix_script_balances_and_covers_all_test_files():
     assert max(loads) - min(loads) <= max(loads) // len(groups) + 1, 'баланс по числу тестов разъехался'
 
 
+def test_main_push_runs_only_main_health_smoke():
+    # Phase 2.3 (main-green): прямой push в main не должен гонять полные шарды
+    # (они падали бы на branch-not-main by design) — только main-health smoke.
+    text = _ci_text()
+    health = _job_block(text, 'main-health')
+    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'" in health
+    assert 'tests/test_docs_hygiene.py' in health and 'tests/test_ci_gate.py' in health
+    assert '--skills ui-contracts' in health, 'на main push repo-status гейты (branch-not-main) by design, только файловые'
+    for job in ('change-scope', 'engine-env', 'engine', 'ops-smoke-parse', 'frontend'):
+        block = _job_block(text, job)
+        assert "if: github.event_name != 'push' || github.ref != 'refs/heads/main'" in block, job
+    for job in ('integration', 'e2e-regression'):
+        block = _job_block(text, job)
+        assert "github.event_name != 'push'" in block and "mode == 'full'" in block, job
+
+
 def test_nightly_schedule_triggers_full_gate():
     text = _ci_text()
     assert 'workflow_dispatch' in text
