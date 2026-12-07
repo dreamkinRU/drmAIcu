@@ -101,7 +101,10 @@ def ensure_versions_poller():
             return
         thread = threading.Thread(target=_versions_poller_loop, name="versions-poller", daemon=True)
         _POLLER_THREAD = thread
-        thread.start()
+        try:
+            thread.start()
+        except (RuntimeError, OSError):
+            _POLLER_THREAD = None
 
 
 def _store_versions_snapshot(result):
@@ -2062,14 +2065,23 @@ class UpdateManager:
 
     def versions_snapshot(self):
         """Атомарная пара (rev, deepcopy данных) для GET /api/updates/versions:
-        при живом поллере это O(1)-чтение; иначе ленивое вычисление с записью."""
+        при живом поллере это O(1)-чтение; иначе ленивое вычисление с записью.
+        Read-path никогда не 500: при сбое вычисления отдаётся устаревший снапшот,
+        а при его отсутствии — структурированный UpdateError 503."""
         now = time.monotonic()
         with _VERSIONS_SNAPSHOT_LOCK:
             snap = _VERSIONS_SNAPSHOT
             snap["consumer_ts"] = now
             if snap["data"] is not None and (now - snap["ts"]) < _snapshot_ttl():
                 return int(snap["rev"]), copy.deepcopy(snap["data"])
-        self.versions(refresh_remote=True, force_prs=False)
+        try:
+            self.versions(refresh_remote=True, force_prs=False)
+        except Exception:
+            with _VERSIONS_SNAPSHOT_LOCK:
+                snap = _VERSIONS_SNAPSHOT
+                if snap["data"] is not None:
+                    return int(snap["rev"]), copy.deepcopy(snap["data"])
+            raise UpdateError("versions snapshot unavailable", "snapshot_unavailable", 503)
         with _VERSIONS_SNAPSHOT_LOCK:
             snap = _VERSIONS_SNAPSHOT
             if snap["data"] is None:
