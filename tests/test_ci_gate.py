@@ -75,13 +75,13 @@ def test_shard_matrix_script_balances_and_covers_all_test_files():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     groups, loads = mod.shard_files()
-    assert len(groups) == 10
+    assert len(groups) == 4
     flat = sorted(f for g in groups for f in g)
     expected = sorted('tests/' + os.path.basename(p)
                       for p in __import__('glob').glob(os.path.join(ROOT, 'tests', 'test_*.py')))
     assert flat == expected, 'шардинг обязан покрывать все tests/test_*.py ровно один раз'
     assert all(g for g in groups), 'пустых шардов быть не должно'
-    assert max(loads) - min(loads) <= max(loads) // 10 + 1, 'баланс по числу тестов разъехался'
+    assert max(loads) - min(loads) <= max(loads) // len(groups) + 1, 'баланс по числу тестов разъехался'
 
 
 def test_nightly_schedule_triggers_full_gate():

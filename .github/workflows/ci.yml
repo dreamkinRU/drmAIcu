@@ -74,15 +74,17 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             # Шардинг по предвычисленным спискам файлов: каждый шард гоняет только свои
             # test_*.py и не платит за full collection всего tests/ (было: --splits/--group).
-            python scripts/ci_shard_matrix.py >> "$GITHUB_OUTPUT"
+            python scripts/ci_shard_matrix.py >> "$GITHUB_OUTPUT"  # печатает engine_matrix + shard_total
           elif [ "$MODE" = "frontend" ]; then
             echo "mode=frontend" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
+            echo "shard_total=1" >> "$GITHUB_OUTPUT"
           else
             echo "mode=docs-only" >> "$GITHUB_OUTPUT"
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
             echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
+            echo "shard_total=1" >> "$GITHUB_OUTPUT"
           fi
           echo "CI-03 gate mode: $(grep '^mode=' "$GITHUB_OUTPUT" | cut -d= -f2)"
 
@@ -111,7 +113,7 @@ jobs:
   engine:
     # Full suite разбит на 10 равномерных шарда (issue #241): windows-раннер присылает SIGINT ~через 5 минут,
     # целый suite не успевает — каждый шард (~148 из 1480 тестов) укладывается в лимит по времени.
-    name: Patch engine (pytest) — ${{ matrix.os }} — shard ${{ matrix.shard }}/10 — ${{ needs.change-scope.outputs.mode }}
+    name: Patch engine (pytest) — ${{ matrix.os }} — shard ${{ matrix.shard }}/${{ needs.change-scope.outputs.shard_total }} — ${{ needs.change-scope.outputs.mode }}
     needs: [change-scope, engine-env]
     strategy:
       fail-fast: false
@@ -155,7 +157,7 @@ jobs:
       - name: Frontend-only gate (src/-only PR, CI-03 path-filter)
         if: needs.change-scope.outputs.mode == 'frontend'
         run: python -m pytest tests/test_shell_layout_ui.py tests/test_agents_ui.py tests/test_failover_ui.py tests/test_sandbox_ui.py tests/test_docs_hygiene.py tests/test_docs_api.py tests/test_docs_version_sync.py tests/test_dod_audit.py -v
-      - name: Run tests (shard ${{ matrix.shard }}/10 — precomputed file list)
+      - name: Run tests (shard ${{ matrix.shard }}/${{ needs.change-scope.outputs.shard_total }} — precomputed file list)
         if: needs.change-scope.outputs.mode == 'full'
         run: python -m pytest ${{ matrix.files }} -v
 
