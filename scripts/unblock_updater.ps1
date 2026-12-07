@@ -69,8 +69,9 @@ function Run {
         finally { $ErrorActionPreference = $prevEap }
         $flat = ((@($out) | ForEach-Object { [string]$_ }) -join "`n")
         # hard guard: if the captured output somehow contains a nested result object
-        # (@{Code=...; Out=...}), never let it reach a log line - suppress and report
-        if ($flat -match '@\{') {
+        # (@{Code=...; Out=...}), never let it reach a log line - suppress and report.
+        # NB: match '@{Code=' exactly - a bare '@{' also matches git output like 'stash@{0}'
+        if ($flat -match '@\{Code\s*=') {
             Say 'WARN' ('Run ' + $exePath + ' ' + ($Arguments -join ' ') + ': output contained a nested object (raw length ' + $flat.Length + '), suppressed. first 200 chars: ' + (Short $flat 200))
             $flat = '<nested-object output suppressed, raw length ' + $flat.Length + '>'
         }

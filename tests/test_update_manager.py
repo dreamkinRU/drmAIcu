@@ -393,6 +393,31 @@ def test_failure_after_merge_requires_recovery(git_fixture, monkeypatch):
     assert recovered["new_head"] == plan["remote_head"]
 
 
+def test_recover_accepts_head_fast_forwarded_past_remote_head(git_fixture):
+    # crash after merge, then the user manually pulls/merges past the journal's remote_head:
+    # recover must treat HEAD as already-updated (CODE_UPDATED), not refuse with head_unknown
+    work = git_fixture
+    (work / "local-note.txt").write_text("keep me", encoding="utf-8")
+    plan = updater.manager.check()["plan"]
+    applied = updater.manager.apply(plan["id"])["journal"]
+    assert applied["state"] == "CODE_UPDATED"
+    remote_head = applied["new_head"]
+    j = updater._load_journal()
+    j["state"] = "RECOVERY_REQUIRED"
+    j["process_pid"] = -1
+    j["error_code"] = "operation_interrupted"
+    j["error"] = "simulated crash"
+    updater._save_journal(j)
+    (work / "manual.txt").write_text("manual\n", encoding="utf-8")
+    _commit(work, "manual ff past remote_head")
+    new_head = _git(work, "rev-parse", "HEAD")
+    assert new_head != remote_head
+    recovered = updater.manager.recover(plan["id"])["journal"]
+    assert recovered["state"] == "CODE_UPDATED"
+    assert recovered["new_head"] == new_head
+    assert (work / "local-note.txt").read_text(encoding="utf-8") == "keep me"
+
+
 @pytest.mark.parametrize("failure", ["stash", "update-ref", "bundle", "merge"])
 def test_recover_interrupted_backup_sequence(git_fixture, monkeypatch, failure):
     work = git_fixture
