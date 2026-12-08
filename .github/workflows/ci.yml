@@ -122,6 +122,8 @@ jobs:
       - run: python scripts/sync_version.py --check
       # 5.0.0 Stage 1: дрейф имен CI-джобов vs ruleset (провал = PR не мержить)
       - run: python scripts/ci_ruleset_drift_audit.py --check
+      # Wave 14 (R-189): gate — новый mutating роут без confirmation token = fail (ratchet allowlist)
+      - run: python scripts/api_write_audit.py
 
   # 5.1 Stage 5: честный статус реального OS-sandbox (UNAVAILABLE != PASS)
   sandbox-runtime:
