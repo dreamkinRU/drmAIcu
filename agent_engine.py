@@ -12,13 +12,13 @@ from collections import deque
 from typing import List, Dict, AsyncGenerator
 from version import VERSION as MASS_VERSION
 from core.kernel import RunContext, BoundedStreamQueue  # 5.0.0 Stage 3: kernel facade (без смены поведения)
-
-# фасад ядра: публичный re-export для потребителей agent_engine
-KERNEL_FACADE = (RunContext, BoundedStreamQueue)
 from core import obs as _obs
 from core import providers_profile as _pp
 from core.plugins.confirmations import ConfirmationManager, ConfirmationError
 from core.plugins.permissions import permission_level
+
+# фасад ядра: публичный re-export для потребителей agent_engine
+KERNEL_FACADE = (RunContext, BoundedStreamQueue)
 
 
 CAPABILITY_ID_RE = re.compile(r'^[a-z][a-z0-9_]*\.[a-z0-9_.]+$')
