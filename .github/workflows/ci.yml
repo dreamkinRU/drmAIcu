@@ -94,6 +94,17 @@ jobs:
   # CI-04: "площадка один раз" — deps ставятся один раз в .ci-pydeps и сохраняются в cache;
   # все 10 шардов engine восстанавливают готовое дерево (cache-hit) вместо pip install (~30-60s на шард).
   # Ключ кэша = hash(requirements.txt + ci-constraints.txt); фолбэк в шардах — обычный pip install при miss.
+  # 5.0.0 Stage 0: единый источник версии (version.py) — проверка синхронизации на каждом PR/push
+  version-sync:
+    name: Version sync (sync_version --check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/sync_version.py --check
+
   engine-env:
     name: Prepare python deps (shared shard env)
     if: github.event_name != 'push' || github.ref != 'refs/heads/main'
