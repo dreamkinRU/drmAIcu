@@ -60,6 +60,13 @@ def s_status():
                                        'gemini': bool(cfg.get('gemini_api_key'))}})
 
 
+@router.get('/api/system/waves')
+def s_waves():
+    """5.1 Stage 6: план волн/этапов из единого источника core/waves.py (read-only)."""
+    from core.waves import waves_status
+    return JSONResponse({'success': True, **waves_status()})
+
+
 @router.get('/api/version')
 def s_version():
     # Оболочка (Header) берёт версию отсюда — единый источник version.py (B68), без хардкода в UI.

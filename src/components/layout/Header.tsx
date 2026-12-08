@@ -11,6 +11,7 @@ import { t } from '../../i18n';
 import { fetchOtpPending, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
 import { usePrefs, updatePrefs } from '../../utils/prefs';
 import EditWrap from '../ui/EditWrap';
+import WaveStatus from './WaveStatus';
 import { useSystemResources } from '../../hooks/useSystemResources';
 
 interface HeaderProps {
@@ -197,6 +198,7 @@ export default function Header(props: HeaderProps) {
           <EditWrap group="header" k="headerVersion" className="inline-flex"><span className="h-6 px-2 inline-flex items-center rounded-md border border-emerald-500/50 bg-emerald-500/10 text-[10px] font-mono font-bold text-emerald-300" title={version ?? ''}>
               {version ? `v${version}` : '…'}
             </span></EditWrap>
+          <EditWrap group="header" k="headerWaves" className="inline-flex"><WaveStatus /></EditWrap>
           {!updateCase && (
             <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
               <button

@@ -19,6 +19,7 @@ EXPECTED_JOBS = {
     'CI': [
         'Change scope (CI-03 path-filter)',
         'Version sync (sync_version --check)',
+        'Sandbox runtime probe (platform status)',
         'Patch engine (pytest)',
         'Integration (pytest)',
         'E2E regression pack (R-174)',

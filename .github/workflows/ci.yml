@@ -107,6 +107,22 @@ jobs:
       # 5.0.0 Stage 1: дрейф имен CI-джобов vs ruleset (провал = PR не мержить)
       - run: python scripts/ci_ruleset_drift_audit.py --check
 
+  # 5.1 Stage 5: честный статус реального OS-sandbox (UNAVAILABLE != PASS)
+  sandbox-runtime:
+    name: Sandbox runtime probe (platform status)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Probe sandbox runtime
+        shell: bash
+        run: python scripts/sandbox_runtime_probe.py
+      - name: Platform tests (real sandbox on Windows)
+        shell: bash
+        run: python -m pytest tests/test_5_1_stage5_platform.py tests/test_sandbox_windows.py -q
+
   engine-env:
     name: Prepare python deps (shared shard env)
     if: github.event_name != 'push' || github.ref != 'refs/heads/main'
