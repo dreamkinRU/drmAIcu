@@ -33,6 +33,8 @@ WAVES = [
             {'id': 6, 'name': 'write-audit-gate', 'status': 'done'},     # R-189: scripts/api_write_audit.py + allowlist ratchet + CI gate
             {'id': 7, 'name': 'write-audit-api', 'status': 'done'},        # R-190: GET /api/security/write-audit (read-only)
             {'id': 8, 'name': 'write-audit-ui', 'status': 'done'},         # R-191: панель аудита в SandboxTab (data-testid=write-audit-panel)
+            {'id': 9, 'name': 'audit-detector-v2', 'status': 'done'},      # R-192: review_token/OTP/gateway в детекторе, allowlist 121→116
+            {'id': 10, 'name': 'audit-missing-filter', 'status': 'done'},  # R-193: чекбокс «только без token» в write-audit-panel
         ],
     },
 ]

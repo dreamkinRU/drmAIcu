@@ -58,6 +58,7 @@ export default function SandboxTab() {
   const [busy, setBusy] = useState(false);
   type WriteAudit = { success: boolean; total: number; ok: number; allowlisted: number; missing: number; rows: Array<{ route: string; file: string; status: string; reason: string }> };
   const [audit, setAudit] = useState<WriteAudit | null>(null);
+  const [auditOnlyMissing, setAuditOnlyMissing] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -302,13 +303,22 @@ export default function SandboxTab() {
           Аудит mutating API (token) — wave 14
         </h3>
         {audit && (
-          <div className="text-xs text-gray-400">
-            всего {audit.total} · с token {audit.ok} · allowlist {audit.allowlisted} · без token {audit.missing}
+          <div className="flex items-center gap-3 text-xs text-gray-400">
+            <span>всего {audit.total} · с token {audit.ok} · allowlist {audit.allowlisted} · без token {audit.missing}</span>
+            <label className="inline-flex items-center gap-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                data-testid="write-audit-only-missing"
+                checked={auditOnlyMissing}
+                onChange={(e) => setAuditOnlyMissing(e.target.checked)}
+              />
+              только без token
+            </label>
           </div>
         )}
         <div className="space-y-1 max-h-64 overflow-y-auto text-xs">
           {!audit && <div className="text-gray-500">Загрузка…</div>}
-          {audit?.rows.filter((r) => r.status !== 'ok').map((r, i) => (
+          {audit?.rows.filter((r) => r.status !== 'ok' && (!auditOnlyMissing || r.status === 'missing')).map((r, i) => (
             <div key={i} className="rounded-md bg-gray-950 border border-gray-800 px-2 py-1 flex items-center gap-2 flex-wrap">
               <span className={`font-semibold ${r.status === 'missing' ? 'text-red-300' : 'text-amber-300'}`}>{r.status}</span>
               <span className="font-mono text-gray-300 break-all">{r.route || r.file}</span>
