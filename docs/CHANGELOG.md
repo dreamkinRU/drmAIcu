@@ -15,6 +15,7 @@
 
 ## v5.1.0 — 08.12.2026 (unreleased) — wave 11: close-out + agent cancel API
 
+- **R-194 PATCHES TOKEN (волна 16, security ratchet)**: `/api/patches/apply|delete|apply-all|rollback` требуют single-use confirmation token (409 `confirmation_required` → подтверждение → 403 при повторе); UI в usePatches через `callWithConfirmation`; audit allowlist 116, gate зелёный.
 - **R-192/R-193 AUDIT V2 (волна 15)**: детектор `api_write_audit.py` ловит review_token/OTP/gateway (allowlist 121→116, gate ratchet зелёный); в панели аудита SandboxTab — фильтр «только без token».
 - **R-189/R-190/R-191 WRITE-AUDIT (волна 14, security)**: gate `scripts/api_write_audit.py` — все mutating роуты классифицированы (token / allowlist-ratchet / missing=fail), CI step в version-sync; read-only `GET /api/security/write-audit`; UI-панель аудита в SandboxTab.
 - **R-187/R-188 HEADER POPOVERS**: клик по `run-metrics` открывает историю последних 10 запусков (`/api/agents/runs`), клик по `wave-status` — список волн и этапов; i18n ru/en; кнопка `cancel-run` сохранена внутри бейджа.

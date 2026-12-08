@@ -697,7 +697,27 @@ export async function previewPatch(patch: PatchInfo): Promise<any> {
   }
 }
 
-export async function applyPatchApi(patch: PatchInfo): Promise<{ success: boolean; message?: string; error?: string }> {
+export interface ConfirmableResponse {
+  success: boolean;
+  code?: string;
+  confirmation_id?: string;
+  message?: string;
+  error?: string;
+}
+
+/** Wave 16 (R-194): confirmation flow — 409 confirmation_required → window.confirm → повтор с single-use token. */
+export async function callWithConfirmation<T extends ConfirmableResponse>(
+  fn: (token?: string) => Promise<T>,
+  confirmText: string,
+): Promise<T> {
+  let r = await fn();
+  if (!r.success && r.code === 'confirmation_required' && r.confirmation_id && window.confirm(confirmText)) {
+    r = await fn(r.confirmation_id);
+  }
+  return r;
+}
+
+export async function applyPatchApi(patch: PatchInfo, confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const rawOps = (patch as any).operations;
     const isMulti = patch.patch_type === 'multi' || (Array.isArray(rawOps) && rawOps.length > 0);
@@ -723,7 +743,7 @@ export async function applyPatchApi(patch: PatchInfo): Promise<{ success: boolea
     const res = await fetch('/api/patches/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, confirmation_token: confirmationToken || undefined }),
     });
     return await res.json();
   } catch {
@@ -731,9 +751,13 @@ export async function applyPatchApi(patch: PatchInfo): Promise<{ success: boolea
   }
 }
 
-export async function rollbackLastPatch(): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function rollbackLastPatch(confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
-    const res = await fetch('/api/patches/rollback', { method: 'POST' });
+    const res = await fetch('/api/patches/rollback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
+    });
     return await res.json();
   } catch {
     return { success: false, error: 'Ошибка сети' };
@@ -753,12 +777,12 @@ export async function archivePatchApi(filename: string): Promise<{ success: bool
   }
 }
 
-export async function deletePatchApi(filename: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function deletePatchApi(filename: string, confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const res = await fetch('/api/patches/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filename }),
+      body: JSON.stringify({ filename, confirmation_token: confirmationToken || undefined }),
     });
     return await res.json();
   } catch {
@@ -766,9 +790,13 @@ export async function deletePatchApi(filename: string): Promise<{ success: boole
   }
 }
 
-export async function applyAllPendingApi(): Promise<{ success: boolean; results: Array<{ patch_id: string; success: boolean; error?: string }> }> {
+export async function applyAllPendingApi(confirmationToken?: string): Promise<{ success: boolean; results: Array<{ patch_id: string; success: boolean; error?: string }> }> {
   try {
-    const res = await fetch('/api/patches/apply-all', { method: 'POST' });
+    const res = await fetch('/api/patches/apply-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
+    });
     return await res.json();
   } catch {
     return { success: false, results: [] };
