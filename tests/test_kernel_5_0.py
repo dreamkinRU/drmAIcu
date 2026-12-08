@@ -94,3 +94,27 @@ class TestHistoryEntry:
         from core.kernel import build_run_entry
         e = build_run_entry(None, None, None, None, None, None, None)
         assert e['mode'] == 'task' and e['provenance'] == {} and e['tokens'] == 0
+
+
+class TestProviderCandidates:
+    def test_local_first_order(self):
+        from core.kernel import build_candidates
+        prov = {k: True for k in ('ollama', 'lmstudio', 'bionic', 'strata', 'llamacpp',
+                                  'groq', 'openrouter', 'gemini', 'together', 'huggingface')}
+        c = build_candidates(prov)
+        assert c[0]['provider'] == 'ollama'
+        assert all(x['provider'] != 'groq' for x in c[:2])
+
+    def test_cloud_only_when_enabled(self):
+        from core.kernel import build_candidates
+        base = {k: False for k in ('ollama', 'lmstudio', 'bionic', 'strata', 'llamacpp',
+                                    'groq', 'openrouter', 'gemini', 'together', 'huggingface')}
+        assert build_candidates(base) == []
+        base['groq'] = True
+        assert build_candidates(base)
+        assert all(x['provider'] == 'groq' for x in build_candidates(base))
+
+    def test_judge_fallback_local(self):
+        from core.kernel import build_judge_model
+        off = {k: False for k in ('ollama', 'groq', 'openrouter', 'together')}
+        assert build_judge_model(off)['provider'] == 'ollama'

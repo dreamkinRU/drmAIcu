@@ -11,7 +11,7 @@ import ollama
 from collections import deque
 from typing import List, Dict, AsyncGenerator
 from version import VERSION as MASS_VERSION
-from core.kernel import RunContext, BoundedStreamQueue, build_run_entry  # 5.0.0 Stage 3 / 5.2: kernel facade (без смены поведения)
+from core.kernel import RunContext, BoundedStreamQueue, build_run_entry, build_candidates, build_judge_model  # 5.0.0 Stage 3 / 5.2: kernel facade (без смены поведения)
 from core import obs as _obs
 from core import providers_profile as _pp
 from core.plugins.confirmations import ConfirmationManager, ConfirmationError
@@ -581,73 +581,12 @@ class AgentEngine:
             }
 
     def _get_candidates(self) -> List[Dict]:
-        # lane17 R-070 (ADR-09): local-first — локальные провайдеры всегда первые в цепочке;
-        # cloud — только при opt-in (allow_cloud) и идут после локальных.
-        candidates = []
-
-        if self.providers['ollama']:
-            candidates.extend([
-                {"provider": "ollama", "model": "qwen2.5-coder:1.5b", "name": "Ollama: Qwen 1.5B"},
-                {"provider": "ollama", "model": "qwen2.5-coder:14b", "name": "Ollama: Qwen 14B"}
-            ])
-
-        if self.providers['lmstudio']:
-            candidates.append({"provider": "lmstudio", "model": "", "name": "LM Studio: default"})
-        if self.providers['bionic']:
-            candidates.append({"provider": "bionic", "model": "", "name": "Bionic: default"})
-        if self.providers['strata']:
-            candidates.append({"provider": "strata", "model": "", "name": "Strata: default"})
-        if self.providers.get('llamacpp'):  # lane32 R-073: только GGUF-модели из registry (без них сервер не запущен — не добавляем default)
-            try:
-                from core import model_registry
-                reg = model_registry.get_registry()
-                for m in [m for m in reg.list() if m.get('provider') == 'llamacpp']:
-                    candidates.append({"provider": "llamacpp", "model": m['model'], "name": "llama.cpp: %s" % m['model']})
-            except Exception:
-                pass
-
-        if self.providers['groq']:
-            candidates.extend([
-                {"provider": "groq", "model": "llama-3.1-8b-versatile", "name": "Groq: Llama 8B"},
-                {"provider": "groq", "model": "llama-3.1-70b-versatile", "name": "Groq: Llama 70B"}
-            ])
-
-        if self.providers['openrouter']:
-            candidates.extend([
-                {"provider": "openrouter", "model": "meta-llama/llama-3.1-8b-instruct:free", "name": "OpenRouter: Llama 8B (free)"},
-                {"provider": "openrouter", "model": "qwen/qwen-2.5-coder-32b-instruct:free", "name": "OpenRouter: Qwen 32B (free)"}
-            ])
-
-        if self.providers['gemini']:
-            candidates.append({
-                "provider": "gemini",
-                "model": "gemini-1.5-flash",
-                "name": "Gemini: 1.5 Flash"
-            })
-
-        if self.providers['together']:
-            candidates.extend([
-                {"provider": "together", "model": "meta-llama/Llama-3.1-8B-Instruct-Turbo", "name": "Together: Llama 8B"},
-                {"provider": "together", "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "name": "Together: Qwen 32B"}
-            ])
-
-        if self.providers['huggingface']:
-            candidates.extend([
-                {"provider": "huggingface", "model": "meta-llama/Llama-3.1-8B-Instruct", "name": "HF: Llama 8B"},
-                {"provider": "huggingface", "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "name": "HF: Qwen 32B"}
-            ])
-
-        return candidates
+        # 5.2: тело вынесено в core.kernel.providers.build_candidates (ADR-09 local-first цепочка без изменений)
+        return build_candidates(self.providers)
 
     def _get_judge_model(self) -> Dict:
-        if self.providers['groq']:
-            return {"provider": "groq", "model": "llama-3.1-70b-versatile", "name": "Groq: Llama 70B (judge)"}
-        elif self.providers['openrouter']:
-            return {"provider": "openrouter", "model": "qwen/qwen-2.5-coder-32b-instruct:free", "name": "OpenRouter: Qwen 32B (judge)"}
-        elif self.providers['together']:
-            return {"provider": "together", "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "name": "Together: Qwen 32B (judge)"}
-        else:
-            return {"provider": "ollama", "model": "qwen2.5-coder:14b", "name": "Ollama: Qwen 14B (judge)"}
+        # 5.2: тело вынесено в core.kernel.providers.build_judge_model
+        return build_judge_model(self.providers)
 
     def get_model_settings(self, model: str = "") -> Dict:
         all_ms = self.config.get("model_settings") or {}
