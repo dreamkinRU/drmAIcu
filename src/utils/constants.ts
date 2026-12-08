@@ -158,13 +158,13 @@ export const mdFiles: MDFile[] = [
 // ANTI-JITTER: увеличены интервалы опроса — частые обновления перерисовывали
 // страницу и «дёргали» элементы/счётчики каждые 3–10 секунд.
 export const POLL_INTERVALS = {
-  PLUGINS: 30000,
-  SKILLS: 30000,
-  OLLAMA: 30000,
-  LOGS: 30000,
-  MODELS: 30000,
-  PATCHES: 30000,
-  RESOURCES: 30000,
-  DOMAIN_STATUS: 30000,
-  OBS_SUMMARY: 30000,
+  PLUGINS: 15000,
+  SKILLS: 15000,
+  OLLAMA: 15000,
+  LOGS: 15000,
+  MODELS: 15000,
+  PATCHES: 15000,
+  RESOURCES: 15000,
+  DOMAIN_STATUS: 15000,
+  OBS_SUMMARY: 15000,
 } as const;

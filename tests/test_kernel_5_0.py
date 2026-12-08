@@ -80,3 +80,17 @@ class TestEngineWiring:
         import agent_engine
         assert agent_engine.KERNEL_FACADE[0] is RunContext
         assert agent_engine.KERNEL_FACADE[1] is BoundedStreamQueue
+
+
+class TestHistoryEntry:
+    def test_build_run_entry_shape(self):
+        from core.kernel import build_run_entry
+        e = build_run_entry('stream', 'ollama', 'qwen', 1.234, 0.5, 42, 30.0, {'k': 1})
+        assert e['mode'] == 'stream' and e['provider'] == 'ollama'
+        assert e['elapsed_sec'] == 1.23 and e['ttft_sec'] == 0.5
+        assert e['tokens'] == 42 and e['tps'] == 30.0 and e['provenance'] == {'k': 1}
+
+    def test_build_run_entry_defaults(self):
+        from core.kernel import build_run_entry
+        e = build_run_entry(None, None, None, None, None, None, None)
+        assert e['mode'] == 'task' and e['provenance'] == {} and e['tokens'] == 0

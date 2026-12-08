@@ -11,7 +11,7 @@ import ollama
 from collections import deque
 from typing import List, Dict, AsyncGenerator
 from version import VERSION as MASS_VERSION
-from core.kernel import RunContext, BoundedStreamQueue  # 5.0.0 Stage 3: kernel facade (без смены поведения)
+from core.kernel import RunContext, BoundedStreamQueue, build_run_entry  # 5.0.0 Stage 3 / 5.2: kernel facade (без смены поведения)
 from core import obs as _obs
 from core import providers_profile as _pp
 from core.plugins.confirmations import ConfirmationManager, ConfirmationError
@@ -473,16 +473,8 @@ class AgentEngine:
 
     def _record_run(self, mode: str, provider, model, elapsed, ttft, tokens, tps, provenance=None) -> Dict:
         """AI-02/AI-03: метрики запуска (TTFT/elapsed/tps) + provenance — в историю и core.obs (OBS-01)."""
-        entry = {
-            'mode': str(mode or 'task'),
-            'provider': str(provider or ''),
-            'model': str(model or ''),
-            'elapsed_sec': round(float(elapsed or 0), 2),
-            'ttft_sec': round(float(ttft if ttft is not None else (elapsed or 0)), 2),
-            'tokens': int(tokens or 0),
-            'tps': round(float(tps or 0), 1),
-            'provenance': provenance or {},
-        }
+        # 5.2: формирование записи вынесено в core.kernel.history.build_run_entry
+        entry = build_run_entry(mode, provider, model, elapsed, ttft, tokens, tps, provenance)
         self.run_history.append(entry)
         try:
             _obs.record_run(entry)

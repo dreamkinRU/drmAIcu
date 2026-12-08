@@ -13,7 +13,7 @@ export default function WaveStatus() {
   useEffect(() => {
     let alive = true;
     void loadWavesApi().then((w) => { if (alive) setWaves(w); });
-    const id = setInterval(() => { void loadWavesApi().then((w) => { if (alive) setWaves(w); }); }, 30000);
+    const id = setInterval(() => { void loadWavesApi().then((w) => { if (alive) setWaves(w); }); }, 15000);
     return () => { alive = false; clearInterval(id); };
   }, []);
   if (!waves.length) return null;
