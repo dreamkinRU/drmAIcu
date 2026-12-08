@@ -135,6 +135,7 @@ data/sandbox/*.tmp
 data/sandbox/signing_keys.json
 # === Agents runtime (lane6 COUNCIL Phase D, issue #117, R-057/R-059): event bus JSONL — только README в git ===
 data/agents/events.jsonl
+data/agents/cancel_confirmations.json
 data/agents/*.tmp
 data/vibe/checkpoints/
 # === Vibe AUTO runtime (lane9 AUTO, issue #124, R-064): state/journal/confirmations/checkpoints — только README в git ===

@@ -13,6 +13,11 @@
 - **RESTART-VERIFY-UI** (`src/components/updates/useUpdateWizard.ts`): для залипшего `RESTART_REQUIRED` (есть `error`) снова доступны «Проверить» и «Восстановить» — раньше состояние не входило ни в `canCheck`, ни в `canRecover`, и выхода из него в интерфейсе не было.
 - **Тесты**: `tests/test_launcher_startup_guard.py` (9) — медленный, но живой старт не убивается и не перезапускается; exit дочернего процесса — быстрый retry с ограничением `STARTUP_ATTEMPTS`; зависание не раскручивается в три полных ожидания; прогресс пишется в stdout; `main.py` связывает порт раньше прогрева.
 
+## v5.1.0 — 08.12.2026 (unreleased) — wave 11: close-out + agent cancel API
+
+- **R-185 AGENT-CANCEL-API**: `POST /api/agents/cancel` — отмена активного run через `engine.last_run_context.cancellation` (origin-guard + single-use WRITE token TTL 15 мин; 409 confirmation_required / 403 confirmation_invalid); `api/routes_agents.py`, `data/agents/cancel_confirmations.json` (gitignored), `tests/test_wave11_cancel_api.py` (4 passed).
+- **R-184 CLOSE-OUT**: R-181 (Marketplace v2, issue #232) и R-183 (cloud quota failover, issue #231) помечены DONE — код и тесты уже в main; записи в ROADMAP_JOURNAL.md, статус §9.7 в ROADMAP_CONSOLIDATED.md.
+
 ## v4.1.17 — 03.12.2026 (unreleased) — микрофонная диагностика в UI, merge PR сразу обновляет фронтенд, CI windows-only (PR #284, #285)
 
 - **MIC-API-DIAG** (PR #284): тултип MicBadge показывает admin (да/нет/?) и последний code ответа mic-mute; во вкладке «Логи» — панель «Микрофон — диагностика API»: текущее состояние `GET /api/system/mic-power` и полный JSON последнего ответа `POST /api/system/mic-mute` (code, partial, reboot_required, device_disabled, pnp_error, devices); ответы хранятся в localStorage (`drmMicDiag`) с синкой между вкладками

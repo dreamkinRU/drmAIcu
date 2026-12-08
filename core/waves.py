@@ -20,6 +20,15 @@ WAVES = [
             {'id': 7, 'name': 'cutover-5.0.0', 'status': 'done'},  # RELEASE-5.0.0: version.py → 5.0.0, PR #411/#412/#413 merged
         ],
     },
+    {
+        'wave': '5.1',
+        'branch': 'vibe/wave11-5ab65e',
+        'pr': None,
+        'stages': [
+            {'id': 1, 'name': 'closeout-r181-r183', 'status': 'done'},   # R-184: код/тесты уже в main, journal DONE
+            {'id': 2, 'name': 'agent-cancel-api', 'status': 'done'},      # R-185: POST /api/agents/cancel
+        ],
+    },
 ]
 
 

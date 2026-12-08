@@ -172,6 +172,18 @@
 
 **DEFERRED (не планируем сейчас):** R-182 EDGE-REMOTE / ADR-08; ADR-06 (GitHub App); ADR-07 autopublish marketplace; legacy-фазы §8.1–8.7 — см. §9.5.
 
+### 9.7 Статус на 08.12.2026 (v5.0.0 released + волна 11) — append-only, §9.5/§9.6 не меняем
+
+**Сделано (DONE):**
+- **v5.0.0 released** (Stage 7 cutover): PR #411/#412/#413 merged, version.py → 5.0.0, RELEASE-5.0.0 в журнале.
+- **R-181 SKILL-ECOSYSTEM (issue #232) — DONE фактически**: код в main (`core/skills/marketplace.py`: verify_installed/rollback_pack/preview_install/review_token, `api/routes_skills_marketplace.py`, e2e-сценарии 11–13). Close-out записан как R-184 (волна 11).
+- **R-183 CLOUD-QUOTA-FAILOVER (issue #231) — DONE фактически**: `core/router/quota.py` (free-tier лимиты, auto-refresh из rate-limit headers, daily cost cap, fail-closed consume), quota-ledger hard-stop, failover-цепочка local → cloud free (paid только opt-in, без silent fallback); тесты `test_r183_cloud_quota_failover.py`. Close-out — R-184.
+- **R-185 (волна 11, новая)**: `POST /api/agents/cancel` — внешняя отмена активного run через `last_run_context` (origin-guard + single-use token); тесты 4 passed.
+
+**Осталось / не реализовано (OPEN):** owner-вопросы §12.4 (5 шт.).
+
+**DEFERRED:** R-182 EDGE-REMOTE / ADR-08; ADR-06; ADR-07 autopublish; legacy §8.1–8.7.
+
 ## 10. Метрики, наблюдаемость и Definition of Done
 
 ### 10.1 10 ключевых метрик Vision 4.x (источник: ROADMAP_z.md §18)
