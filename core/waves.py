@@ -17,7 +17,7 @@ WAVES = [
             {'id': 2, 'name': 'security', 'status': 'done'},   # в волне 5.1
             {'id': 5, 'name': 'platform-tests', 'status': 'done'},  # в волне 5.1
             {'id': 6, 'name': 'ui-phases', 'status': 'done'},   # WaveStatus (5.1) + RunMetrics header badge (5.2)
-            {'id': 7, 'name': 'cutover-5.0.0', 'status': 'pending'},
+            {'id': 7, 'name': 'cutover-5.0.0', 'status': 'done'},  # RELEASE-5.0.0: version.py → 5.0.0, PR #411/#412/#413 merged
         ],
     },
 ]
