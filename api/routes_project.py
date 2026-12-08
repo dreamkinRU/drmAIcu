@@ -15,10 +15,38 @@ from guards import (
     storage_envelope, storage_write_guard, STORAGE_SCHEMA_VERSION,
 )
 from .shared import BASE, PROJ_ARCHIVE, IMPORTANT, SKIP, log, human
+from core.plugins.confirmations import ConfirmationManager, ConfirmationError
 
 router = APIRouter()
 
 STORAGE_OWNER = 'project'
+
+_PROJ_CM = None
+
+
+def _proj_cm():
+    """Wave 17 (R-195): single-use confirmation tokens для деструктивных project-операций (TTL 15 мин)."""
+    global _PROJ_CM
+    if _PROJ_CM is None:
+        _PROJ_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'project', 'confirmations.json'))
+    return _PROJ_CM
+
+
+def _require_token(body, operation, params):
+    if not isinstance(body, dict):
+        body = {}
+    token = body.get('confirmation_token')
+    cm = _proj_cm()
+    if not token:
+        item = cm.create('api', operation, params, 'WRITE', 'default')
+        return None, JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': operation,
+                                    'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in'),
+                                    'params': params}, status_code=409)
+    try:
+        cm.consume(token, 'api', operation, 'WRITE', 'default', params)
+    except ConfirmationError as e:
+        return None, JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
+    return True, None
 
 
 def _link_error(p):
@@ -392,6 +420,10 @@ def s_proj_arch(payload: dict):
 
 @router.post('/api/project/delete')
 def s_proj_del(payload: dict):
+    # Wave 17 (R-195): удаление файла — single-use confirmation token
+    ok, err = _require_token(payload, 'project.delete', {'path': str((payload or {}).get('path', ''))})
+    if err is not None:
+        return err
     rel = payload.get('path', '')
     p = safe_path(rel)
     if p is None:
@@ -522,7 +554,10 @@ def s_project_restore(payload: dict):
 
 
 @router.post('/api/project/rollback')
-def s_project_rollback():
+def s_project_rollback(payload: dict = {}):
+    ok, err = _require_token(payload, 'project.rollback', {})
+    if err is not None:
+        return err
     if not PROJECT_HISTORY:
         return JSONResponse({'success': False, 'error': 'История пуста'})
     last = PROJECT_HISTORY.pop()
@@ -672,6 +707,10 @@ def s_cleanup_v2_apply(payload: dict, request: Request):
         check_local_browser_request(request, require_origin=True)
     except GuardRejected as e:
         return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    # Wave 17 (R-195): cleanup-apply (перемещение в архив) — single-use confirmation token
+    ok, err = _require_token(payload, 'project.cleanup-apply', {'paths': (payload or {}).get('paths', []) if isinstance(payload, dict) else []})
+    if err is not None:
+        return err
     paths = payload.get('paths', []) if isinstance(payload, dict) else []
     if not isinstance(paths, list) or not paths:
         return JSONResponse({'success': False, 'error': 'Нет выбранных файлов'})

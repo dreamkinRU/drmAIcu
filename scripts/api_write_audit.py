@@ -33,6 +33,7 @@ DESTRUCTIVE_HINTS = (
 def _func_body_has_token(fn) -> bool:
     src = ast.unparse(fn)
     return ('confirmation_token' in src or 'review_token' in src or 'ConfirmationManager' in src
+            or '_require_token' in src or 'require_token' in src
             or 'otp' in src.lower() or ('consume' in src and 'token' in src)
             or 'gateway' in src and 'confirmation' in src)
 

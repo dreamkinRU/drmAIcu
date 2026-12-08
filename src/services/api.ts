@@ -1091,9 +1091,13 @@ export async function rebuildFrontend(): Promise<RebuildFrontendResult | null> {
   }
 }
 
-export async function restartSystem(): Promise<{ success: boolean; message?: string; error?: string; elevated?: boolean }> {
+export async function restartSystem(confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string; elevated?: boolean }> {
   try {
-    const res = await fetch('/api/system/restart', { method: 'POST' });
+    const res = await fetch('/api/system/restart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
+    });
     return await res.json();
   } catch {
     return { success: false, error: 'Ошибка сети. Система, возможно, перезапускается...' };
@@ -1161,12 +1165,12 @@ export async function archiveProjectFile(path: string): Promise<{ success: boole
   }
 }
 
-export async function deleteProjectFile(path: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function deleteProjectFile(path: string, confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const res = await fetch('/api/project/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path }),
+      body: JSON.stringify({ path, confirmation_token: confirmationToken || undefined }),
     });
     return await res.json();
   } catch {
@@ -1213,9 +1217,9 @@ export async function restoreProjectFile(archivePath: string): Promise<{ success
   }
 }
 
-export async function rollbackProjectAction(): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function rollbackProjectAction(confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
-    const res = await fetch('/api/project/rollback', { method: 'POST' });
+    const res = await fetch('/api/project/rollback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmation_token: confirmationToken || undefined }) });
     return await res.json();
   } catch {
     return { success: false, error: 'Ошибка сети' };
@@ -1269,12 +1273,12 @@ export async function cleanupV2Scan(): Promise<CleanupV2ScanResult> {
   }
 }
 
-export async function cleanupV2Apply(paths: string[]): Promise<CleanupV2ApplyResult> {
+export async function cleanupV2Apply(paths: string[], confirmationToken?: string): Promise<CleanupV2ApplyResult> {
   try {
     const res = await fetch('/api/project/cleanup-v2/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths }),
+      body: JSON.stringify({ paths, confirmation_token: confirmationToken || undefined }),
     });
     return await res.json();
   } catch {
