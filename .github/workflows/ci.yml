@@ -72,7 +72,23 @@ jobs:
             fi
           fi
           if [[ "$LABELS" == *",full-ci,"* ]]; then MODE=full; fi
-          if [ "$MODE" = "full" ]; then
+          # 5.2 вариант C: changed-file селекция — если изменено мало файлов и подобраны тесты, режим targeted
+          if [ "$MODE" = "full" ] && [ -n "$FILES" ]; then
+            NFILES=$(echo "$FILES" | grep -c . || true)
+            if [ "$NFILES" -le 10 ]; then
+              SELECTED=$(echo "$FILES" | xargs python scripts/select_tests_for_files.py 2>/dev/null || true)
+              if [ -n "$SELECTED" ]; then
+                MODE=targeted
+                echo "targeted files: $SELECTED"
+              fi
+            fi
+          fi
+          if [ "$MODE" = "targeted" ]; then
+            echo "mode=targeted" >> "$GITHUB_OUTPUT"
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1],\"files\":[\"$SELECTED\"]}" >> "$GITHUB_OUTPUT"
+            echo "shard_total=1" >> "$GITHUB_OUTPUT"
+          elif [ "$MODE" = "full" ]; then
             echo "mode=full" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             # Шардинг по предвычисленным спискам файлов: каждый шард гоняет только свои
@@ -196,7 +212,7 @@ jobs:
         if: needs.change-scope.outputs.mode == 'frontend'
         run: python -m pytest tests/test_shell_layout_ui.py tests/test_agents_ui.py tests/test_failover_ui.py tests/test_sandbox_ui.py tests/test_docs_hygiene.py tests/test_docs_api.py tests/test_docs_version_sync.py tests/test_dod_audit.py -v
       - name: Run tests (shard ${{ matrix.shard }}/${{ needs.change-scope.outputs.shard_total }} — precomputed file list)
-        if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.change-scope.outputs.mode == 'full'
+        if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && (needs.change-scope.outputs.mode == 'full' || needs.change-scope.outputs.mode == 'targeted')
         run: python -m pytest ${{ matrix.files }} -v
 
   # CI-02 (R-028): интеграционные/e2e API-тесты. Slim-deps без nicegui: сам тест собирает

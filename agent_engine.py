@@ -11,7 +11,7 @@ import ollama
 from collections import deque
 from typing import List, Dict, AsyncGenerator
 from version import VERSION as MASS_VERSION
-from core.kernel import RunContext, BoundedStreamQueue  # 5.0.0 Stage 3: kernel facade (без смены поведения)
+from core.kernel import RunContext, BoundedStreamQueue, build_run_entry, build_candidates, build_judge_model, aresolve_target  # 5.0.0 Stage 3 / 5.2: kernel facade (без смены поведения)
 from core import obs as _obs
 from core import providers_profile as _pp
 from core.plugins.confirmations import ConfirmationManager, ConfirmationError
@@ -427,6 +427,7 @@ class AgentEngine:
 
         # AI-02/AI-03 (R-019/R-020): история запусков с метриками TTFT и provenance.
         self.run_history = deque(maxlen=50)
+        self.last_run_context = None  # 5.2: RunContext последнего stream_task
 
     def provider_protocols(self) -> List[Dict]:
         """AI-02 (R-019): матрица протоколов провайдеров — kind/protocol/SSE/limits/fallback.
@@ -472,16 +473,8 @@ class AgentEngine:
 
     def _record_run(self, mode: str, provider, model, elapsed, ttft, tokens, tps, provenance=None) -> Dict:
         """AI-02/AI-03: метрики запуска (TTFT/elapsed/tps) + provenance — в историю и core.obs (OBS-01)."""
-        entry = {
-            'mode': str(mode or 'task'),
-            'provider': str(provider or ''),
-            'model': str(model or ''),
-            'elapsed_sec': round(float(elapsed or 0), 2),
-            'ttft_sec': round(float(ttft if ttft is not None else (elapsed or 0)), 2),
-            'tokens': int(tokens or 0),
-            'tps': round(float(tps or 0), 1),
-            'provenance': provenance or {},
-        }
+        # 5.2: формирование записи вынесено в core.kernel.history.build_run_entry
+        entry = build_run_entry(mode, provider, model, elapsed, ttft, tokens, tps, provenance)
         self.run_history.append(entry)
         try:
             _obs.record_run(entry)
@@ -588,73 +581,12 @@ class AgentEngine:
             }
 
     def _get_candidates(self) -> List[Dict]:
-        # lane17 R-070 (ADR-09): local-first — локальные провайдеры всегда первые в цепочке;
-        # cloud — только при opt-in (allow_cloud) и идут после локальных.
-        candidates = []
-
-        if self.providers['ollama']:
-            candidates.extend([
-                {"provider": "ollama", "model": "qwen2.5-coder:1.5b", "name": "Ollama: Qwen 1.5B"},
-                {"provider": "ollama", "model": "qwen2.5-coder:14b", "name": "Ollama: Qwen 14B"}
-            ])
-
-        if self.providers['lmstudio']:
-            candidates.append({"provider": "lmstudio", "model": "", "name": "LM Studio: default"})
-        if self.providers['bionic']:
-            candidates.append({"provider": "bionic", "model": "", "name": "Bionic: default"})
-        if self.providers['strata']:
-            candidates.append({"provider": "strata", "model": "", "name": "Strata: default"})
-        if self.providers.get('llamacpp'):  # lane32 R-073: только GGUF-модели из registry (без них сервер не запущен — не добавляем default)
-            try:
-                from core import model_registry
-                reg = model_registry.get_registry()
-                for m in [m for m in reg.list() if m.get('provider') == 'llamacpp']:
-                    candidates.append({"provider": "llamacpp", "model": m['model'], "name": "llama.cpp: %s" % m['model']})
-            except Exception:
-                pass
-
-        if self.providers['groq']:
-            candidates.extend([
-                {"provider": "groq", "model": "llama-3.1-8b-versatile", "name": "Groq: Llama 8B"},
-                {"provider": "groq", "model": "llama-3.1-70b-versatile", "name": "Groq: Llama 70B"}
-            ])
-
-        if self.providers['openrouter']:
-            candidates.extend([
-                {"provider": "openrouter", "model": "meta-llama/llama-3.1-8b-instruct:free", "name": "OpenRouter: Llama 8B (free)"},
-                {"provider": "openrouter", "model": "qwen/qwen-2.5-coder-32b-instruct:free", "name": "OpenRouter: Qwen 32B (free)"}
-            ])
-
-        if self.providers['gemini']:
-            candidates.append({
-                "provider": "gemini",
-                "model": "gemini-1.5-flash",
-                "name": "Gemini: 1.5 Flash"
-            })
-
-        if self.providers['together']:
-            candidates.extend([
-                {"provider": "together", "model": "meta-llama/Llama-3.1-8B-Instruct-Turbo", "name": "Together: Llama 8B"},
-                {"provider": "together", "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "name": "Together: Qwen 32B"}
-            ])
-
-        if self.providers['huggingface']:
-            candidates.extend([
-                {"provider": "huggingface", "model": "meta-llama/Llama-3.1-8B-Instruct", "name": "HF: Llama 8B"},
-                {"provider": "huggingface", "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "name": "HF: Qwen 32B"}
-            ])
-
-        return candidates
+        # 5.2: тело вынесено в core.kernel.providers.build_candidates (ADR-09 local-first цепочка без изменений)
+        return build_candidates(self.providers)
 
     def _get_judge_model(self) -> Dict:
-        if self.providers['groq']:
-            return {"provider": "groq", "model": "llama-3.1-70b-versatile", "name": "Groq: Llama 70B (judge)"}
-        elif self.providers['openrouter']:
-            return {"provider": "openrouter", "model": "qwen/qwen-2.5-coder-32b-instruct:free", "name": "OpenRouter: Qwen 32B (judge)"}
-        elif self.providers['together']:
-            return {"provider": "together", "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "name": "Together: Qwen 32B (judge)"}
-        else:
-            return {"provider": "ollama", "model": "qwen2.5-coder:14b", "name": "Ollama: Qwen 14B (judge)"}
+        # 5.2: тело вынесено в core.kernel.providers.build_judge_model
+        return build_judge_model(self.providers)
 
     def get_model_settings(self, model: str = "") -> Dict:
         all_ms = self.config.get("model_settings") or {}
@@ -836,8 +768,9 @@ class AgentEngine:
         """B58 FIX: режим 'all' — ротационный failover по цепочке кандидатов
         от внешних к локальным. B60 FIX: явное событие ошибки со списком
         исключённых провайдеров, если не ответил ни один."""
-        target_provider = (provider or "ollama").lower()
-        target_model = (model or "").strip()
+        # 5.2: резолв target вынесен в core.kernel.providers.aresolve_target
+        target_provider, target_model = await aresolve_target(self._clients, self._get_candidates(), provider, model)
+
         sys_msg = (system_prompt or "").strip() or "You are a helpful AI assistant and expert programmer. Answer clearly and concisely in the user's language. When writing code, return clean code without markdown code fences."
         messages = [
             {"role": "system", "content": sys_msg},
@@ -860,7 +793,10 @@ class AgentEngine:
                 cmodel = await self._resolve_default_model(cprov)
                 cand = {"provider": cprov, "model": cmodel, "name": f"{cprov}: {cmodel}"}
             self.log(f"[STREAM] attempt {idx + 1}: {cprov} / {cmodel}", "INFO")
-            queue: asyncio.Queue = asyncio.Queue()
+            # 5.2: bounded очередь + RunContext на каждую попытку failover-цепочки
+            ctx = RunContext()
+            self.last_run_context = ctx
+            queue = BoundedStreamQueue(maxsize=1000)
             loop = asyncio.get_running_loop()
             stop_flag = {"stop": False}
 
@@ -870,7 +806,7 @@ class AgentEngine:
                     if provider_name == "ollama":
                         stream = self._ollama.chat(model=model_name, messages=messages, stream=True, options={"num_predict": cfg["num_predict"], "num_ctx": cfg["num_ctx"], "temperature": cfg["temperature"]})
                         for part in stream:
-                            if stop_flag["stop"]:
+                            if stop_flag["stop"] or ctx.cancelled:
                                 break
                             chunk = part.get("message", {}).get("content", "")
                             if chunk:
@@ -886,7 +822,7 @@ class AgentEngine:
                             stream=True
                         ))
                         for part in resp:
-                            if stop_flag["stop"]:
+                            if stop_flag["stop"] or ctx.cancelled:
                                 break
                             delta = part.choices[0].delta.content if part.choices else None
                             if delta:
@@ -919,6 +855,7 @@ class AgentEngine:
                 continue
             finally:
                 stop_flag["stop"] = True
+                ctx.cancellation.cancel()
                 if not fut.done():
                     fut.cancel()
 
@@ -1078,6 +1015,9 @@ ANSWER (code only):"""
         start_time = time.perf_counter()
         first_token_time = None
         total_chars = 0
+        # 5.2: RunContext на каждый стрим (facade уже импортирован); отмена завершает worker
+        ctx = RunContext()
+        self.last_run_context = ctx
 
         target_provider = (provider or "ollama").lower()
         target_model = (model or "").strip()
@@ -1119,7 +1059,8 @@ ANSWER (code only):"""
 
         try:
             if target_provider == "ollama":
-                queue: asyncio.Queue = asyncio.Queue()
+                # 5.2: bounded очередь с backpressure вместо неограниченной asyncio.Queue()
+                queue = BoundedStreamQueue(maxsize=1000)
                 loop = asyncio.get_running_loop()
                 stop_flag = {"stop": False}
 
@@ -1128,7 +1069,7 @@ ANSWER (code only):"""
                     try:
                         stream = self._ollama.chat(model=target_model, messages=messages, stream=True, options={"num_predict": cfg["num_predict"], "num_ctx": cfg["num_ctx"], "temperature": cfg["temperature"]})
                         for part in stream:
-                            if stop_flag["stop"]:
+                            if stop_flag["stop"] or ctx.cancelled:
                                 break
                             chunk = part.get("message", {}).get("content", "")
                             if chunk:
@@ -1152,6 +1093,7 @@ ANSWER (code only):"""
                             break
                 finally:
                     stop_flag["stop"] = True
+                    ctx.cancellation.cancel()
                     if not fut.done():
                         fut.cancel()
 
@@ -1426,6 +1368,9 @@ ANSWER (code only):"""
 
     async def stream_pipeline(self, prompt: str, steps: List[Dict]) -> AsyncGenerator[Dict, None]:
         start_time = time.perf_counter()
+        # 5.2: единый RunContext на всю цепочку; worker каждого шага уважает отмену
+        ctx = RunContext()
+        self.last_run_context = ctx
         valid_steps = [s for s in (steps or []) if isinstance(s, dict)]
         if not valid_steps:
             yield {"type": "error", "error": "В цепочке нет ни одного шага"}
@@ -1502,7 +1447,8 @@ ANSWER (code only):"""
 
                 m_cfg = self.get_model_settings(mdl)
                 if prov == "ollama":
-                    queue: asyncio.Queue = asyncio.Queue()
+                    # 5.2: bounded очередь вместо неограниченной asyncio.Queue()
+                    queue = BoundedStreamQueue(maxsize=1000)
                     loop = asyncio.get_running_loop()
                     stop_flag = {"stop": False}
                     ollama_client = getattr(self, "_ollama", None) or ollama
@@ -1511,7 +1457,7 @@ ANSWER (code only):"""
                         try:
                             stream = cli.chat(model=m_name, messages=msgs, stream=True, options={"num_predict": cfg["num_predict"], "num_ctx": cfg["num_ctx"], "temperature": cfg["temperature"]})
                             for part in stream:
-                                if sf["stop"]:
+                                if sf["stop"] or ctx.cancelled:
                                     break
                                 if isinstance(part, dict):
                                     msg = part.get("message") or {}
@@ -1613,6 +1559,8 @@ ANSWER (code only):"""
         except Exception as e:
             self.log(f"[PIPELINE ERR] {str(e)[:120]}", "ERROR")
             yield {"type": "error", "error": str(e)}
+        finally:
+            ctx.cancellation.cancel()
 
     # --- AI-04 (R-021): bootstrap-контекст агента (ROADMAP+HANDOFF, read-only) ---
 

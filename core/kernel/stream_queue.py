@@ -27,6 +27,15 @@ class BoundedStreamQueue:
         except asyncio.TimeoutError:
             return False
 
+    def put_nowait(self, item: Any) -> bool:
+        """Синхронная постановка из thread-воркера: при переполнении дропает (bounded, без роста памяти)."""
+        try:
+            self._q.put_nowait(item)
+            return True
+        except asyncio.QueueFull:
+            self.dropped += 1
+            return False
+
     async def get(self) -> Any:
         return await self._q.get()
 
