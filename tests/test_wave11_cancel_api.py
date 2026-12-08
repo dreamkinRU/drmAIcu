@@ -79,3 +79,16 @@ def test_cancel_no_active_run(env):
     cid = r.json()['confirmation_id']
     r_ok = client.post('/api/agents/cancel', json={'confirmation_token': cid}, headers=GOOD_ORIGIN)
     assert r_ok.status_code == 200 and r_ok.json()['cancelled'] is False
+
+
+def test_run_active_read_only(env):
+    engine, client = env
+    engine.last_run_context = None
+    r = client.get('/api/agents/run/active')
+    assert r.status_code == 200 and r.json() == {'success': True, 'active': False}
+    engine.last_run_context = RunContext()
+    r = client.get('/api/agents/run/active')
+    assert r.json()['active'] is True
+    engine.last_run_context.cancellation.cancel()
+    r = client.get('/api/agents/run/active')
+    assert r.json()['active'] is False

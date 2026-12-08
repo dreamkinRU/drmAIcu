@@ -68,6 +68,39 @@ export async function loadRunsApi(limit = 5): Promise<RunMetric[]> {
   }
 }
 
+export async function loadRunActiveApi(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/agents/run/active');
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data.active === true;
+  } catch {
+    return false;
+  }
+}
+
+export interface CancelRunResponse {
+  success: boolean;
+  code?: string;
+  cancelled?: boolean;
+  confirmation_id?: string;
+  error?: string;
+}
+
+export async function cancelRunApi(confirmationToken?: string): Promise<CancelRunResponse | null> {
+  try {
+    const res = await fetch('/api/agents/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { success: res.ok && data.success === true, ...data };
+  } catch {
+    return null;
+  }
+}
+
 export async function loadAppVersionApi(): Promise<AppVersionInfo> {
   try {
     const res = await fetch('/api/version');

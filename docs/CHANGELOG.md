@@ -15,6 +15,7 @@
 
 ## v5.1.0 — 08.12.2026 (unreleased) — wave 11: close-out + agent cancel API
 
+- **R-186 CANCEL-RUN-UI**: кнопка ✕ (`data-testid="cancel-run"`) в шапке рядом с RunMetrics/WaveStatus — видна пока run активен (`GET /api/agents/run/active`); confirmation flow 409 → single-use token → `POST /api/agents/cancel`; i18n `header.cancelRun`/`header.cancelRunConfirm` (ru/en); tsc + vite build + ui-anchors green.
 - **R-185 AGENT-CANCEL-API**: `POST /api/agents/cancel` — отмена активного run через `engine.last_run_context.cancellation` (origin-guard + single-use WRITE token TTL 15 мин; 409 confirmation_required / 403 confirmation_invalid); `api/routes_agents.py`, `data/agents/cancel_confirmations.json` (gitignored), `tests/test_wave11_cancel_api.py` (4 passed).
 - **R-184 CLOSE-OUT**: R-181 (Marketplace v2, issue #232) и R-183 (cloud quota failover, issue #231) помечены DONE — код и тесты уже в main; записи в ROADMAP_JOURNAL.md, статус §9.7 в ROADMAP_CONSOLIDATED.md.
 
