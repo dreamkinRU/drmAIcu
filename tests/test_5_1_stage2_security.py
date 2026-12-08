@@ -81,3 +81,24 @@ class TestVerifyPackageSignature:
         monkeypatch.setattr(pol_mod, 'load_policy', lambda *a, **k: policy)
         r = sb.verify_package(str(p))
         assert r['ok'] is False and 'require_signature' in r['reason']
+
+
+class TestSigningKeysDefaultPath:
+    def test_default_path_resolves_to_repo_data_sandbox(self, tmp_path, monkeypatch):
+        # регрессия: раньше двойной dirname от core/sandbox/__init__.py давал <repo>/core/data/...
+        keys_file = tmp_path / 'signing_keys.json'
+        keys_file.write_text(json.dumps({'keys': {'drmAIcu-release': 'ab' * 32}}), encoding='utf-8')
+        policy = SandboxPolicy({'signing_keys_path': str(keys_file)})
+        keys = sb._load_signing_keys(policy)
+        assert keys == {'drmAIcu-release': 'ab' * 32}
+        # регрессия: дефолт (без signing_keys_path) должен резолвиться в <repo>/data/sandbox/signing_keys.json,
+        # а не в <repo>/core/data/... (двойной dirname от core/sandbox/__init__.py)
+        orig_open = open
+        seen = {}
+        def spy_open(p, *a, **k):
+            seen['path'] = p
+            return orig_open(p, *a, **k)
+        monkeypatch.setattr('builtins.open', spy_open)
+        sb._load_signing_keys(SandboxPolicy({}))
+        expected = os.path.join(BASE, 'data', 'sandbox', 'signing_keys.json')
+        assert os.path.normpath(seen['path']) == os.path.normpath(expected)

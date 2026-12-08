@@ -105,7 +105,7 @@ def _load_signing_keys(policy) -> dict:
     import json as _json
     path = getattr(policy, 'signing_keys_path', '') or os.path.join('data', 'sandbox', 'signing_keys.json')
     if not os.path.isabs(path):
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), path)
+        path = os.path.join(BASE, path)
     try:
         with open(path, 'r', encoding='utf-8') as f:
             data = _json.load(f)
