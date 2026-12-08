@@ -330,3 +330,7 @@ Vision 4.x DoD (для R-033..R-161, из ROADMAP_z.md §20): статус PROPO
 ## 13.7 Исполняемые гейты из скиллов (06.12.2026, владелец: dreamkinRU)
 
 - `scripts/skill_gate.py` (stdlib-only) исполняет `gate:` из frontmatter `data/skills/*/skill.md` над diff `origin/main...HEAD`: fail-closed `GATE FAIL ...` + exit 1, JSON-отчёт. Гейты: ui-contracts (i18n-only/testid-on-interactive/version-sync, scope `src/**/*.tsx`), repo-status (branch-not-main/clean-worktree/no-divergence), images-inline (md-app-served-images). Allowlist legacy: `data/skills/<name>/gate-allowlist.txt`. Валидация gate при load fail-closed (`validate_gate` в `core/skills/models.py`). pre-push opt-in (`.githooks/`, `core.hooksPath`), CI-шаг в job `engine` + артефакт. Тесты `tests/test_skill_gate.py` (tmp-git-репо, 11 passed). Документация: `docs/SKILLS.md` §9, `docs/USER_GUIDE.md`.
+
+## План будущего major-релиза 6.0 — Visual lane (08.12.2026)
+
+Решения владельца по визуальной архитектуре: [Visual Architecture 6.0](VISUAL_ARCHITECTURE_6.0.md). Реализация OPEN; текущий релиз 5.0.0 не меняется. Product Manager координирует приоритеты, распределение задач внешним агентам, зависимости и критерии приёмки. Visual lane ограничена UI/UX; системные изменения передаются соответствующим владельцам. Инструкции: [Visual AGENTS.md](../packages/visual/AGENTS.md). Глобальные R-ID назначает PM; локальные V6-VIS-01..08 описаны в спецификации. AI/LLM редактора и drmAgentVisial — вне текущей реализации.
