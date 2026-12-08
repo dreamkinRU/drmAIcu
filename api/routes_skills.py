@@ -12,14 +12,46 @@
 Регистрация \u2014 одна строка в api/__init__.py (ALL_ROUTERS); main.py монтирует все роутеры сам.
 Mutating-запросы защищены глобальным local_origin_guard middleware (require_origin=True, SEC-01/R-014).
 """
+import os
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from .shared import BASE
 from core.skills import contract_v2
 from core.skills.manager import SKILL_MD, TOOL_SCHEMA, get_skill_manager
 from core.skills.models import SKILL_FORMAT_VERSION
 
 router = APIRouter(prefix='/api/skills')
+
+_SKILLS_CM = None
+
+
+def _skills_cm():
+    """Wave 19: single-use confirmation tokens для деструктивных операций (TTL 15 мин)."""
+    global _SKILLS_CM
+    if _SKILLS_CM is None:
+        from core.plugins.confirmations import ConfirmationManager
+        _SKILLS_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'skills', 'confirmations.json'))
+    return _SKILLS_CM
+
+
+def _require_token(body, operation, params):
+    from core.plugins.confirmations import ConfirmationError
+    if not isinstance(body, dict):
+        body = {}
+    token = body.get('confirmation_token')
+    cm = _skills_cm()
+    if not token:
+        item = cm.create('api', operation, params, 'WRITE', 'default')
+        return None, JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': operation,
+                                    'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in'),
+                                    'params': params}, status_code=409)
+    try:
+        cm.consume(token, 'api', operation, 'WRITE', 'default', params)
+    except ConfirmationError as e:
+        return None, JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
+    return True, None
 
 
 def ok(**payload):
@@ -225,7 +257,11 @@ async def skills_preview(name: str, request: Request):
 
 
 @router.post('/{name}/rollback')
-def skills_rollback(name: str):
+def skills_rollback(name: str, payload: dict = {}):
+    # Wave 19 (R-199): откат навыка — single-use confirmation token
+    ok, err = _require_token(payload, 'skills.rollback', {'name': str(name)})
+    if err is not None:
+        return err
     r = get_skill_manager().rollback_skill(name)
     if r.get('code') in ('invalid_name', 'not_found'):
         return JSONResponse(r, status_code=404 if r.get('code') == 'not_found' else 400)

@@ -167,11 +167,15 @@ export async function previewSkillDiff(name: string, content?: string, schema?: 
   }
 }
 
-export async function rollbackSkill(name: string): Promise<{ ok: boolean; error?: string }> {
+export async function rollbackSkill(name: string, confirmationToken?: string): Promise<{ ok: boolean; error?: string; code?: string; confirmation_id?: string }> {
   try {
-    const res = await fetch(`/api/skills/${encodeURIComponent(name)}/rollback`, { method: 'POST' });
+    const res = await fetch(`/api/skills/${encodeURIComponent(name)}/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
+    });
     const data = await j<{ success: boolean; error?: string }>(res);
-    return data?.success ? { ok: true } : { ok: false, error: data?.error || 'откат не удался' };
+    return data?.success ? { ok: true } : { ok: false, error: data?.error || 'откат не удался', code: (data as any)?.code, confirmation_id: (data as any)?.confirmation_id };
   } catch {
     return { ok: false, error: 'backend недоступен' };
   }

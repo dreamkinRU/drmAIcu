@@ -37,6 +37,7 @@ import {
   voiceTurnApi,
   voiceVoicesApi,
 } from '../../services/voice';
+import { callWithConfirmation } from '../../services/api';
 import { usePoll } from '../../utils/poll';
 import { usePrefs } from '../../utils/prefs';
 
@@ -261,8 +262,8 @@ export default function VoiceTab() {
       }
     }
     setMicOn(false);
-    void voiceChannelResetApi().then((r) => {
-      if (r && r.success) setChannel(r.channel);
+    void callWithConfirmation(async (tok) => (await voiceChannelResetApi(tok)) ?? { success: false }, 'Сбросить голосовой канал?').then((r) => {
+      if (r && (r as any).success) setChannel((r as any).channel);
     });
   };
 
@@ -313,9 +314,9 @@ export default function VoiceTab() {
   };
 
   const toggleConsent = async (enabled: boolean) => {
-    const r = await voiceCloudConsentApi(
-      enabled,
-      enabled ? 'Включено из UI (R-037 opt-in)' : 'Выключено из UI'
+    const r = await callWithConfirmation(
+      async (tok) => (await voiceCloudConsentApi(enabled, enabled ? 'Включено из UI (R-037 opt-in)' : 'Выключено из UI', tok)) ?? { success: false },
+      enabled ? 'Включить cloud ASR fallback (opt-in)?' : 'Выключить cloud ASR fallback?'
     );
     setNotice(r && r.success ? `Cloud ASR fallback: ${enabled ? 'ВКЛ (opt-in)' : 'ВЫКЛ'}` : 'Не удалось сменить согласие');
     void refresh();

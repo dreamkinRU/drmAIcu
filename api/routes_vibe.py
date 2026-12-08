@@ -15,15 +15,47 @@ read-only GET /api/vibe/auto, /api/vibe/auto/cycles, /api/vibe/auto/cycles/{id},
 опц. confirmation_token для CRITICAL-шага). CRITICAL без валидного single-use token не выполняется.
 Единый формат ответов {'success': ...}. Регистрация — одна строка в api/__init__.py (ALL_ROUTERS).
 """
+import os
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from .shared import BASE
 from core import obs as _obs
 from core.vibe import journal_read
 from core.vibe.auto import get_auto_loop
 from core.vibe.loop import get_vibe_loop
 
 router = APIRouter(prefix='/api/vibe')
+
+_VIBE_CM = None
+
+
+def _vibe_cm():
+    """Wave 19: single-use confirmation tokens (TTL 15 мин)."""
+    global _VIBE_CM
+    if _VIBE_CM is None:
+        from core.plugins.confirmations import ConfirmationManager
+        _VIBE_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'vibe', 'confirmations.json'))
+    return _VIBE_CM
+
+
+def _require_token(body, operation, params):
+    from core.plugins.confirmations import ConfirmationError
+    if not isinstance(body, dict):
+        body = {}
+    token = body.get('confirmation_token')
+    cm = _vibe_cm()
+    if not token:
+        item = cm.create('api', operation, params, 'WRITE', 'default')
+        return None, JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': operation,
+                                    'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in'),
+                                    'params': params}, status_code=409)
+    try:
+        cm.consume(token, 'api', operation, 'WRITE', 'default', params)
+    except ConfirmationError as e:
+        return None, JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
+    return True, None
+
 
 
 def ok(**payload):
@@ -134,7 +166,10 @@ async def vibe_resume(run_id: str, request: Request):
 @router.post('/runs/{run_id}/cancel')
 async def vibe_cancel(run_id: str, request: Request):
     _cid(request)
-    await _json(request)
+    body = await _json(request)
+    ok, err = _require_token(body, 'vibe.run.cancel', {'run_id': str(run_id)})
+    if err is not None:
+        return err
     r = get_vibe_loop().cancel(run_id)
     return JSONResponse(r, status_code=200 if r.get('success') else (404 if r.get('code') == 'not_found' else 422))
 
@@ -230,7 +265,10 @@ async def vibe_auto_start(request: Request):
 async def vibe_auto_kill_all(request: Request):
     """R-064 kill-switch: глобальная остановка всех running-циклов."""
     _cid(request)
-    await _json(request)
+    body = await _json(request)
+    ok_t, err = _require_token(body, 'vibe.auto.kill', {})
+    if err is not None:
+        return err
     return ok(**get_auto_loop().kill_all())
 
 

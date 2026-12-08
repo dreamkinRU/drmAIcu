@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { callWithConfirmation } from '../../services/api';
 import type {
   ObsMetricsResponse,
   VibeAutoActionResponse,
@@ -252,7 +253,9 @@ export default function VibeTab() {
   };
 
   const onCancel = async (run: VibeRun) => {
-    const r = await postJson<VibeRunResponse>(`/api/vibe/runs/${run.run_id}/cancel`, {});
+    const r = await callWithConfirmation(
+      async (tok) => (await postJson<VibeRunResponse & { code?: string; confirmation_id?: string }>(`/api/vibe/runs/${run.run_id}/cancel`, { confirmation_token: tok || undefined })) ?? { success: false },
+      `Отменить run ${String(run.run_id).slice(-8)}?`);
     say(Boolean(r?.success), r?.success ? 'cancelled' : r?.error || 'cancel failed');
     await refresh();
   };
@@ -321,8 +324,10 @@ export default function VibeTab() {
   };
 
   const onAutoKillAll = async () => {
-    const r = await postJson<VibeAutoActionResponse>('/api/vibe/auto/kill', {});
-    say(Boolean(r?.success), r?.success ? `kill-all: остановлено ${r.killed ?? 0}` : r?.error || 'kill failed');
+    const r = await callWithConfirmation(
+      async (tok) => (await postJson<VibeAutoActionResponse & { code?: string; confirmation_id?: string }>('/api/vibe/auto/kill', { confirmation_token: tok || undefined })) ?? { success: false },
+      'KILL-SWITCH: остановить все running-циклы?');
+    say(Boolean(r?.success), r?.success ? `kill-all: остановлено ${(r as any).killed ?? 0}` : (r as any)?.error || 'kill failed');
     await refresh();
   };
 
