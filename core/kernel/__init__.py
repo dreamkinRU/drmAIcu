@@ -6,7 +6,7 @@
 from .run_context import RunContext, CancellationToken
 from .stream_queue import BoundedStreamQueue
 from .history import build_run_entry
-from .providers import build_candidates, build_judge_model
+from .providers import build_candidates, build_judge_model, aresolve_target
 
 __all__ = ['RunContext', 'CancellationToken', 'BoundedStreamQueue', 'build_run_entry',
-           'build_candidates', 'build_judge_model']
+           'build_candidates', 'build_judge_model', 'aresolve_target']

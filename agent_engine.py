@@ -11,7 +11,7 @@ import ollama
 from collections import deque
 from typing import List, Dict, AsyncGenerator
 from version import VERSION as MASS_VERSION
-from core.kernel import RunContext, BoundedStreamQueue, build_run_entry, build_candidates, build_judge_model  # 5.0.0 Stage 3 / 5.2: kernel facade (без смены поведения)
+from core.kernel import RunContext, BoundedStreamQueue, build_run_entry, build_candidates, build_judge_model, aresolve_target  # 5.0.0 Stage 3 / 5.2: kernel facade (без смены поведения)
 from core import obs as _obs
 from core import providers_profile as _pp
 from core.plugins.confirmations import ConfirmationManager, ConfirmationError
@@ -768,8 +768,9 @@ class AgentEngine:
         """B58 FIX: режим 'all' — ротационный failover по цепочке кандидатов
         от внешних к локальным. B60 FIX: явное событие ошибки со списком
         исключённых провайдеров, если не ответил ни один."""
-        target_provider = (provider or "ollama").lower()
-        target_model = (model or "").strip()
+        # 5.2: резолв target вынесен в core.kernel.providers.aresolve_target
+        target_provider, target_model = await aresolve_target(self._clients, self._get_candidates(), provider, model)
+
         sys_msg = (system_prompt or "").strip() or "You are a helpful AI assistant and expert programmer. Answer clearly and concisely in the user's language. When writing code, return clean code without markdown code fences."
         messages = [
             {"role": "system", "content": sys_msg},

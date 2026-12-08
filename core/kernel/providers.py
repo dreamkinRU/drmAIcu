@@ -71,3 +71,28 @@ def build_judge_model(providers: Dict[str, bool]) -> Dict:
         return {"provider": "together", "model": "Qwen/Qwen2.5-Coder-32B-Instruct", "name": "Together: Qwen 32B (judge)"}
     else:
         return {"provider": "ollama", "model": "qwen2.5-coder:14b", "name": "Ollama: Qwen 14B (judge)"}
+
+
+async def aresolve_target(clients: dict, candidates: List[Dict], provider=None, model=None):
+    """5.2: резолв (provider, model) для stream_task — вынесено из agent_engine без смены логики."""
+    target_provider = (provider or "ollama").lower()
+    target_model = (model or "").strip()
+    if not target_model:
+        if target_provider in ("bionic", "lmstudio", "strata"):
+            try:
+                client = clients.get(target_provider)
+                if client:
+                    models_resp = await client.models.list()
+                    chat_models = [m.id for m in (models_resp.data or []) if 'embed' not in m.id.lower()]
+                    if chat_models:
+                        target_model = chat_models[0]
+                    elif models_resp.data:
+                        target_model = models_resp.data[0].id
+            except Exception:
+                pass
+            if not target_model:
+                target_model = "default"
+        else:
+            cands = [c for c in candidates if c["provider"] == target_provider]
+            target_model = cands[0]["model"] if cands else "qwen2.5-coder:1.5b"
+    return target_provider, target_model

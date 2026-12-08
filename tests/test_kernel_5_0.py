@@ -118,3 +118,30 @@ class TestProviderCandidates:
         from core.kernel import build_judge_model
         off = {k: False for k in ('ollama', 'groq', 'openrouter', 'together')}
         assert build_judge_model(off)['provider'] == 'ollama'
+
+
+class TestResolveTarget:
+    def test_explicit_model_passthrough(self):
+        import asyncio
+        from core.kernel import aresolve_target
+        p, m = asyncio.run(aresolve_target({}, [], 'Ollama', 'my-model'))
+        assert p == 'ollama' and m == 'my-model'
+
+    def test_default_from_candidates(self):
+        import asyncio
+        from core.kernel import aresolve_target
+        cands = [{"provider": "ollama", "model": "qwen2.5-coder:1.5b", "name": "x"}]
+        p, m = asyncio.run(aresolve_target({}, cands, None, None))
+        assert p == 'ollama' and m == 'qwen2.5-coder:1.5b'
+
+    def test_default_fallback(self):
+        import asyncio
+        from core.kernel import aresolve_target
+        p, m = asyncio.run(aresolve_target({}, [], 'openrouter', ''))
+        assert m == 'qwen2.5-coder:1.5b'
+
+    def test_local_default(self):
+        import asyncio
+        from core.kernel import aresolve_target
+        p, m = asyncio.run(aresolve_target({}, [], 'lmstudio', ''))
+        assert p == 'lmstudio' and m == 'default'
