@@ -85,6 +85,50 @@ def _read_signer(path, is_dir):
     return signer[:200]
 
 
+def _read_signature(path, is_dir):
+    """5.1 Stage 2 (SEC-007): вторая строка sidecar — `hmac-sha256:<hex>` (криптографическая подпись поверх hash пакета)."""
+    sidecar = os.path.join(path, 'package.sig') if is_dir else path + '.sig'
+    try:
+        with open(sidecar, 'r', encoding='utf-8', errors='replace') as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return ''
+    for line in lines[1:]:
+        line = line.strip()
+        if line.startswith('hmac-sha256:'):
+            return line[len('hmac-sha256:'):].strip()[:128]
+    return ''
+
+
+def _load_signing_keys(policy) -> dict:
+    """Ключи подписи из gitignored-файла (signing_keys_path в policy или data/sandbox/signing_keys.json): {signer: hex_key}."""
+    import json as _json
+    path = getattr(policy, 'signing_keys_path', '') or os.path.join('data', 'sandbox', 'signing_keys.json')
+    if not os.path.isabs(path):
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), path)
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = _json.load(f)
+        return {str(k): str(v) for k, v in (data.get('keys') or {}).items()}
+    except (OSError, ValueError):
+        return {}
+
+
+def _verify_signature(signer, package_hash, signature, keys) -> bool:
+    """HMAC-SHA256(key, package_hash) == signature; fail closed при любой ошибке."""
+    import hashlib
+    import hmac
+    key_hex = keys.get(signer)
+    if not key_hex or not signature:
+        return False
+    try:
+        key = bytes.fromhex(key_hex)
+    except ValueError:
+        return False
+    expected = hmac.new(key, package_hash.encode('utf-8'), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
+
+
 def verify_package(path: str) -> dict:
     """Контракт lane8: `verify_package(path) -> {ok, reason, signer, hash}` — fail closed при любой ошибке.
 
@@ -118,11 +162,23 @@ def verify_package(path: str) -> dict:
         result['signer'] = signer
         try:
             from .policy import load_policy
-            trusted = load_policy().trusted_signers
+            policy = load_policy()
+            trusted = policy.trusted_signers
         except Exception:
+            policy = None
             trusted = []
         if trusted and signer not in trusted:
             result['reason'] = 'untrusted signer (not in policy.trusted_signers): %s' % signer
+            return result
+        # 5.1 Stage 2 (SEC-007): криптографическая подпись HMAC-SHA256 поверх hash пакета
+        signature = _read_signature(p, is_dir)
+        if signature:
+            keys = _load_signing_keys(policy) if policy is not None else {}
+            if not _verify_signature(signer, result['hash'], signature, keys):
+                result['reason'] = 'invalid package signature (hmac-sha256 mismatch): %s' % p
+                return result
+        elif policy is not None and getattr(policy, 'require_signature', False):
+            result['reason'] = 'unsigned package (policy.require_signature=true): %s' % p
             return result
         result['ok'] = True
         result['reason'] = 'ok'

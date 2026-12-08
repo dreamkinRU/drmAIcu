@@ -9,6 +9,9 @@ from .atomicio import atomic_write_json
 
 TTL_SECONDS = 900
 
+# 5.1 Stage 2 (SEC-006): поля, которые НЕ сохраняются на диск и не отдаются наружу (raw params могут содержать секреты)
+SENSITIVE_FIELDS = ('params',)
+
 
 class ConfirmationError(Exception):
     pass
@@ -47,7 +50,12 @@ class ConfirmationManager:
         if not self.path:
             return
         # atomic_write_json: retry при WinError 5 (антивирус/облако держат файл)
-        atomic_write_json(self.path, {'pending': list(self._pending.values())})
+        # 5.1: на диск пишем только sanitized-записи (без raw params)
+        atomic_write_json(self.path, {'pending': [self._sanitize(p) for p in self._pending.values()]})
+
+    @staticmethod
+    def _sanitize(item):
+        return {k: v for k, v in item.items() if k not in SENSITIVE_FIELDS}
 
     def _drop_expired(self):
         cutoff = self._now() - self.ttl
@@ -88,7 +96,7 @@ class ConfirmationManager:
     def pending(self, plugin_id=None):
         with self._lock:
             self._drop_expired()
-            items = [dict(p) for p in self._pending.values() if plugin_id is None or p['plugin'] == plugin_id]
+            items = [self._sanitize(p) for p in self._pending.values() if plugin_id is None or p['plugin'] == plugin_id]
         items.sort(key=lambda p: p.get('created', 0))
         return items
 
