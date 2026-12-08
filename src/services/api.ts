@@ -46,6 +46,28 @@ export async function loadWavesApi(): Promise<WaveInfo[]> {
   }
 }
 
+export interface RunMetric {
+  mode: string;
+  provider: string;
+  model: string;
+  elapsed_sec: number;
+  ttft_sec: number;
+  tokens: number;
+  tps: number;
+  provenance: Record<string, unknown>;
+}
+
+export async function loadRunsApi(limit = 5): Promise<RunMetric[]> {
+  try {
+    const res = await fetch(`/api/agents/runs?limit=${limit}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.runs) ? data.runs : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function loadAppVersionApi(): Promise<AppVersionInfo> {
   try {
     const res = await fetch('/api/version');

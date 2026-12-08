@@ -12,6 +12,7 @@ import { fetchOtpPending, type OtpPendingDiag, type OtpPendingEntry } from '../.
 import { usePrefs, updatePrefs } from '../../utils/prefs';
 import EditWrap from '../ui/EditWrap';
 import WaveStatus from './WaveStatus';
+import RunMetrics from './RunMetrics';
 import { useSystemResources } from '../../hooks/useSystemResources';
 
 interface HeaderProps {
@@ -199,6 +200,7 @@ export default function Header(props: HeaderProps) {
               {version ? `v${version}` : '…'}
             </span></EditWrap>
           <EditWrap group="header" k="headerWaves" className="inline-flex"><WaveStatus /></EditWrap>
+          <EditWrap group="header" k="headerRunMetrics" className="inline-flex"><RunMetrics /></EditWrap>
           {!updateCase && (
             <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
               <button

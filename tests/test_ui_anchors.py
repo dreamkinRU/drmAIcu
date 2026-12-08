@@ -38,6 +38,13 @@ def test_header_anchors():
         'data-testid="open-updates-btn"',
     ]:
         assert anchor in header, anchor
+    assert 'k="headerRunMetrics"' in header
+
+
+def test_run_metrics_anchor():
+    panel = _read("src/components/layout/RunMetrics.tsx")
+    assert 'data-testid="run-metrics"' in panel
+    assert "loadRunsApi" in panel and "/api/agents/runs" in _read("src/services/api.ts")
 
 
 def test_mic_level_anchor():
