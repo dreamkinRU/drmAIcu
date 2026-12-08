@@ -15,6 +15,7 @@
 
 ## v5.1.0 — 08.12.2026 (unreleased) — wave 11: close-out + agent cancel API
 
+- **R-202 UPDATES TOKEN (волна 20)**: 12 деструктивных `/api/updates/*` требуют single-use token (409 → confirm → 403 при повторе); UI в useUpdateWizard через `callUpdateConfirmed`; audit ok=58, allowlist 91, gate зелёный.
 - **R-199/R-200/R-201 SKILLS+VOICE+VIBE TOKEN (волна 19)**: `/api/skills/{name}/rollback`, `/api/voice/channel/reset`, `/api/voice/cloud-consent`, `/api/vibe/runs/{id}/cancel`, `/api/vibe/auto/kill` требуют single-use token; UI через `callWithConfirmation`; audit ok=46, allowlist 103, gate зелёный.
 - **R-197/R-198 MODELS+MCP TOKEN (волна 18)**: `/api/models/registry/remove`, `/api/models/manager/cancel|delete`, `/api/mcp/servers/{sid}/restart` требуют single-use token; UI подтверждает через `callWithConfirmation`; audit ok=41, allowlist 108, gate зелёный.
 - **R-195/R-196 PROJECT+SYSTEM TOKEN (волна 17)**: `/api/project/delete|rollback|cleanup-v2/apply` и `/api/system/restart` требуют single-use token; UI подтверждает через `callWithConfirmation`; audit ok=37, allowlist 112, gate зелёный.

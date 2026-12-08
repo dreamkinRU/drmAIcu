@@ -43,6 +43,7 @@ WAVES = [
             {'id': 16, 'name': 'skills-rollback-token-r199', 'status': 'done'}, # R-199: /api/skills/{name}/rollback → token + UI
             {'id': 17, 'name': 'voice-token-r200', 'status': 'done'},            # R-200: voice channel/reset + cloud-consent → token + UI
             {'id': 18, 'name': 'vibe-token-r201', 'status': 'done'},             # R-201: vibe runs/cancel + auto/kill → token + UI
+            {'id': 19, 'name': 'updates-token-r202', 'status': 'done'},           # R-202: 12 деструктивных /api/updates/* → token + UI confirm (useUpdateWizard)
         ],
     },
 ]

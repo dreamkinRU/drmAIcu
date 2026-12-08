@@ -17,6 +17,46 @@ from core.updater.manager import UpdateError, manager, get_updater_settings, set
 
 router = APIRouter()
 
+_UPD_CM = None
+
+
+def _upd_cm():
+    """Wave 20 (R-202): single-use confirmation tokens для деструктивных updates-операций (TTL 15 мин)."""
+    global _UPD_CM
+    if _UPD_CM is None:
+        import os
+        from core.plugins.confirmations import ConfirmationManager
+        from .shared import BASE
+        _UPD_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'updates', 'confirmations.json'))
+    return _UPD_CM
+
+
+async def _body(request):
+    try:
+        b = await request.json()
+        return b if isinstance(b, dict) else {}
+    except Exception:
+        return {}
+
+
+def _require_token(body, operation, params):
+    from core.plugins.confirmations import ConfirmationError
+    if not isinstance(body, dict):
+        body = {}
+    token = body.get('confirmation_token')
+    cm = _upd_cm()
+    if not token:
+        item = cm.create('api', operation, params, 'WRITE', 'default')
+        return None, JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': operation,
+                                    'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in'),
+                                    'params': params}, status_code=409)
+    try:
+        cm.consume(token, 'api', operation, 'WRITE', 'default', params)
+    except ConfirmationError as e:
+        return None, JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
+    return True, None
+
+
 
 def _check_local_browser_request(request: Request, require_origin=True):
     """CSRF/browser-origin барьер для изменяющих состояние endpoint-ов.
@@ -139,7 +179,11 @@ def update_settings_get(request: Request):
 async def update_settings_post(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.settings', {'settings': body.get('settings')})
+        if _err is not None:
+            return _err
         updates = body.get("settings") if isinstance(body, dict) else None
         if not isinstance(updates, dict):
             raise UpdateError("Некорректное тело запроса: ожидается {settings: {...}}.", "invalid_settings", 422)
@@ -162,6 +206,10 @@ def update_check(request: Request):
 async def update_push_main(request: Request):
     try:
         _check_local_browser_request(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.push-main', {})
+        if _err is not None:
+            return _err
         return JSONResponse(await run_in_threadpool(manager.push_main))
     except Exception as exc:
         return _error(exc)
@@ -171,7 +219,11 @@ async def update_push_main(request: Request):
 async def update_merge_pr(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.merge-pr', {'number': body.get('number')})
+        if _err is not None:
+            return _err
         number = body.get("number") if isinstance(body, dict) else None
         if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
             raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
@@ -200,7 +252,11 @@ async def update_pr_conflicts(request: Request):
 async def update_resolve_pr(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.resolve-pr', {'number': body.get('number')})
+        if _err is not None:
+            return _err
         if not isinstance(body, dict):
             raise UpdateError("Некорректное тело запроса.", "invalid_body", 422)
         number = body.get("number")
@@ -215,7 +271,11 @@ async def update_resolve_pr(request: Request):
 async def update_retest_pr(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.retest-pr', {'number': body.get('number')})
+        if _err is not None:
+            return _err
         number = body.get("number") if isinstance(body, dict) else None
         if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
             raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
@@ -228,7 +288,11 @@ async def update_retest_pr(request: Request):
 async def update_pr_update_branch(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.pr-update-branch', {'number': body.get('number')})
+        if _err is not None:
+            return _err
         number = body.get("number") if isinstance(body, dict) else None
         if not isinstance(number, int) or isinstance(number, bool) or not (1 <= number <= 1000000):
             raise UpdateError("Некорректный номер PR.", "invalid_pr_number", 422)
@@ -241,7 +305,11 @@ async def update_pr_update_branch(request: Request):
 async def update_branch_delete(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.branch-delete', {'branch': body.get('branch')})
+        if _err is not None:
+            return _err
         branch = body.get("branch") if isinstance(body, dict) else None
         if not isinstance(branch, str) or not branch.strip():
             raise UpdateError("Некорректное имя ветки.", "invalid_branch", 422)
@@ -263,7 +331,11 @@ async def update_incoming(request: Request):
 async def update_apply(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.apply', {})
+        if _err is not None:
+            return _err
         operation_id = body.get("operation_id") if isinstance(body, dict) else None
         if not isinstance(operation_id, str) or len(operation_id) != 32:
             raise UpdateError("Некорректный идентификатор плана.", "invalid_operation_id", 422)
@@ -276,7 +348,11 @@ async def update_apply(request: Request):
 async def update_prepare(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.prepare', {})
+        if _err is not None:
+            return _err
         operation_id = body.get("operation_id") if isinstance(body, dict) else None
         if not isinstance(operation_id, str) or len(operation_id) != 32:
             raise UpdateError("Некорректный идентификатор плана.", "invalid_operation_id", 422)
@@ -289,7 +365,11 @@ async def update_prepare(request: Request):
 async def update_recover(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.recover', {'operation_id': body.get('operation_id')})
+        if _err is not None:
+            return _err
         operation_id = body.get("operation_id") if isinstance(body, dict) else None
         manual_confirmation = body.get("manual_confirmation", False) if isinstance(body, dict) else False
         discard_backup = body.get("discard_backup", False) if isinstance(body, dict) else False
@@ -349,6 +429,10 @@ async def update_rebuild_frontend(request: Request):
     """Принудительная пересборка dist/ (npm run build) — убирает stale-уведомление 'фронт старше кода'."""
     try:
         _check_local_browser_request(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.rebuild-frontend', {})
+        if _err is not None:
+            return _err
         return JSONResponse(await run_in_threadpool(manager.rebuild_frontend))
     except Exception as exc:
         return _error(exc)
@@ -358,7 +442,11 @@ async def update_rebuild_frontend(request: Request):
 async def update_restart(request: Request):
     try:
         _check_local_browser_request(request)
-        body = await request.json()
+        body = await _body(request)
+        body = await _body(request)
+        _ok, _err = _require_token(body, 'updates.restart', {})
+        if _err is not None:
+            return _err
         operation_id = body.get("operation_id") if isinstance(body, dict) else None
         if not isinstance(operation_id, str) or len(operation_id) != 32:
             raise UpdateError("Некорректный идентификатор операции.", "invalid_operation_id", 422)
