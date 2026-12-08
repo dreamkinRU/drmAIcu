@@ -979,13 +979,39 @@ def s_docs_list():
     except Exception:
         pass
     names.sort(key=_md_list_sort_key)
+    # 5.2: кэшируем метаданные по (mtime,size) каждого файла — список не перечитывает диск каждый раз
     out = []
     for name in names:
-        title, auto_descr = _md_meta(os.path.join(BASE, name))
+        fp = os.path.join(BASE, name)
+        title, auto_descr = _cached_md(fp, lambda: _md_meta(fp), kind='meta')
         descr = _MD_LIST_DESC.get(name) or auto_descr
         out.append({'name': name, 'title': title, 'description': descr,
                     'deprecated': name in _MD_LIST_DEPRECATED})
     return JSONResponse({'success': True, 'docs': out, 'count': len(out)})
+
+
+# 5.2: mtime-кэш ответов MD-эндпоинтов (ускорение повторного чтения документации)
+_MD_CACHE = {}
+_MD_CACHE_LOCK = threading.Lock()
+
+
+def _cached_md(path, builder, kind='content'):
+    try:
+        st = os.stat(path)
+        key = (kind, path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return builder()
+    with _MD_CACHE_LOCK:
+        hit = _MD_CACHE.get((kind, path))
+        if hit and hit[0] == key:
+            return hit[1]
+    value = builder()
+    with _MD_CACHE_LOCK:
+        _MD_CACHE[(kind, path)] = (key, value)
+        if len(_MD_CACHE) > 512:  # простой лимит памяти
+            _MD_CACHE.clear()
+            _MD_CACHE[(kind, path)] = (key, value)
+    return value
 
 
 @router.get('/api/md/{name:path}')
@@ -996,7 +1022,8 @@ def s_md_get(name):
     if p is None:
         return JSONResponse({'content': '', 'name': name, 'error': 'forbidden'})
     if os.path.exists(p):
-        return JSONResponse({'content': read_text(p), 'name': name})
+        content = _cached_md(p, lambda: read_text(p))
+        return JSONResponse({'content': content, 'name': name})
     return JSONResponse({'content': '', 'name': name, 'error': 'not found'})
 
 
