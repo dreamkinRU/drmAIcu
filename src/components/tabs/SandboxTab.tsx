@@ -56,6 +56,16 @@ export default function SandboxTab() {
   const [allowToken, setAllowToken] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  type WriteAudit = { success: boolean; total: number; ok: number; allowlisted: number; missing: number; rows: Array<{ route: string; file: string; status: string; reason: string }> };
+  const [audit, setAudit] = useState<WriteAudit | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const tick = () => { void getJson<WriteAudit>('/api/security/write-audit').then((d) => { if (alive && d && d.success) setAudit(d); }); };
+    tick();
+    const id = setInterval(tick, 30000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
 
   const refresh = useCallback(async () => {
     const [s, p, v, m] = await Promise.all([
@@ -286,6 +296,28 @@ export default function SandboxTab() {
       </div>
 
       {notice && <div className="text-xs text-amber-300">{notice}</div>}
+
+      <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-2" data-testid="write-audit-panel">
+        <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">
+          Аудит mutating API (token) — wave 14
+        </h3>
+        {audit && (
+          <div className="text-xs text-gray-400">
+            всего {audit.total} · с token {audit.ok} · allowlist {audit.allowlisted} · без token {audit.missing}
+          </div>
+        )}
+        <div className="space-y-1 max-h-64 overflow-y-auto text-xs">
+          {!audit && <div className="text-gray-500">Загрузка…</div>}
+          {audit?.rows.filter((r) => r.status !== 'ok').map((r, i) => (
+            <div key={i} className="rounded-md bg-gray-950 border border-gray-800 px-2 py-1 flex items-center gap-2 flex-wrap">
+              <span className={`font-semibold ${r.status === 'missing' ? 'text-red-300' : 'text-amber-300'}`}>{r.status}</span>
+              <span className="font-mono text-gray-300 break-all">{r.route || r.file}</span>
+              <span className="text-gray-600">{r.file}</span>
+              {r.reason && <span className="text-gray-600">{r.reason}</span>}
+            </div>
+          ))}
+        </div>
+      </div>
 
       <div className="rounded-xl border border-gray-800 bg-gray-900/60 p-4 space-y-2">
         <h3 className="text-sm font-bold text-cyan-300 uppercase tracking-wider">Журнал нарушений (data/sandbox/violations.jsonl)</h3>

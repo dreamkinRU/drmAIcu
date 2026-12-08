@@ -30,6 +30,9 @@ WAVES = [
             {'id': 3, 'name': 'cancel-run-ui', 'status': 'done'},         # R-186: GET /api/agents/run/active + кнопка ✕ в RunMetrics (шапка)
             {'id': 4, 'name': 'run-history-popover', 'status': 'done'},  # R-187: popover истории запусков в RunMetrics
             {'id': 5, 'name': 'waves-popover', 'status': 'done'},          # R-188: popover этапов в WaveStatus
+            {'id': 6, 'name': 'write-audit-gate', 'status': 'done'},     # R-189: scripts/api_write_audit.py + allowlist ratchet + CI gate
+            {'id': 7, 'name': 'write-audit-api', 'status': 'done'},        # R-190: GET /api/security/write-audit (read-only)
+            {'id': 8, 'name': 'write-audit-ui', 'status': 'done'},         # R-191: панель аудита в SandboxTab (data-testid=write-audit-panel)
         ],
     },
 ]
