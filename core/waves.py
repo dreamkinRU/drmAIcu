@@ -36,6 +36,8 @@ WAVES = [
             {'id': 9, 'name': 'audit-detector-v2', 'status': 'done'},      # R-192: review_token/OTP/gateway в детекторе, allowlist 121→116
             {'id': 10, 'name': 'audit-missing-filter', 'status': 'done'},  # R-193: чекбокс «только без token» в write-audit-panel
             {'id': 11, 'name': 'patches-token-r194', 'status': 'done'},     # R-194: /api/patches/apply|delete|apply-all|rollback → single-use token + UI confirm
+            {'id': 12, 'name': 'project-token-r195', 'status': 'done'},       # R-195: /api/project/delete|rollback|cleanup-v2/apply → token + UI confirm
+            {'id': 13, 'name': 'system-restart-token-r196', 'status': 'done'}, # R-196: /api/system/restart → token + UI confirm
         ],
     },
 ]

@@ -49,7 +49,7 @@ import VibeTab from './components/tabs/VibeTab';
 import SandboxTab from './components/tabs/SandboxTab';
 import { usePlugins } from './hooks/usePlugins';
 import { useSkills } from './hooks/useSkills';
-import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
+import { restartSystem as restartSystemApi, loadAppVersionApi, callWithConfirmation } from './services/api';
 
 function UpdateAvailableToast({ watch, footerH, versionTag }: { watch: VersionWatch; footerH: number; versionTag: string | null }) {
   const now = useNow(1000);
@@ -220,7 +220,7 @@ export default function App() {
     setRestarting(true);
     setRestartError(null);
     try {
-      const r = await restartSystemApi();
+      const r = await callWithConfirmation((tok) => restartSystemApi(tok), 'Перезапустить систему?');
       if (r && r.success === false) {
         setRestarting(false);
         setRestartError(r.error || 'Рестарт не выполнен');

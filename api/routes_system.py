@@ -1169,13 +1169,38 @@ def s_obs_summary(request: Request):
 ELEVATED_RESTART_FLAG = os.path.join(BASE, 'restart-elevated.flag')
 
 
+_SYS_CM = None
+
+
+def _sys_cm():
+    """Wave 17 (R-196): single-use confirmation tokens для /api/system/restart (TTL 15 мин)."""
+    global _SYS_CM
+    if _SYS_CM is None:
+        from core.plugins.confirmations import ConfirmationManager
+        _SYS_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'system', 'confirmations.json'))
+    return _SYS_CM
+
+
 @router.post('/api/system/restart')
-def s_restart(request: Request = None):
+def s_restart(payload: dict = {}, request: Request = None):
     if request is not None:
         try:
             check_local_browser_request(request, require_origin=True)
         except GuardRejected as e:
             return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
+    # Wave 17 (R-196): restart — деструктивно, single-use confirmation token
+    from core.plugins.confirmations import ConfirmationError
+    body = payload if isinstance(payload, dict) else {}
+    token = body.get('confirmation_token')
+    cm = _sys_cm()
+    if not token:
+        item = cm.create('api', 'system.restart', {}, 'WRITE', 'default')
+        return JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': 'system.restart',
+                             'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in')}, status_code=409)
+    try:
+        cm.consume(token, 'api', 'system.restart', 'WRITE', 'default', {})
+    except ConfirmationError as e:
+        return JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
     log('RESTART via panel', 'WARNING')
     elevated = False
     if sys.platform == 'win32' and not _is_admin():
