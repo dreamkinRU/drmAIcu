@@ -21,6 +21,31 @@ export interface AppVersionInfo {
   lastPr: number | null;
 }
 
+export interface WaveStage {
+  id: number;
+  name: string;
+  status: 'done' | 'doing' | 'pending';
+}
+
+export interface WaveInfo {
+  wave: string;
+  branch: string;
+  pr: number | null;
+  stages: WaveStage[];
+  progress: { done: number; total: number };
+}
+
+export async function loadWavesApi(): Promise<WaveInfo[]> {
+  try {
+    const res = await fetch('/api/system/waves');
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.waves) ? data.waves : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function loadAppVersionApi(): Promise<AppVersionInfo> {
   try {
     const res = await fetch('/api/version');

@@ -1,0 +1,38 @@
+# -*- coding: utf-8 -*-
+"""5.1 Stage 6: единый источник плана волн/этапов (UI + API + docs сверяются с ним).
+
+Статусы: done / doing / pending. Обновляется по мере прохождения этапов.
+"""
+
+WAVES = [
+    {
+        'wave': '5.0.0',
+        'branch': 'vibe/5.0.0-architecture-9ab65e',
+        'pr': 411,
+        'stages': [
+            {'id': 0, 'name': 'baseline', 'status': 'done'},
+            {'id': 1, 'name': 'ci-governance', 'status': 'done'},
+            {'id': 3, 'name': 'kernel', 'status': 'done'},
+            {'id': 4, 'name': 'contracts', 'status': 'done'},
+            {'id': 2, 'name': 'security', 'status': 'done'},   # в волне 5.1
+            {'id': 5, 'name': 'platform-tests', 'status': 'done'},  # в волне 5.1
+            {'id': 6, 'name': 'ui-phases', 'status': 'doing'},
+            {'id': 7, 'name': 'cutover-5.0.0', 'status': 'pending'},
+        ],
+    },
+]
+
+
+def waves_status() -> dict:
+    out = []
+    for w in WAVES:
+        stages = [dict(s) for s in w['stages']]
+        done = sum(1 for s in stages if s['status'] == 'done')
+        out.append({
+            'wave': w['wave'],
+            'branch': w['branch'],
+            'pr': w['pr'],
+            'stages': stages,
+            'progress': {'done': done, 'total': len(stages)},
+        })
+    return {'waves': out}
