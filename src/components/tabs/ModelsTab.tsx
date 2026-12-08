@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { OllamaModel, TabId, ModelPurpose, RegistryMatrixRow, ResourceView, ManagerView, ManagerJob, BenchView, BenchHistoryEntry, AdvisorOverview, AdvisorRecommendation } from '../../types';
 import { usePoll } from '../../utils/poll';
 import { usePrefs } from '../../utils/prefs';
+import { callWithConfirmation } from '../../services/api';
 
 // AI-02 (R-019): read-only метрики запусков по моделям (/api/providers/protocols -> runs)
 interface ModelRunMetric {
@@ -335,11 +336,14 @@ function RegistryPanel() {
   const removeRow = async (r: RegistryMatrixRow) => {
     setBusy(true);
     try {
-      await fetch('/api/models/registry/remove', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: r.provider, model: r.model }),
-      });
+      await callWithConfirmation(async (tok) => {
+        const res = await fetch('/api/models/registry/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider: r.provider, model: r.model, confirmation_token: tok || undefined }),
+        });
+        return await res.json();
+      }, `Удалить ${r.provider}/${r.model} из реестра?`);
       await load();
     } finally {
       setBusy(false);
@@ -479,14 +483,20 @@ function ManagerPanel() {
   };
 
   const cancelJob = async (job: ManagerJob) => {
-    await post('/api/models/manager/cancel', { job_id: job.id });
+    await callWithConfirmation(async (tok) => {
+      const r = await post('/api/models/manager/cancel', { job_id: job.id, confirmation_token: tok || undefined });
+      return r.json;
+    }, `Отменить job ${job.id}?`);
     await load();
   };
 
   const deleteFile = async (f: ManagerView['cache']['files'][number]) => {
     setBusy(true);
     try {
-      const { json } = await post('/api/models/manager/delete', { repo_id: f.repo_id, filename: f.filename });
+      const { json } = await callWithConfirmation(async (tok) => {
+        const r = await post('/api/models/manager/delete', { repo_id: f.repo_id, filename: f.filename, confirmation_token: tok || undefined });
+        return r.json ? { ...r.json, status: r.status } : { success: false };
+      }, `Удалить ${f.repo_id}/${f.filename} из кэша?`);
       setMsg(json?.success ? `🗑 ${f.repo_id}/${f.filename} удалён` : '⚠ ' + (json?.error || 'failed'));
       await load();
     } finally {

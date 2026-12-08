@@ -38,6 +38,7 @@ import {
   upsertMcpServer,
 } from '../../services/mcp';
 import { usePoll } from '../../utils/poll';
+import { callWithConfirmation } from '../../services/api';
 import { usePrefs } from '../../utils/prefs';
 
 type Notice = { kind: 'ok' | 'warn' | 'err'; text: string } | null;
@@ -319,7 +320,7 @@ export default function McpTab() {
                         className="px-2 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-50">▶ Start</button>
                       <button type="button" disabled={busy} onClick={() => run(() => stopMcpServer(s.id), `Сервер ${s.id} остановлен`)}
                         className="px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 text-[11px] font-bold disabled:opacity-50">■ Stop</button>
-                      <button type="button" disabled={busy} onClick={() => run(() => restartMcpServer(s.id), `Сервер ${s.id} перезапущен`)}
+                      <button type="button" disabled={busy} onClick={() => run(() => callWithConfirmation((tok) => restartMcpServer(s.id, tok), `Перезапустить MCP-сервер ${s.id}?`), `Сервер ${s.id} перезапущен`)}
                         className="px-2 py-1 rounded bg-cyan-700/80 hover:bg-cyan-600 text-white text-[11px] font-bold disabled:opacity-50">⟳ Restart</button>
                       <button type="button" disabled={busy} onClick={async () => {
                         const r = await healthMcpServer(s.id);

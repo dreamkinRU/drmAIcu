@@ -38,6 +38,8 @@ WAVES = [
             {'id': 11, 'name': 'patches-token-r194', 'status': 'done'},     # R-194: /api/patches/apply|delete|apply-all|rollback → single-use token + UI confirm
             {'id': 12, 'name': 'project-token-r195', 'status': 'done'},       # R-195: /api/project/delete|rollback|cleanup-v2/apply → token + UI confirm
             {'id': 13, 'name': 'system-restart-token-r196', 'status': 'done'}, # R-196: /api/system/restart → token + UI confirm
+            {'id': 14, 'name': 'models-token-r197', 'status': 'done'},         # R-197: registry/remove + manager/cancel|delete → token + UI confirm
+            {'id': 15, 'name': 'mcp-restart-token-r198', 'status': 'done'},    # R-198: /api/mcp/servers/{sid}/restart → token + UI confirm
         ],
     },
 ]
