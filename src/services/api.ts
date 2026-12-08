@@ -859,18 +859,23 @@ export async function fetchSystemResources(): Promise<SystemResources | null> {
   }
 }
 
+export type PushMode = 'push' | 'rebase' | 'lease';
+
 export interface PushMainResult {
   success: boolean;
   pushed?: boolean;
+  rebased?: boolean;
+  force?: boolean;
   head?: string;
   count?: number;
+  mode?: PushMode;
   note?: string;
   error?: string;
 }
 
-export async function pushMain(): Promise<PushMainResult | null> {
+export async function pushMain(mode: PushMode = 'push'): Promise<PushMainResult | null> {
   try {
-    const res = await fetch('/api/updates/push-main', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const res = await fetch('/api/updates/push-main', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
     return await res.json();
   } catch {
     return null;

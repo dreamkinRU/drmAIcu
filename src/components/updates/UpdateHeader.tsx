@@ -16,7 +16,7 @@ import type { UpdateStepView } from '../tabs/updatePresentation';
 import { t } from '../../i18n';
 import WarningIcon from '../ui/WarningIcon';
 import EditWrap from '../ui/EditWrap';
-import { pushMain } from '../../services/api';
+import { pushMain, type PushMode } from '../../services/api';
 
 interface GroupRowProps {
   icon: string;
@@ -124,13 +124,16 @@ export default function UpdateHeader({
   const [diffOpen, setDiffOpen] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
-  const onPushMain = async () => {
+  const [pushMenuOpen, setPushMenuOpen] = useState(false);
+  const onPushMain = async (mode: PushMode = 'push') => {
     if (pushBusy) return;
     setPushBusy(true);
     setPushMsg('');
-    const res = await pushMain();
+    setPushMenuOpen(false);
+    const res = await pushMain(mode);
     setPushBusy(false);
-    setPushMsg(res?.success ? (res.pushed ? `✓ ${t('shell.pushedOk')} (${res.count})` : t('shell.nothingToPush')) : `✗ ${res?.error || t('shell.pushFailed')}`);
+    const extra = res?.rebased ? ' +rebase' : res?.force ? ' lease' : '';
+    setPushMsg(res?.success ? (res.pushed ? `✓ ${t('shell.pushedOk')} (${res.count})${extra}` : t('shell.nothingToPush')) : `✗ ${res?.error || t('shell.pushFailed')}`);
   };
 
   const attention: string[] = [];
@@ -306,14 +309,43 @@ export default function UpdateHeader({
             </div>
           )}
           <div className="flex items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => void onPushMain()}
-              disabled={pushBusy || (unpushed?.count ?? 0) === 0}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold border border-sky-500/60 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 whitespace-nowrap"
-            >
-              {pushBusy ? '…' : `↑ ${t('shell.pushMain')}`}
-            </button>
+            <div className="relative flex items-center">
+              <button
+                type="button"
+                data-testid="push-main-btn"
+                onClick={() => void onPushMain('push')}
+                disabled={pushBusy || (unpushed?.count ?? 0) === 0}
+                className="px-3 py-1.5 rounded-l-lg text-xs font-bold border border-sky-500/60 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 whitespace-nowrap"
+              >
+                {pushBusy ? '…' : `↑ ${t('shell.pushMain')}`}
+              </button>
+              <button
+                type="button"
+                data-testid="push-main-menu-toggle"
+                aria-label={t('shell.pushModeHint')}
+                title={t('shell.pushModeHint')}
+                onClick={() => setPushMenuOpen(o => !o)}
+                disabled={pushBusy}
+                className="px-1.5 py-1.5 rounded-r-lg text-xs font-bold border border-l-0 border-sky-500/60 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 disabled:opacity-40"
+              >
+                ▾
+              </button>
+              {pushMenuOpen && (
+                <div data-testid="push-main-menu" className="absolute left-0 top-full mt-1 z-50 rounded-lg border border-gray-700 bg-gray-900 shadow-xl py-1 w-64">
+                  {(['push', 'rebase', 'lease'] as PushMode[]).map(m => (
+                    <button
+                      key={m}
+                      type="button"
+                      data-testid={`push-mode-${m}`}
+                      onClick={() => void onPushMain(m)}
+                      className="block w-full text-left px-3 py-1.5 text-[11px] text-gray-200 hover:bg-gray-800 whitespace-nowrap"
+                    >
+                      {m === 'push' ? t('shell.pushModePush') : m === 'rebase' ? t('shell.pushModeRebase') : t('shell.pushModeLease')}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             {pushMsg && <span className={`text-[11px] font-mono ${pushMsg.startsWith('✓') ? 'text-emerald-300' : 'text-red-300'}`}>{pushMsg}</span>}
           </div>
         </GroupRow>
