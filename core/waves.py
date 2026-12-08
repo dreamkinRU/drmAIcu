@@ -28,6 +28,8 @@ WAVES = [
             {'id': 1, 'name': 'closeout-r181-r183', 'status': 'done'},   # R-184: код/тесты уже в main, journal DONE
             {'id': 2, 'name': 'agent-cancel-api', 'status': 'done'},      # R-185: POST /api/agents/cancel
             {'id': 3, 'name': 'cancel-run-ui', 'status': 'done'},         # R-186: GET /api/agents/run/active + кнопка ✕ в RunMetrics (шапка)
+            {'id': 4, 'name': 'run-history-popover', 'status': 'done'},  # R-187: popover истории запусков в RunMetrics
+            {'id': 5, 'name': 'waves-popover', 'status': 'done'},          # R-188: popover этапов в WaveStatus
         ],
     },
 ]
