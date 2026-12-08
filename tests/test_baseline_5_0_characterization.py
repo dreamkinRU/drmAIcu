@@ -13,8 +13,6 @@ import sys
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE)
 
-import pytest  # noqa: E402
-
 import agent_engine  # noqa: E402
 import patch_engine  # noqa: E402
 import version  # noqa: E402
