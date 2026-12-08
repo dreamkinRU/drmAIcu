@@ -793,7 +793,10 @@ class AgentEngine:
                 cmodel = await self._resolve_default_model(cprov)
                 cand = {"provider": cprov, "model": cmodel, "name": f"{cprov}: {cmodel}"}
             self.log(f"[STREAM] attempt {idx + 1}: {cprov} / {cmodel}", "INFO")
-            queue: asyncio.Queue = asyncio.Queue()
+            # 5.2: bounded очередь + RunContext на каждую попытку failover-цепочки
+            ctx = RunContext()
+            self.last_run_context = ctx
+            queue = BoundedStreamQueue(maxsize=1000)
             loop = asyncio.get_running_loop()
             stop_flag = {"stop": False}
 
@@ -803,7 +806,7 @@ class AgentEngine:
                     if provider_name == "ollama":
                         stream = self._ollama.chat(model=model_name, messages=messages, stream=True, options={"num_predict": cfg["num_predict"], "num_ctx": cfg["num_ctx"], "temperature": cfg["temperature"]})
                         for part in stream:
-                            if stop_flag["stop"]:
+                            if stop_flag["stop"] or ctx.cancelled:
                                 break
                             chunk = part.get("message", {}).get("content", "")
                             if chunk:
@@ -819,7 +822,7 @@ class AgentEngine:
                             stream=True
                         ))
                         for part in resp:
-                            if stop_flag["stop"]:
+                            if stop_flag["stop"] or ctx.cancelled:
                                 break
                             delta = part.choices[0].delta.content if part.choices else None
                             if delta:
@@ -852,6 +855,7 @@ class AgentEngine:
                 continue
             finally:
                 stop_flag["stop"] = True
+                ctx.cancellation.cancel()
                 if not fut.done():
                     fut.cancel()
 
@@ -1364,6 +1368,9 @@ ANSWER (code only):"""
 
     async def stream_pipeline(self, prompt: str, steps: List[Dict]) -> AsyncGenerator[Dict, None]:
         start_time = time.perf_counter()
+        # 5.2: единый RunContext на всю цепочку; worker каждого шага уважает отмену
+        ctx = RunContext()
+        self.last_run_context = ctx
         valid_steps = [s for s in (steps or []) if isinstance(s, dict)]
         if not valid_steps:
             yield {"type": "error", "error": "В цепочке нет ни одного шага"}
@@ -1440,7 +1447,8 @@ ANSWER (code only):"""
 
                 m_cfg = self.get_model_settings(mdl)
                 if prov == "ollama":
-                    queue: asyncio.Queue = asyncio.Queue()
+                    # 5.2: bounded очередь вместо неограниченной asyncio.Queue()
+                    queue = BoundedStreamQueue(maxsize=1000)
                     loop = asyncio.get_running_loop()
                     stop_flag = {"stop": False}
                     ollama_client = getattr(self, "_ollama", None) or ollama
@@ -1449,7 +1457,7 @@ ANSWER (code only):"""
                         try:
                             stream = cli.chat(model=m_name, messages=msgs, stream=True, options={"num_predict": cfg["num_predict"], "num_ctx": cfg["num_ctx"], "temperature": cfg["temperature"]})
                             for part in stream:
-                                if sf["stop"]:
+                                if sf["stop"] or ctx.cancelled:
                                     break
                                 if isinstance(part, dict):
                                     msg = part.get("message") or {}
@@ -1551,6 +1559,8 @@ ANSWER (code only):"""
         except Exception as e:
             self.log(f"[PIPELINE ERR] {str(e)[:120]}", "ERROR")
             yield {"type": "error", "error": str(e)}
+        finally:
+            ctx.cancellation.cancel()
 
     # --- AI-04 (R-021): bootstrap-контекст агента (ROADMAP+HANDOFF, read-only) ---
 

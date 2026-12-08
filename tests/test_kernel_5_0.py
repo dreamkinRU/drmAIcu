@@ -145,3 +145,51 @@ class TestResolveTarget:
         from core.kernel import aresolve_target
         p, m = asyncio.run(aresolve_target({}, [], 'lmstudio', ''))
         assert p == 'lmstudio' and m == 'default'
+
+
+class TestStreamWiring52:
+    """5.2: все ollama-стримы (stream_task/all-fallback, stream_pipeline) на RunContext + BoundedStreamQueue."""
+
+    @staticmethod
+    def _collect(agen):
+        async def run():
+            out = []
+            async for ev in agen:
+                out.append(ev)
+            return out
+        return asyncio.run(run())
+
+    def test_fallback_sets_and_cancels_run_context(self):
+        import agent_engine
+        e = agent_engine.AgentEngine({}, log_callback=lambda *a, **kw: None)
+        e._get_candidates = lambda: [{"provider": "ollama", "model": "m1", "name": "m1"}]
+
+        def fake_chat(model, messages, stream=False, **kw):
+            assert stream is True
+            return iter([{"message": {"content": "ok"}}])
+
+        e._ollama.chat = fake_chat
+        evs = self._collect(e.stream_task("hi", provider="all"))
+        kinds = [x["type"] for x in evs]
+        assert "chunk" in kinds and kinds[-1] == "done"
+        ctx = e.last_run_context
+        assert isinstance(ctx, RunContext)
+        assert ctx.cancelled is True
+
+    def test_pipeline_ollama_step_sets_and_cancels_run_context(self):
+        import agent_engine
+        e = agent_engine.AgentEngine({}, log_callback=lambda *a, **kw: None)
+
+        def fake_chat(model, messages, stream=False, **kw):
+            assert stream is True
+            return iter([{"message": {"content": "part1"}}, {"message": {"content": "part2"}}])
+
+        e._ollama.chat = fake_chat
+        evs = self._collect(e.stream_pipeline("hi", [{"provider": "ollama", "model": "m1", "name": "s1"}]))
+        kinds = [x["type"] for x in evs]
+        assert kinds[0] == "step_start"
+        assert "step_chunk" in kinds and "step_done" in kinds and "meta" in kinds and kinds[-1] == "done"
+        assert "".join(x["content"] for x in evs if x["type"] == "step_chunk") == "part1part2"
+        ctx = e.last_run_context
+        assert isinstance(ctx, RunContext)
+        assert ctx.cancelled is True
