@@ -35,6 +35,7 @@ WAVES = [
             {'id': 8, 'name': 'write-audit-ui', 'status': 'done'},         # R-191: панель аудита в SandboxTab (data-testid=write-audit-panel)
             {'id': 9, 'name': 'audit-detector-v2', 'status': 'done'},      # R-192: review_token/OTP/gateway в детекторе, allowlist 121→116
             {'id': 10, 'name': 'audit-missing-filter', 'status': 'done'},  # R-193: чекбокс «только без token» в write-audit-panel
+            {'id': 11, 'name': 'patches-token-r194', 'status': 'done'},     # R-194: /api/patches/apply|delete|apply-all|rollback → single-use token + UI confirm
         ],
     },
 ]

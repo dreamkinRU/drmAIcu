@@ -10,6 +10,7 @@ import {
   archivePatchApi,
   deletePatchApi,
   applyAllPendingApi,
+  callWithConfirmation,
   PatchStats,
 } from '../services/api';
 
@@ -50,7 +51,8 @@ export function usePatches(addLog: (entry: any) => void, enabled = true) {
     setApplyingPatch(true);
     setPatchLog(prev => [...prev, 'Начато применение #' + patch.patch_id]);
     try {
-      const data = await applyPatchApi(patch);
+      // Wave 16 (R-194): single-use confirmation token (409 → confirm → token)
+      const data = await callWithConfirmation((tok) => applyPatchApi(patch, tok), 'Применить патч #' + patch.patch_id + '?');
       if (data.success) {
         setSelectedPatch(null);
         setPatchPreview(null);
@@ -72,8 +74,7 @@ export function usePatches(addLog: (entry: any) => void, enabled = true) {
   };
 
   const rollbackLastPatch = async () => {
-    if (!confirm('Откатить последний патч?')) return;
-    const data = await rollbackLastPatchApi();
+    const data = await callWithConfirmation((tok) => rollbackLastPatchApi(tok), 'Откатить последний патч?');
     if (data.success) {
       alert(data.message + '\nСписок патчей обновлен.');
       loadPatches();
@@ -93,8 +94,7 @@ export function usePatches(addLog: (entry: any) => void, enabled = true) {
   };
 
   const deletePatch = async (filename: string) => {
-    if (!confirm('Удалить ' + filename + '?')) return;
-    const data = await deletePatchApi(filename);
+    const data = await callWithConfirmation((tok) => deletePatchApi(filename, tok), 'Удалить ' + filename + '?');
     if (data.success) {
       loadPatches();
       setPatchLog(prev => [...prev, '[' + new Date().toLocaleTimeString() + '] 🗑 ' + data.message]);
@@ -102,11 +102,11 @@ export function usePatches(addLog: (entry: any) => void, enabled = true) {
   };
 
   const applyAllPending = async () => {
-    if (applyGuard.current || !confirm('Применить все патчи (' + patchStats.pending + ' шт.)?')) return;
+    if (applyGuard.current) return;
     applyGuard.current = true;
     setApplyingPatch(true);
     try {
-      const data = await applyAllPendingApi();
+      const data = await callWithConfirmation((tok) => applyAllPendingApi(tok), 'Применить все патчи (' + patchStats.pending + ' шт.)?');
       const count = data.results.filter(r => r.success).length;
       const message = 'Применено: ' + count + (data.success ? '' : '; пакет остановлен или результат неизвестен');
       setPatchLog(prev => [...prev, message]);

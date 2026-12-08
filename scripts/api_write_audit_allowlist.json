@@ -1,6 +1,6 @@
 {
-  "schema": 2,
-  "note": "wave 15 ratchet baseline v2 (detector v2: confirmation_token/review_token/OTP/gateway); new unprotected mutating routes FAIL the gate",
+  "schema": 3,
+  "note": "wave 16 baseline v3: patches apply/delete/apply-all/rollback now have single-use token (R-194); new unprotected mutating routes FAIL the gate",
   "routes": {
     "/api/agents/capabilities/confirmations/{cid}": "destructive route without confirmation token",
     "/api/agents": "unclassified mutating route — review needed",
