@@ -40,6 +40,9 @@ WAVES = [
             {'id': 13, 'name': 'system-restart-token-r196', 'status': 'done'}, # R-196: /api/system/restart → token + UI confirm
             {'id': 14, 'name': 'models-token-r197', 'status': 'done'},         # R-197: registry/remove + manager/cancel|delete → token + UI confirm
             {'id': 15, 'name': 'mcp-restart-token-r198', 'status': 'done'},    # R-198: /api/mcp/servers/{sid}/restart → token + UI confirm
+            {'id': 16, 'name': 'skills-rollback-token-r199', 'status': 'done'}, # R-199: /api/skills/{name}/rollback → token + UI
+            {'id': 17, 'name': 'voice-token-r200', 'status': 'done'},            # R-200: voice channel/reset + cloud-consent → token + UI
+            {'id': 18, 'name': 'vibe-token-r201', 'status': 'done'},             # R-201: vibe runs/cancel + auto/kill → token + UI
         ],
     },
 ]

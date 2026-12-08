@@ -1,6 +1,6 @@
 {
-  "schema": 5,
-  "note": "wave 18 baseline v5: models registry/remove + manager/cancel|delete + mcp server restart → token (R-197/R-198); new unprotected mutating routes FAIL",
+  "schema": 6,
+  "note": "wave 19 baseline v6: skills rollback + voice channel-reset/cloud-consent + vibe run-cancel/auto-kill → token (R-199..201); new unprotected mutating routes FAIL",
   "routes": {
     "/api/agents/capabilities/confirmations/{cid}": "destructive route without confirmation token",
     "/api/agents": "unclassified mutating route — review needed",
@@ -73,7 +73,6 @@
     "/{name}": "unclassified mutating route — review needed",
     "/{name}/validate": "unclassified mutating route — review needed",
     "/{name}/preview": "unclassified mutating route — review needed",
-    "/{name}/rollback": "destructive route without confirmation token",
     "/sign": "destructive route without confirmation token",
     "/verify": "unclassified mutating route — review needed",
     "/install/preview": "destructive route without confirmation token",
@@ -100,14 +99,10 @@
     "/api/updates/recover": "destructive route without confirmation token",
     "/api/updates/rebuild-frontend": "destructive route without confirmation token",
     "/api/updates/restart": "destructive route without confirmation token",
-    "/runs/{run_id}/cancel": "destructive route without confirmation token",
     "/runs/{run_id}/confirm": "destructive route without confirmation token",
-    "/auto/kill": "destructive route without confirmation token",
     "/presets": "destructive route without confirmation token",
     "/api/voice/tts/config": "unclassified mutating route — review needed",
     "/api/voice/channel/push": "destructive route without confirmation token",
-    "/api/voice/channel/reset": "destructive route without confirmation token",
-    "/api/voice/cloud-consent": "unclassified mutating route — review needed",
     "/api/voice/local/download": "unclassified mutating route — review needed",
     "/api/voice/session/push": "destructive route without confirmation token"
   }

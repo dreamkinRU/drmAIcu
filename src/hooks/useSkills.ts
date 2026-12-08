@@ -40,6 +40,7 @@ import {
   verifyMarketplacePackage,
   verifySkill,
 } from '../services/skills';
+import { callWithConfirmation } from '../services/api';
 import { usePanelsSnapshot } from './usePanelsSnapshot';
 
 function sameJson(a: unknown, b: unknown): boolean {
@@ -115,10 +116,13 @@ export function useSkills(enabled = true) {
   }, []);
 
   const rollback = useCallback(async (name: string) => {
-    const r = await rollbackSkill(name);
-    notify(r.ok, `${name}: откат к последнему rev`, r.error || 'откат не удался');
+    const r = await callWithConfirmation(async (tok) => {
+      const rr = await rollbackSkill(name, tok);
+      return { success: rr.ok, code: rr.code, confirmation_id: rr.confirmation_id, error: rr.error };
+    }, `Откатить навык ${name} к последнему rev?`);
+    notify(r.success, `${name}: откат к последнему rev`, r.error || 'откат не удался');
     await refresh();
-    return r.ok;
+    return r.success;
   }, [notify, refresh]);
 
   const remove = useCallback(async (name: string) => {

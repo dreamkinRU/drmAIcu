@@ -130,6 +130,8 @@ data/project/confirmations.json
 data/system/confirmations.json
 data/models/confirmations.json
 data/mcp/confirmations.json
+data/skills/confirmations.json
+data/voice/confirmations.json
 
 # === Sandbox runtime (lane5 SANDBOX, issue #116, R-060/R-061): policy/journal/config не коммитим (каталог README — в git) ===
 data/sandbox/policy.json
