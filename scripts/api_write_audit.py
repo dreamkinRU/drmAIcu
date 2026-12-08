@@ -32,7 +32,9 @@ DESTRUCTIVE_HINTS = (
 
 def _func_body_has_token(fn) -> bool:
     src = ast.unparse(fn)
-    return ('confirmation_token' in src) or ('ConfirmationManager' in src) or ('consume' in src and 'token' in src)
+    return ('confirmation_token' in src or 'review_token' in src or 'ConfirmationManager' in src
+            or 'otp' in src.lower() or ('consume' in src and 'token' in src)
+            or 'gateway' in src and 'confirmation' in src)
 
 
 def _classify(route, fn) -> tuple:

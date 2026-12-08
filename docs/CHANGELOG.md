@@ -15,6 +15,7 @@
 
 ## v5.1.0 — 08.12.2026 (unreleased) — wave 11: close-out + agent cancel API
 
+- **R-192/R-193 AUDIT V2 (волна 15)**: детектор `api_write_audit.py` ловит review_token/OTP/gateway (allowlist 121→116, gate ratchet зелёный); в панели аудита SandboxTab — фильтр «только без token».
 - **R-189/R-190/R-191 WRITE-AUDIT (волна 14, security)**: gate `scripts/api_write_audit.py` — все mutating роуты классифицированы (token / allowlist-ratchet / missing=fail), CI step в version-sync; read-only `GET /api/security/write-audit`; UI-панель аудита в SandboxTab.
 - **R-187/R-188 HEADER POPOVERS**: клик по `run-metrics` открывает историю последних 10 запусков (`/api/agents/runs`), клик по `wave-status` — список волн и этапов; i18n ru/en; кнопка `cancel-run` сохранена внутри бейджа.
 - **R-186 CANCEL-RUN-UI**: кнопка ✕ (`data-testid="cancel-run"`) в шапке рядом с RunMetrics/WaveStatus — видна пока run активен (`GET /api/agents/run/active`); confirmation flow 409 → single-use token → `POST /api/agents/cancel`; i18n `header.cancelRun`/`header.cancelRunConfirm` (ru/en); tsc + vite build + ui-anchors green.
