@@ -427,6 +427,7 @@ class AgentEngine:
 
         # AI-02/AI-03 (R-019/R-020): история запусков с метриками TTFT и provenance.
         self.run_history = deque(maxlen=50)
+        self.last_run_context = None  # 5.2: RunContext последнего stream_task
 
     def provider_protocols(self) -> List[Dict]:
         """AI-02 (R-019): матрица протоколов провайдеров — kind/protocol/SSE/limits/fallback.
@@ -1078,6 +1079,9 @@ ANSWER (code only):"""
         start_time = time.perf_counter()
         first_token_time = None
         total_chars = 0
+        # 5.2: RunContext на каждый стрим (facade уже импортирован); отмена завершает worker
+        ctx = RunContext()
+        self.last_run_context = ctx
 
         target_provider = (provider or "ollama").lower()
         target_model = (model or "").strip()
@@ -1119,7 +1123,8 @@ ANSWER (code only):"""
 
         try:
             if target_provider == "ollama":
-                queue: asyncio.Queue = asyncio.Queue()
+                # 5.2: bounded очередь с backpressure вместо неограниченной asyncio.Queue()
+                queue = BoundedStreamQueue(maxsize=1000)
                 loop = asyncio.get_running_loop()
                 stop_flag = {"stop": False}
 
@@ -1128,7 +1133,7 @@ ANSWER (code only):"""
                     try:
                         stream = self._ollama.chat(model=target_model, messages=messages, stream=True, options={"num_predict": cfg["num_predict"], "num_ctx": cfg["num_ctx"], "temperature": cfg["temperature"]})
                         for part in stream:
-                            if stop_flag["stop"]:
+                            if stop_flag["stop"] or ctx.cancelled:
                                 break
                             chunk = part.get("message", {}).get("content", "")
                             if chunk:
@@ -1152,6 +1157,7 @@ ANSWER (code only):"""
                             break
                 finally:
                     stop_flag["stop"] = True
+                    ctx.cancellation.cancel()
                     if not fut.done():
                         fut.cancel()
 

@@ -66,3 +66,17 @@ class TestBoundedStreamQueue:
     def test_invalid_maxsize(self):
         with pytest.raises(ValueError):
             BoundedStreamQueue(maxsize=0)
+
+    def test_put_nowait_drops_when_full(self):
+        q = BoundedStreamQueue(maxsize=1)
+        assert q.put_nowait('a') is True
+        assert q.put_nowait('b') is False  # bounded: дроп, без роста памяти
+        assert q.dropped == 1
+        assert q.qsize() == 1
+
+
+class TestEngineWiring:
+    def test_engine_exposes_kernel_facade(self):
+        import agent_engine
+        assert agent_engine.KERNEL_FACADE[0] is RunContext
+        assert agent_engine.KERNEL_FACADE[1] is BoundedStreamQueue
