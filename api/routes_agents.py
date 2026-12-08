@@ -111,6 +111,17 @@ def s_agents_runs(limit: int = 20):
     return JSONResponse({'success': True, 'runs': e.run_metrics(limit=limit)})
 
 
+@router.get('/api/agents/run/active')
+def s_agents_run_active():
+    """Wave 12 (R-186): read-only статус активного run — engine.last_run_context жив и не отменён."""
+    e = get_engine()
+    if not e:
+        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
+    ctx = getattr(e, 'last_run_context', None)
+    active = bool(ctx is not None and not ctx.cancelled)
+    return JSONResponse({'success': True, 'active': active})
+
+
 @router.post('/api/agents/cancel')
 async def s_agents_cancel(payload: dict, request: Request = None):
     """Wave 11 (R-185): отмена активного run — engine.last_run_context.cancellation.cancel().
