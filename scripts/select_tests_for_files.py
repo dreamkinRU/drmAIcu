@@ -63,8 +63,8 @@ def select(changed_files, root=ROOT):
                 break
         if hit:
             selected.add(rel)
-    # если покрыто >60% всего suite — селекция бессмысленна, возвращаем full
-    if len(selected) > 0.6 * len(rel_tests):
+    # если покрыто >50% всего suite — селекция бессмысленна, возвращаем full
+    if len(selected) > 0.5 * len(rel_tests):
         return []
     return sorted(selected)
 
