@@ -102,7 +102,6 @@ def test_launch_refused_when_method_unavailable(fake_win):
         win.launch(['python'], {'method': 'none'})
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='flaky на windows-latest CI runner, см. issue #378')
 def test_prepare_worker_launch_windows_marks_sandbox_launch(fake_win, monkeypatch, tmp_path):
     monkeypatch.setattr(win, 'appcontainer_available', lambda: True)
     monkeypatch.setattr(win, 'restricted_token_available', lambda: True)

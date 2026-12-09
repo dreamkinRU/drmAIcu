@@ -19,10 +19,13 @@ R-070 (LOC-03) политика local-first по умолчанию (ADR-09 ACCE
   used_gb: null, total_gb: null}, admit fail-open с флагом vram_unknown — никогда 0.0.
 
 Секреты/API-ключи НЕ хранятся и НЕ логируются (SEC-02): base_url проходит redaction (`core.obs._redact`).
-Модуль stdlib-only на import (requests — lazy внутри probe).
+Модуль stdlib-only на import (urllib — lazy внутри probe).
 """
+import json
 import threading
 import time
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from guards import validate_url
@@ -334,21 +337,11 @@ def probe(base_url, timeout=2.0, style=None):
     path = '/api/tags' if style == 'tags' else '/models'
     provider = port_to_provider(_port_of(base)) or ('ollama' if style == 'tags' else '')
     try:
-        import requests
-        session = requests.Session()
-        session.trust_env = False
-        r = session.get(base + path, headers={'Accept': 'application/json'}, timeout=float(timeout))
+        req = urllib.request.Request(base + path, headers={'Accept': 'application/json'})
+        with urllib.request.urlopen(req, timeout=float(timeout)) as resp:
+            raw = resp.read(1024 * 1024)
         ms = int((time.perf_counter() - t0) * 1000)
-        if r.status_code != 200:
-            return {'ok': False, 'provider': provider, 'models': [],
-                    'error': 'HTTP %d' % r.status_code, 'latency_ms': ms}
-        try:
-            data = r.json()
-        except ValueError:
-            return {'ok': False, 'provider': provider, 'models': [],
-                    'error': 'invalid JSON from %s' % path, 'latency_ms': ms}
-        if not isinstance(data, dict):
-            data = {}
+        data = json.loads(raw.decode('utf-8', 'replace') or '{}')
         models = []
         if style == 'tags':
             for m in data.get('models', []) or []:

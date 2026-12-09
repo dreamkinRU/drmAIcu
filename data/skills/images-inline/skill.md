@@ -4,10 +4,6 @@ version: 1.0.0
 description: Read-only правила вставки изображений в ответы drmAIcu — только app-served relative URL (/api/...) или прямой <img> с data-URI вне markdown; абсолютные пути ФС и data: внутри markdown не рендерятся (react-markdown)
 author: drmAIcu
 capabilities: [files.read, files.list, files.search]
-gate:
-  - scope: [docs/**/*.md, README.md]
-    checks: [md-app-served-images]
-    ci: docs-only
 ---
 
 # images-inline

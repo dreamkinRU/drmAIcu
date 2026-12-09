@@ -6,7 +6,6 @@ dist/
 
 # === Python ===
 __pycache__/
-.cache/
 *.py[cod]
 *$py.class
 *.so
@@ -33,7 +32,6 @@ config.json
 *.log
 report.txt
 diag.bat
-gate-report.json
 !patch_system.txt
 
 # === Ëîêàëüíûå áýêàïû è àðõèâû (íå íóæíû â Git) ===
@@ -54,13 +52,9 @@ patch_manifest.json
 patch_journal.json
 restart.flag
 
-# === Mic runtime (POST /api/system/mic-level пишет уровень в data/mic_level.json — не коммитить) ===
-data/mic_level.json
-
 # === Plugin System runtime (secrets, registry, journal) ===
 data/plugins/
 data/updater/
-data/ui_build.json
 # === MCP runtime (lane3 MCP + lane13 MCP2): конфиг внешних MCP-серверов (envelope, ссылки на секреты — не значения) не коммитить; в git только каталог data/mcp/README.md ===
 data/mcp/servers.json
 data/mcp/*.tmp
@@ -84,12 +78,6 @@ data/skills/.backups/
 # === Skills marketplace runtime (lane8 MKT, R-062/R-063, issue #119): index/revoked/audit/keys/.staging — только README.md в git ===
 data/skills/marketplace/index.json
 data/skills/marketplace/revoked.json
-
-# === Roadmap journal runtime (P0): journal.jsonl + config — только README.md в git ===
-data/roadmap/journal.jsonl
-data/roadmap/journal.jsonl.tmp*
-data/roadmap/config.json
-data/roadmap/*.tmp
 data/skills/marketplace/audit.jsonl
 data/skills/marketplace/keys/
 data/skills/marketplace/.staging/
@@ -125,24 +113,14 @@ data/quota/
 data/vibe/state.json
 data/vibe/journal.jsonl
 data/vibe/confirmations.json
-data/patches/confirmations.json
-data/project/confirmations.json
-data/system/confirmations.json
-data/models/confirmations.json
-data/mcp/confirmations.json
-data/skills/confirmations.json
-data/voice/confirmations.json
 
 # === Sandbox runtime (lane5 SANDBOX, issue #116, R-060/R-061): policy/journal/config не коммитим (каталог README — в git) ===
 data/sandbox/policy.json
 data/sandbox/violations.jsonl
 data/sandbox/config.json
 data/sandbox/*.tmp
-# 5.1 Stage 2 (SEC-007): HMAC signing keys — секреты, только локально, НЕ коммитить
-data/sandbox/signing_keys.json
 # === Agents runtime (lane6 COUNCIL Phase D, issue #117, R-057/R-059): event bus JSONL — только README в git ===
 data/agents/events.jsonl
-data/agents/cancel_confirmations.json
 data/agents/*.tmp
 data/vibe/checkpoints/
 # === Vibe AUTO runtime (lane9 AUTO, issue #124, R-064): state/journal/confirmations/checkpoints — только README в git ===
@@ -175,5 +153,3 @@ data/obs/alerts.json
 data/obs/alerts.json.tmp
 data/vibe/presets.json
 data/vibe/presets.json.tmp
-.ci-pydeps/
-data/updates/confirmations.json

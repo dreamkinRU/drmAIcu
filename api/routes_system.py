@@ -60,31 +60,18 @@ def s_status():
                                        'gemini': bool(cfg.get('gemini_api_key'))}})
 
 
-@router.get('/api/system/waves')
-def s_waves():
-    """5.1 Stage 6: план волн/этапов из единого источника core/waves.py (read-only)."""
-    from core.waves import waves_status
-    return JSONResponse({'success': True, **waves_status()})
-
-
 @router.get('/api/version')
 def s_version():
     # Оболочка (Header) берёт версию отсюда — единый источник version.py (B68), без хардкода в UI.
-    # last_pr — номер последнего PR, влитого в локальный HEAD (merge/squash); None при ручных коммитах (UI покажет #manual).
-    from core.updater.manager import last_merged_pr
-    return JSONResponse({'success': True, 'version': _VER, 'last_pr': last_merged_pr('HEAD')})
+    return JSONResponse({'success': True, 'version': _VER})
 
 
 @router.get('/api/logs')
-def s_logs(lines: int = 100):
+def s_logs():
     # Вкладка «Логи»: ядро (LOG) + ошибки/предупреждения плагинов из журналов
     # активности (manager.recent_issues) — раньше ошибки плагинов туда не попадали.
     from core.plugins.routes import get_manager
-    try:
-        n = max(1, min(int(lines), 2000))
-        merged = list(LOG[-n:])
-    except (TypeError, ValueError, IndexError):
-        merged = list(LOG[-100:])
+    merged = list(LOG[-100:])
     try:
         mgr = get_manager()
         if mgr is not None:
@@ -141,78 +128,6 @@ async def s_log_add(payload: dict):
 _RES_CACHE = {'ts': 0.0, 'data': None}
 _RES_LOCK = threading.Lock()
 
-_UI_BUILD_FILE = os.path.join(BASE, 'data', 'ui_build.json')
-
-
-def _get_ui_build():
-    """Состояние последней пересборки UI (пишет launcher.bat / launcher_supervisor.py / dev-watcher)."""
-    try:
-        with open(_UI_BUILD_FILE, encoding='utf-8') as fh:
-            raw = json.load(fh)
-        if isinstance(raw, dict):
-            return {
-                'state': str(raw.get('state') or 'idle')[:16],
-                'started': raw.get('started'),
-                'finished': raw.get('finished'),
-            }
-    except (OSError, ValueError):
-        pass
-    return {'state': 'idle', 'started': None, 'finished': None}
-
-
-def _get_drm_processes():
-    """Процессы drmAIcu (psutil, lazy import как в core/screen): pid, имя, аптайм, порт, CPU%, RAM МБ."""
-    try:
-        import psutil
-    except ImportError:
-        return []
-    root = os.path.normcase(os.path.abspath(BASE))
-    markers = (
-        ('launcher_supervisor.py', None),
-        ('main.py', 8080),
-        ('frontend_server.py', 5173),
-    )
-    out = []
-    now = time.time()
-    try:
-        for proc in psutil.process_iter(['pid', 'name', 'cmdline', 'create_time']):
-            try:
-                cmdline = proc.info.get('cmdline') or []
-                joined = ' '.join(str(c) for c in cmdline)
-                if not joined:
-                    continue
-                norm = os.path.normcase(joined)
-                if root not in norm:
-                    continue
-                for marker, port in markers:
-                    if marker in norm:
-                        cpu = None
-                        try:
-                            cpu = round(proc.cpu_percent(interval=None), 1)
-                        except Exception:
-                            pass
-                        rss_mb = None
-                        try:
-                            rss_mb = round(proc.memory_info().rss / (1024 * 1024), 1)
-                        except Exception:
-                            pass
-                        create = proc.info.get('create_time') or now
-                        out.append({
-                            'pid': proc.info['pid'],
-                            'name': marker,
-                            'port': port,
-                            'uptime_seconds': round(max(0.0, now - create), 1),
-                            'cpu_percent': cpu,
-                            'ram_mb': rss_mb,
-                        })
-                        break
-            except Exception:
-                continue
-    except Exception:
-        return []
-    out.sort(key=lambda p: (p['port'] is None, p['port'] or 0, p['pid']))
-    return out
-
 _CPU_PREV = {'ts': 0.0, 'total': 0.0, 'idle': 0.0}
 
 
@@ -234,26 +149,8 @@ def _decode_console_bytes(raw):
     return raw.decode('utf-8', errors='replace')
 
 
-def _try_psutil():
-    """psutil — приоритетный источник фактов (0 subprocess на тик); None -> платформенные fallback."""
-    try:
-        import psutil
-        return psutil
-    except ImportError:
-        return None
-
-
 def _get_cpu_percent():
-    """CPU load %: psutil delta first (0 subprocess на тик), затем платформенные fallback.
-    Первый вызов psutil возвращает 0.0 — прогрев на первом тике, дальше дельта корректна."""
-    try:
-        psutil = _try_psutil()
-        if psutil is not None:
-            pct = float(psutil.cpu_percent(interval=None))
-            if pct >= 0:
-                return round(min(100.0, pct), 1)
-    except Exception:
-        pass
+    """CPU load %, stdlib-only; delta-based on POSIX, WMI on Windows; None when unknown."""
     try:
         if sys.platform == 'win32':
             r = subprocess.run(['wmic', 'cpu', 'get', 'loadpercentage'], capture_output=True, timeout=4, creationflags=0x08000000)
@@ -350,14 +247,7 @@ def _get_disks():
 
 
 def _get_net_bytes():
-    """Cumulative network bytes {recv, sent}: psutil first (0 subprocess), then platform fallbacks."""
-    try:
-        psutil = _try_psutil()
-        if psutil is not None:
-            io = psutil.net_io_counters()
-            return {'recv': int(io.bytes_recv), 'sent': int(io.bytes_sent)}
-    except Exception:
-        pass
+    """Cumulative network bytes {recv, sent}, stdlib-only; None when unknown."""
     try:
         if sys.platform == 'win32':
             r = subprocess.run(['netstat', '-e'], capture_output=True, timeout=4, creationflags=0x08000000)
@@ -421,12 +311,6 @@ def _get_net_bytes():
 
 def _get_uptime_seconds():
     try:
-        psutil = _try_psutil()
-        if psutil is not None:
-            return int(time.time() - psutil.boot_time())
-    except Exception:
-        pass
-    try:
         if sys.platform == 'win32':
             cmd = ['powershell', '-NoProfile', '-Command',
                    '([datetime]::UtcNow - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime()).TotalSeconds']
@@ -489,17 +373,9 @@ def _get_vram_total_gb():
     return round(max_bytes / (1024 ** 3), 1) if max_bytes > 0 else 0.0
 
 
-_VRAM_USED_CACHE = {'value': 0.0, 'ts': 0.0}
-_VRAM_USED_TTL = 10.0
-
-
 def _get_vram_used_gb():
     if sys.platform != 'win32':
         return 0.0
-    # powershell cold-start 300-800 мс: сэмплируем не чаще TTL, между ними — кэш
-    now = time.time()
-    if now - _VRAM_USED_CACHE['ts'] < _VRAM_USED_TTL:
-        return _VRAM_USED_CACHE['value']
     try:
         cmd = [
             'powershell', '-NoProfile', '-Command',
@@ -508,12 +384,10 @@ def _get_vram_used_gb():
         r = subprocess.run(cmd, capture_output=True, timeout=4, creationflags=0x08000000)
         out = _decode_console_bytes(r.stdout).strip().replace(',', '.')
         if out:
-            val = round(float(out) / (1024 ** 3), 1)
-            _VRAM_USED_CACHE.update({'value': val, 'ts': now})
-            return val
+            val = float(out)
+            return round(val / (1024 ** 3), 1)
     except Exception:
         pass
-    _VRAM_USED_CACHE['ts'] = now
     return 0.0
 
 
@@ -698,155 +572,6 @@ async def s_mic_mute(request: Request):
         return JSONResponse({'success': False, 'code': 'internal_error', 'error': str(e)}, status_code=500)
 
 
-_MIC_LEVEL_PATH = os.path.join(BASE, 'data', 'mic_level.json')
-
-
-def _mic_level_load():
-    """Сохранённый уровень микрофона 0..100 (data/mic_level.json); по умолчанию 100."""
-    try:
-        with open(_MIC_LEVEL_PATH, encoding='utf-8') as fh:
-            raw = json.load(fh)
-        if isinstance(raw, dict) and isinstance(raw.get('level'), (int, float)) and not isinstance(raw.get('level'), bool):
-            return max(0, min(100, int(raw['level'])))
-    except (OSError, ValueError):
-        pass
-    return 100
-
-
-def _mic_level_save(level):
-    try:
-        os.makedirs(os.path.dirname(_MIC_LEVEL_PATH), exist_ok=True)
-        tmp = _MIC_LEVEL_PATH + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as fh:
-            json.dump({'level': level}, fh)
-        os.replace(tmp, _MIC_LEVEL_PATH)
-    except OSError:
-        pass
-
-
-_MIC_VOLUME_CS = r'''
-using System;
-using System.Runtime.InteropServices;
-public class MicVol {
-  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
-  static readonly Guid IID_MMDeviceEnumerator = new Guid("A95664D2-9614-4F35-A746-DE8DB63617E6");
-  static readonly Guid IID_IAudioEndpointVolume = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-  [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IAudioEndpointVolume { int RegisterControlChangeNotify(IntPtr p); int UnregisterControlChangeNotify(IntPtr p); int GetChannelCount(out uint c); int SetMasterVolumeLevelScalar(float f, Guid g); int GetMasterVolumeLevelScalar(out float f); }
-  [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IMMDeviceEnumerator { int EnumAudioEndpoints(int t, int m, out IMMDeviceCollection c); }
-  [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IMMDeviceCollection { int GetCount(out int c); int Item(int i, out IMMDevice d); }
-  [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IMMDevice { int Activate(ref Guid id, int clsCtx, IntPtr act, out IntPtr ep); }
-  public static float Get() {
-    var en = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-    en.EnumAudioEndpoints(1, 1, out IMMDeviceCollection col);
-    col.GetCount(out int n);
-    for (int i = 0; i < n; i++) {
-      col.Item(i, out IMMDevice dev);
-      Guid g = IID_IAudioEndpointVolume;
-      dev.Activate(ref g, 23, IntPtr.Zero, out IntPtr p);
-      var vol = (IAudioEndpointVolume)Marshal.GetObjectForIUnknown(p);
-      vol.GetMasterVolumeLevelScalar(out float f);
-      return f;
-    }
-    return -1f;
-  }
-  public static void Set(float v) {
-    var en = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-    en.EnumAudioEndpoints(1, 1, out IMMDeviceCollection col);
-    col.GetCount(out int n);
-    for (int i = 0; i < n; i++) {
-      col.Item(i, out IMMDevice dev);
-      Guid g = IID_IAudioEndpointVolume;
-      dev.Activate(ref g, 23, IntPtr.Zero, out IntPtr p);
-      var vol = (IAudioEndpointVolume)Marshal.GetObjectForIUnknown(p);
-      vol.SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, v)), Guid.Empty);
-    }
-  }
-}
-'''
-
-
-def _mic_level_apply(level):
-    """Best-effort: применить уровень к capture- endpoint (Windows CoreAudio COM через PowerShell Add-Type).
-
-    Не критично: при любой ошибке возвращаем applied=False, уровень всё равно сохранён.
-    """
-    if sys.platform != 'win32':
-        return False
-    script = (
-        "try { Add-Type -TypeDefinition @'\n" + _MIC_VOLUME_CS + "\n'@ -ErrorAction Stop; "
-        "[MicVol]::Set([float](%d/100.0)) | Out-Null; 'OK' } catch { 'ERR: ' + $_.Exception.Message }"
-        % max(0, min(100, int(level)))
-    )
-    try:
-        out = _run_powershell(script, timeout=20)
-        if not out:
-            return False
-        text, _code = out
-        return 'OK' in (text or '')
-    except Exception:
-        return False
-
-
-@router.get('/api/system/mic-level')
-def s_mic_level(request: Request):
-    try:
-        check_local_browser_request(request, require_origin=False)
-    except GuardRejected as e:
-        return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
-    return JSONResponse({'success': True, 'level': _mic_level_load()})
-
-
-@router.post('/api/system/mic-level')
-async def s_mic_level_set(request: Request):
-    """Уровень микрофона 0..100 (сохраняется + best-effort применяется к capture endpoint).
-
-    Это НЕ системный mute: устройство не отключается, меняется только громкость записи.
-    """
-    try:
-        check_local_browser_request(request, require_origin=True)
-        payload = await request.json()
-        level = payload.get('level') if isinstance(payload, dict) else None
-        if not isinstance(level, (int, float)) or isinstance(level, bool):
-            return JSONResponse({'success': False, 'code': 'invalid_level', 'error': 'level должен быть числом 0..100.'}, status_code=422)
-        level = max(0, min(100, int(level)))
-        _mic_level_save(level)
-        applied = _mic_level_apply(level)
-        cid = _obs.correlation_from_request(request)
-        _obs.bind_correlation_id(cid)
-        _obs.emit('api.system.mic_level', 'mic level -> %d%%' % level, level='info', correlation_id=cid,
-                  path='/api/system/mic-level', success=True, applied=applied)
-        return JSONResponse({'success': True, 'level': level, 'applied': applied})
-    except GuardRejected as e:
-        return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
-    except Exception as e:
-        return JSONResponse({'success': False, 'code': 'internal_error', 'error': str(e)}, status_code=500)
-
-
-@router.get('/api/system/diagnose')
-def s_diagnose(request: Request):
-    """One-shot диагностика процессов/портов (scripts/diagnose-processes.ps1, #353); read-only, без lock."""
-    try:
-        check_local_browser_request(request, require_origin=False)
-    except GuardRejected as e:
-        return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
-    script = os.path.join(BASE, 'scripts', 'diagnose-processes.ps1')
-    if sys.platform != 'win32' or not os.path.isfile(script):
-        return JSONResponse({'success': False, 'code': 'not_windows', 'error': 'diagnose-processes.ps1 доступен только на Windows.'}, status_code=409)
-    try:
-        r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script],
-                           capture_output=True, timeout=60, creationflags=0x08000000 if sys.platform == 'win32' else 0)
-        text = _decode_console_bytes(r.stdout) + _decode_console_bytes(r.stderr)
-        code = r.returncode
-    except Exception as e:
-        return JSONResponse({'success': False, 'code': 'run_failed', 'error': str(e)}, status_code=500)
-    tail = '\n'.join((text or '').splitlines()[-120:])
-    return JSONResponse({'success': code == 0, 'code': 'ok' if code == 0 else 'exit_%s' % code, 'output': tail})
-
-
 @router.get('/api/system/resources')
 def s_sys_resources():
     now = time.time()
@@ -865,8 +590,6 @@ def s_sys_resources():
             'disks': _get_disks(),
             'net': _get_net_bytes(),
             'uptime_seconds': _get_uptime_seconds(),
-            'processes': _get_drm_processes(),
-            'ui_build': _get_ui_build(),
         }
         _RES_CACHE['data'] = data
         _RES_CACHE['ts'] = now
@@ -895,7 +618,6 @@ _MD_LIST_DESC = {
     'README.md': 'Обзор проекта',
     'docs/ROADMAP_CONSOLIDATED.md': 'Актуальный план развития — начать здесь',
     'docs/ROADMAP_ARCHIVE.md': 'Выполненные фазы roadmap (архив)',
-    'docs/ROADMAP_JOURNAL.md': 'Журнал релизов и волн (сгенерировано из data/roadmap/journal.jsonl)',
     'docs/HANDOFF.md': 'Правила передачи работы между агентами',
     'docs/ARCHITECTURE.md': 'Архитектура системы, эндпоинты, безопасность',
     'docs/USER_GUIDE.md': 'Руководство пользователя и форматы патчей',
@@ -979,39 +701,13 @@ def s_docs_list():
     except Exception:
         pass
     names.sort(key=_md_list_sort_key)
-    # 5.2: кэшируем метаданные по (mtime,size) каждого файла — список не перечитывает диск каждый раз
     out = []
     for name in names:
-        fp = os.path.join(BASE, name)
-        title, auto_descr = _cached_md(fp, lambda: _md_meta(fp), kind='meta')
+        title, auto_descr = _md_meta(os.path.join(BASE, name))
         descr = _MD_LIST_DESC.get(name) or auto_descr
         out.append({'name': name, 'title': title, 'description': descr,
                     'deprecated': name in _MD_LIST_DEPRECATED})
     return JSONResponse({'success': True, 'docs': out, 'count': len(out)})
-
-
-# 5.2: mtime-кэш ответов MD-эндпоинтов (ускорение повторного чтения документации)
-_MD_CACHE = {}
-_MD_CACHE_LOCK = threading.Lock()
-
-
-def _cached_md(path, builder, kind='content'):
-    try:
-        st = os.stat(path)
-        key = (kind, path, st.st_mtime_ns, st.st_size)
-    except OSError:
-        return builder()
-    with _MD_CACHE_LOCK:
-        hit = _MD_CACHE.get((kind, path))
-        if hit and hit[0] == key:
-            return hit[1]
-    value = builder()
-    with _MD_CACHE_LOCK:
-        _MD_CACHE[(kind, path)] = (key, value)
-        if len(_MD_CACHE) > 512:  # простой лимит памяти
-            _MD_CACHE.clear()
-            _MD_CACHE[(kind, path)] = (key, value)
-    return value
 
 
 @router.get('/api/md/{name:path}')
@@ -1022,8 +718,7 @@ def s_md_get(name):
     if p is None:
         return JSONResponse({'content': '', 'name': name, 'error': 'forbidden'})
     if os.path.exists(p):
-        content = _cached_md(p, lambda: read_text(p))
-        return JSONResponse({'content': content, 'name': name})
+        return JSONResponse({'content': read_text(p), 'name': name})
     return JSONResponse({'content': '', 'name': name, 'error': 'not found'})
 
 
@@ -1169,38 +864,13 @@ def s_obs_summary(request: Request):
 ELEVATED_RESTART_FLAG = os.path.join(BASE, 'restart-elevated.flag')
 
 
-_SYS_CM = None
-
-
-def _sys_cm():
-    """Wave 17 (R-196): single-use confirmation tokens для /api/system/restart (TTL 15 мин)."""
-    global _SYS_CM
-    if _SYS_CM is None:
-        from core.plugins.confirmations import ConfirmationManager
-        _SYS_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'system', 'confirmations.json'))
-    return _SYS_CM
-
-
 @router.post('/api/system/restart')
-def s_restart(payload: dict = {}, request: Request = None):
+def s_restart(request: Request = None):
     if request is not None:
         try:
             check_local_browser_request(request, require_origin=True)
         except GuardRejected as e:
             return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
-    # Wave 17 (R-196): restart — деструктивно, single-use confirmation token
-    from core.plugins.confirmations import ConfirmationError
-    body = payload if isinstance(payload, dict) else {}
-    token = body.get('confirmation_token')
-    cm = _sys_cm()
-    if not token:
-        item = cm.create('api', 'system.restart', {}, 'WRITE', 'default')
-        return JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': 'system.restart',
-                             'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in')}, status_code=409)
-    try:
-        cm.consume(token, 'api', 'system.restart', 'WRITE', 'default', {})
-    except ConfirmationError as e:
-        return JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
     log('RESTART via panel', 'WARNING')
     elevated = False
     if sys.platform == 'win32' and not _is_admin():
@@ -1220,36 +890,3 @@ def s_restart(payload: dict = {}, request: Request = None):
         os._exit(0)
     threading.Thread(target=bye, daemon=True).start()
     return JSONResponse({'success': True, 'elevated': elevated, 'message': 'Перезапуск инициирован' + (' с правами администратора' if elevated else '')})
-
-
-def _resp_json(resp):
-    try:
-        body = getattr(resp, "body", b"")
-        return json.loads(body.decode("utf-8") if isinstance(body, (bytes, bytearray)) else body)
-    except Exception:
-        return {"success": False}
-
-
-@router.get('/api/panels-snapshot')
-def s_panels_snapshot():
-    """One batched read for the disk-scanning panels (plugins + patches + skills),
-    so the UI polls a single endpoint instead of several per-tab requests."""
-    out = {}
-    try:
-        from core.plugins.routes import list_plugins
-        out["plugins"] = _resp_json(list_plugins())
-    except Exception as exc:
-        out["plugins"] = {"success": False, "error": str(exc)[:200]}
-    try:
-        from api.routes_patches import s_plist, s_pstats
-        out["patches"] = _resp_json(s_plist())
-        out["patch_stats"] = _resp_json(s_pstats())
-    except Exception as exc:
-        out["patches"] = {"success": False, "error": str(exc)[:200]}
-        out["patch_stats"] = {"success": False}
-    try:
-        from api.routes_skills import skills_list
-        out["skills"] = _resp_json(skills_list())
-    except Exception as exc:
-        out["skills"] = {"success": False, "error": str(exc)[:200]}
-    return JSONResponse({"success": True, "panels": out})

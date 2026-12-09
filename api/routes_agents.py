@@ -5,27 +5,15 @@ import json
 import os
 import time
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from patch_engine import safe_path, read_text
-from .shared import BASE, LOG, get_engine, GuardRejected, check_local_browser_request
-from core import obs
+from .shared import BASE, LOG, get_engine
 from core.agents import get_bus
 from core.agents.council import stream_council as agents_stream_council
-from core.plugins.confirmations import ConfirmationManager, ConfirmationError
 
 router = APIRouter()
-
-_CANCEL_CM = None
-
-
-def _cancel_cm():
-    """Single-use confirmation tokens для POST /api/agents/cancel (WRITE, TTL 15 мин)."""
-    global _CANCEL_CM
-    if _CANCEL_CM is None:
-        _CANCEL_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'agents', 'cancel_confirmations.json'))
-    return _CANCEL_CM
 
 
 def _ledger_record_chat(provider, model, tokens=0, correlation_id=''):
@@ -109,58 +97,6 @@ def s_agents_runs(limit: int = 20):
     except (TypeError, ValueError):
         limit = 20
     return JSONResponse({'success': True, 'runs': e.run_metrics(limit=limit)})
-
-
-@router.get('/api/agents/run/active')
-def s_agents_run_active():
-    """Wave 12 (R-186): read-only статус активного run — engine.last_run_context жив и не отменён."""
-    e = get_engine()
-    if not e:
-        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
-    ctx = getattr(e, 'last_run_context', None)
-    active = bool(ctx is not None and not ctx.cancelled)
-    return JSONResponse({'success': True, 'active': active})
-
-
-@router.post('/api/agents/cancel')
-async def s_agents_cancel(payload: dict, request: Request = None):
-    """Wave 11 (R-185): отмена активного run — engine.last_run_context.cancellation.cancel().
-
-    Mutating (WRITE): origin-guard + single-use confirmation token (TTL 15 мин, params-hash).
-    Без token → 409 confirmation_required (+confirmation_id); валидный token → cancel → 200;
-    повтор/невалидный → 403 confirmation_invalid. Нет активного run → 200 cancelled=false."""
-    if request is not None:
-        try:
-            check_local_browser_request(request, require_origin=True)
-        except GuardRejected as e:
-            return JSONResponse({'success': False, 'error': str(e), 'code': e.code}, status_code=e.status)
-    cid = obs.correlation_from_request(request) if request is not None else ''
-    obs.bind_correlation_id(cid)
-    e = get_engine()
-    if not e:
-        return JSONResponse({'success': False, 'error': 'Engine not loaded'}, status_code=503)
-    body = payload if isinstance(payload, dict) else {}
-    token = body.get('confirmation_token')
-    cm = _cancel_cm()
-    if not token:
-        item = cm.create('api', 'agent.cancel', {}, 'WRITE', 'default')
-        return JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': 'agent.cancel',
-                             'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in'),
-                             'correlation_id': cid}, status_code=409)
-    try:
-        cm.consume(token, 'api', 'agent.cancel', 'WRITE', 'default', {})
-    except ConfirmationError as ex:
-        obs.inc('agents.cancel.confirmation_invalid')
-        return JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(ex),
-                             'correlation_id': cid}, status_code=403)
-    ctx = getattr(e, 'last_run_context', None)
-    cancelled = False
-    if ctx is not None and not ctx.cancelled:
-        ctx.cancellation.cancel()
-        cancelled = True
-    obs.emit('api.agents.cancel', 'agent run cancel requested (cancelled=%s)' % cancelled,
-             level='warning', correlation_id=cid, path='/api/agents/cancel')
-    return JSONResponse({'success': True, 'cancelled': cancelled, 'correlation_id': cid})
 
 
 @router.get('/api/agents/bootstrap-context')

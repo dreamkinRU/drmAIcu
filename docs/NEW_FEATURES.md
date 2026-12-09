@@ -1,6 +1,6 @@
 # Новые возможности drmAIcu
 
-**Версия 5.0.0 Vision** · Обновлено: 03.12.2026 · PR #10–#282 и патчи 144–176
+**Версия 4.1.16 Vision** · Обновлено: 03.12.2026 · PR #10–#282 и патчи 144–176
 
 Ниже сохранена историческая хронология возможностей. Тестовый результат 88 passed относится к старому состоянию v3.6.1; текущий результат проверяется в GitHub Actions для конкретного коммита и не фиксируется здесь.
 
@@ -124,9 +124,3 @@ python -m pytest tests -v
 
 - Тесты работают в `tmp_path` и не трогают реальный репозиторий.
 - Покрытие: B1–B44, включая security-регрессы (path traversal, tampered-манифест, tampered-бэкап, дубликаты патчей).
-
-## Исполняемые гейты из скиллов (skill gate)
-
-- `scripts/skill_gate.py` (stdlib-only) исполняет секцию `gate:` из frontmatter скиллов над изменёнными файлами (`git diff origin/main...HEAD`), fail-closed: `GATE FAIL <skill> <check> <file>:<line>` + exit 1, JSON-отчёт `--report`.
-- Гейты включены: `ui-contracts` (i18n-only, testid-on-interactive, version-sync для `src/**/*.tsx`), `repo-status` (branch-not-main, clean-worktree, no-divergence), `images-inline` (md-app-served-images для md). Legacy в `data/skills/<name>/gate-allowlist.txt`.
-- Валидация `gate:` при load fail-closed (`core/skills/models.py::validate_gate`, manager). pre-push хук (opt-in `git config core.hooksPath .githooks`), CI-шаг в job `engine` + артефакт отчёта. Тесты: `tests/test_skill_gate.py` (11, tmp-git-репо).

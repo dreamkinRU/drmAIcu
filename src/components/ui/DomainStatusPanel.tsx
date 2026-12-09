@@ -1,8 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getPrefs } from '../../utils/prefs';
 import { POLL_INTERVALS } from '../../utils/constants';
-import { t } from '../../i18n';
-import WarningIcon from './WarningIcon';
 import type { DomainStatusResponse } from '../../types';
 
 interface DomainStatusPanelProps {
@@ -22,7 +19,6 @@ function renderValue(v: unknown): string {
 export default function DomainStatusPanel({ title, url, intervalMs }: DomainStatusPanelProps) {
   const [data, setData] = useState<DomainStatusResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -39,7 +35,7 @@ export default function DomainStatusPanel({ title, url, intervalMs }: DomainStat
       }
     };
     void load();
-    const iv = setInterval(() => { if (!document.hidden) void load(); }, intervalMs ?? POLL_INTERVALS.DOMAIN_STATUS);
+    const iv = setInterval(() => void load(), intervalMs ?? POLL_INTERVALS.DOMAIN_STATUS);
     return () => {
       alive = false;
       clearInterval(iv);
@@ -52,28 +48,18 @@ export default function DomainStatusPanel({ title, url, intervalMs }: DomainStat
     <section className="rounded-xl border border-gray-700/60 bg-gray-900/40 p-4">
       <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
         <h3 className="text-sm font-bold text-emerald-300">{title}</h3>
-        <div className="flex items-center gap-2">
-          <span
-            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-              err
-                ? 'bg-red-500/10 border-red-500/40 text-red-300'
-                : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
-            }`}
-          >
-            {err ? <><WarningIcon /> ошибка</> : data ? '● live' : '…'}
-          </span>
-          <button
-            type="button"
-            onClick={() => setOpen(o => !o)}
-            aria-expanded={open}
-            className="px-2 py-0.5 rounded-md text-[11px] font-semibold border border-gray-600 text-gray-300 hover:border-gray-400"
-          >
-            {open ? t('domain.hideDetails') : t('domain.showDetails')}
-          </button>
-        </div>
+        <span
+          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+            err
+              ? 'bg-red-500/10 border-red-500/40 text-red-300'
+              : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+          }`}
+        >
+          {err ? '⚠ ошибка' : data ? '● live' : '…'}
+        </span>
       </div>
       {err && <p className="text-xs text-red-300 mb-2">{err}</p>}
-      {data && open && (
+      {data && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {entries.map(([k, v]) => (
             <div key={k} className="rounded-lg bg-gray-800/50 border border-gray-700/50 p-2">

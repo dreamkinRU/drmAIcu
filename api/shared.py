@@ -71,61 +71,47 @@ class GuardRejected(Exception):
         self.status = status
 
 
-class RequestSecurityPolicy:
-    """5.0.0 Stage 4: единая политика безопасности запросов (loopback + Origin + Host + client).
-
-    Оборачивает проверку в один объект; check_local_browser_request — фасад над
-    default-политикой, поведение не меняется.
-    """
-
-    def evaluate(self, request: Request, require_origin: bool = True):
-        origin = request.headers.get('origin')
-        if not origin and require_origin:
-            raise GuardRejected('Для изменяющих операций требуется заголовок Origin.', 'origin_required')
-        if origin:
-            try:
-                parsed = urlparse(origin)
-                host = parsed.hostname
-            except (ValueError, TypeError):
-                raise GuardRejected('Некорректный Origin.', 'origin_rejected')
-            try:
-                origin_ip = ipaddress.ip_address(host) if host else None
-            except ValueError:
-                origin_ip = None
-            allowed_name = host in ('localhost', '127.0.0.1', '::1')
-            allowed_ip = bool(origin_ip and origin_ip.is_loopback)
-            if parsed.scheme != 'http' or not (allowed_name or allowed_ip):
-                raise GuardRejected('Операция доступна только из локального браузера.', 'origin_rejected')
-        host_header = request.headers.get('host', '')
-        try:
-            request_host = urlparse('//' + host_header).hostname
-            host_ip = ipaddress.ip_address(request_host) if request_host else None
-        except ValueError:
-            host_ip = None
-        if not (request_host in ('localhost', '127.0.0.1', '::1') or (host_ip and host_ip.is_loopback)):
-            raise GuardRejected('Host header не является локальным интерфейсом.', 'host_rejected')
-        fetch_site = request.headers.get('sec-fetch-site', '').lower()
-        if fetch_site == 'cross-site':
-            raise GuardRejected('Cross-site запрос отклонён.', 'cross_site_rejected')
-        client_host = request.client.host if request.client else ''
-        try:
-            client_loopback = ipaddress.ip_address(client_host).is_loopback
-        except ValueError:
-            client_loopback = client_host == 'localhost'
-        if not client_loopback and client_host != 'testclient':
-            raise GuardRejected('Запрос должен поступать с локального компьютера.', 'client_rejected')
-
-
-DEFAULT_SECURITY_POLICY = RequestSecurityPolicy()
-
-
 def check_local_browser_request(request: Request, require_origin=True):
     """Loopback + Origin guard для mutating API (единая точка в api/shared.py; main.py подключает middleware).
 
     WRITE (require_origin=True): Origin обязателен и должен быть loopback http; Host — loopback; клиент — loopback;
     Sec-Fetch-Site: cross-site отклоняется. Без Origin запрос проходит только когда require_origin=False (READ).
     """
-    DEFAULT_SECURITY_POLICY.evaluate(request, require_origin=require_origin)
+    origin = request.headers.get('origin')
+    if not origin and require_origin:
+        raise GuardRejected('Для изменяющих операций требуется заголовок Origin.', 'origin_required')
+    if origin:
+        try:
+            parsed = urlparse(origin)
+            host = parsed.hostname
+        except (ValueError, TypeError):
+            raise GuardRejected('Некорректный Origin.', 'origin_rejected')
+        try:
+            origin_ip = ipaddress.ip_address(host) if host else None
+        except ValueError:
+            origin_ip = None
+        allowed_name = host in ('localhost', '127.0.0.1', '::1')
+        allowed_ip = bool(origin_ip and origin_ip.is_loopback)
+        if parsed.scheme != 'http' or not (allowed_name or allowed_ip):
+            raise GuardRejected('Операция доступна только из локального браузера.', 'origin_rejected')
+    host_header = request.headers.get('host', '')
+    try:
+        request_host = urlparse('//' + host_header).hostname
+        host_ip = ipaddress.ip_address(request_host) if request_host else None
+    except ValueError:
+        host_ip = None
+    if not (request_host in ('localhost', '127.0.0.1', '::1') or (host_ip and host_ip.is_loopback)):
+        raise GuardRejected('Host header не является локальным интерфейсом.', 'host_rejected')
+    fetch_site = request.headers.get('sec-fetch-site', '').lower()
+    if fetch_site == 'cross-site':
+        raise GuardRejected('Cross-site запрос отклонён.', 'cross_site_rejected')
+    client_host = request.client.host if request.client else ''
+    try:
+        client_loopback = ipaddress.ip_address(client_host).is_loopback
+    except ValueError:
+        client_loopback = client_host == 'localhost'
+    if not client_loopback and client_host != 'testclient':
+        raise GuardRejected('Запрос должен поступать с локального компьютера.', 'client_rejected')
 
 
 async def local_origin_guard(request: Request, call_next):

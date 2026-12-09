@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Agent, AgentPipeline, AgentPipelineStep, AgentProviderId, TabId } from '../../types';
-import { usePoll } from '../../utils/poll';
-import { usePrefs } from '../../utils/prefs';
 
 interface BootstrapDocInfo {
   doc: string;
@@ -326,8 +324,13 @@ export default function AgentsTab({
     }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void loadRuns(); }, prefs.agentsPollSec * 1000, showRuns);
+  useEffect(() => {
+    if (showRuns) {
+      loadRuns();
+      const t = setInterval(loadRuns, 8000);
+      return () => clearInterval(t);
+    }
+  }, [showRuns, loadRuns]);
 
   // R-059 (AGENT-03): live trace Event Bus (read-only /api/agents/events)
   const [busEvents, setBusEvents] = useState<BusEventEntry[]>([]);
@@ -343,7 +346,13 @@ export default function AgentsTab({
     }
   }, []);
 
-  usePoll(() => { void loadEvents(); }, prefs.agentsPollSec * 1000, showEvents);
+  useEffect(() => {
+    if (showEvents) {
+      loadEvents();
+      const t = setInterval(loadEvents, 8000);
+      return () => clearInterval(t);
+    }
+  }, [showEvents, loadEvents]);
 
   // R-057 (AGENT-01): council Phase D — раунды на small локальной модели, вердикт judge на large (SSE)
   const [dTask, setDTask] = useState('');

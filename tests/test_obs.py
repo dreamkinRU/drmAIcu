@@ -15,10 +15,8 @@ from core import obs
 @pytest.fixture(autouse=True)
 def _reset_store():
     obs.reset()
-    obs.bind_correlation_id('')  # contextvar переживает obs.reset() — иначе leak между файлами шарда
     yield
     obs.reset()
-    obs.bind_correlation_id('')
 
 
 def test_emit_and_query_filters():
@@ -65,7 +63,6 @@ def test_retention_max_age_prunes():
 
 
 def test_correlation_ids():
-    obs.bind_correlation_id('')  # сброс: в шарде мог остаться cid от другого теста (issue #378)
     assert obs.current_correlation_id() == ''
     obs.bind_correlation_id('abc-123')
     assert obs.current_correlation_id() == 'abc-123'

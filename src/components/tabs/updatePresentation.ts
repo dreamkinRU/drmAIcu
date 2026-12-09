@@ -51,7 +51,7 @@ export function frontendFactsLabel(frontend: unknown): string {
   if (!frontend || typeof frontend !== 'object') return '—';
   const facts = frontend as FrontendFacts;
   if (!facts.built) return 'не собран';
-  return `${facts.assets ?? 0} ассетов · отпечаток ${formatFingerprint(facts.fingerprint)} · сборка ${formatMsk(facts.updated_at)}`;
+  return `${facts.assets ?? 0} ассетов · отпечаток ${formatFingerprint(facts.fingerprint)} · сборка ${formatMsk(facts.updated_at)} МСК`;
 }
 
 export interface PatchesOverview {
@@ -112,50 +112,6 @@ export function activeStepLabel(step: unknown, fallback: string): string {
     : fallback;
 }
 
-const JOURNAL_STEP_LABELS: Record<string, string> = {
-  backup: 'Резервная копия локальных изменений',
-  'backup:park': 'Парковка больших untracked-файлов (резерв)',
-  'backup:stash': 'Stash локальных изменений (git stash)',
-  'backup:bundle': 'Сборка backup-бандла (архив резерва)',
-  merge: 'Вливка изменений: fast-forward до origin/main',
-  'smoke:py_compile': 'Smoke-проверка Python (py_compile)',
-  restore: 'Восстановление локальных изменений из резерва',
-  environment: 'Подготовка окружения (зависимости)',
-  python: 'Установка Python-зависимостей (pip install -r requirements.txt)',
-  npm: 'Установка npm-зависимостей (npm ci)',
-  frontend_build: 'Сборка фронтенда (npm run build)',
-};
-
-/** Человекочитаемое действие для journal-события (active_step) вместо сырого кода шага. */
-export function journalStepLabel(step: unknown): string {
-  if (typeof step !== 'string' || !step) return '—';
-  return Object.prototype.hasOwnProperty.call(JOURNAL_STEP_LABELS, step) ? JOURNAL_STEP_LABELS[step] : step;
-}
-
-export interface MergedPrRef {
-  number: number;
-  title: string;
-  sha?: string;
-}
-
-/** Влитые PR из incoming_commits journal-записи: subject вида "Merge PR #307: <title>". */
-export function mergedPrsFromCommits(commits?: { sha?: string; subject?: string }[] | null): MergedPrRef[] {
-  const out: MergedPrRef[] = [];
-  for (const commit of commits || []) {
-    const subject = typeof commit?.subject === 'string' ? commit.subject : '';
-    const match = /#(\d+)/.exec(subject);
-    if (!match) continue;
-    const number = Number(match[1]);
-    const title = subject.replace(/^[Mm]erge (?:PR|pull request) #\d+:?\s*/, '').trim() || subject;
-    out.push({
-      number,
-      title: title.length > 160 ? title.slice(0, 157) + '…' : title,
-      sha: typeof commit?.sha === 'string' ? commit.sha.slice(0, 12) : undefined,
-    });
-  }
-  return out;
-}
-
 const OPERATION_LABELS: Record<string, string> = {
   incoming: 'Получение актуального плана GitHub (fetch)',
   check: 'Проверка Git',
@@ -209,12 +165,6 @@ export function formatDurationSec(sec: number | null | undefined): string {
   const m = Math.floor(total / 60);
   const s = total % 60;
   return m > 0 ? `${m}:${String(s).padStart(2, '0')} мин` : `${s} с`;
-}
-
-/** v4.1.120#353 — версия + последний влитый PR; #manual когда PR-номер не определился (ручные коммиты). */
-export function fmtVerPr(v: string | null | undefined, pr: number | null | undefined): string {
-  if (!v) return '—';
-  return `v${v} #${pr ?? 'manual'}`;
 }
 
 export function checkCountdown(lastCheckAt: number | null, now: number, intervalMs: number): { pct: number; secsLeft: number | null } {
@@ -274,29 +224,11 @@ export function canMergePr(checks: unknown): boolean {
 }
 
 /** Read-only признак наличия обновления по read-model версий (R-004/UPD-04): версия отличается ИЛИ origin/main впереди по коммитам (behind.count > 0, PR без релиз-бампа). */
-export function versionTuple(value: unknown): [number, number, number] | null {
-  if (typeof value !== 'string') return null;
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(value.trim());
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-}
-
-export function compareVersions(a: unknown, b: unknown): number {
-  const ta = versionTuple(a);
-  const tb = versionTuple(b);
-  if (!ta || !tb) return 0;
-  for (let i = 0; i < 3; i++) {
-    if (ta[i] !== tb[i]) return ta[i] < tb[i] ? -1 : 1;
-  }
-  return 0;
-}
-
 export function isUpdateAvailable(versions: unknown): boolean {
   if (!versions || typeof versions !== 'object') return false;
   const v = versions as { installed?: string | null; cached_remote?: string | null; behind?: { count?: number } | null };
   if (!v.installed || !v.cached_remote) return false;
-  // семвер-сравнение: апдейт только когда remote строго старше installed;
-  // локально впереди (installed > cached_remote, stale ref) — не «даунгрейд»
-  if (compareVersions(v.cached_remote, v.installed) > 0) return true;
+  if (v.installed !== v.cached_remote) return true;
   return Boolean(v.behind && typeof v.behind.count === 'number' && v.behind.count > 0);
 }
 
@@ -304,7 +236,7 @@ export function updateAvailableLabel(versions: unknown): string {
   if (!versions || typeof versions !== 'object') return '—';
   const v = versions as { installed?: string | null; cached_remote?: string | null; behind?: { count?: number } | null };
   if (!v.installed || !v.cached_remote) return '—';
-  if (compareVersions(v.cached_remote, v.installed) > 0) return 'да';
+  if (v.installed !== v.cached_remote) return 'да';
   if (v.behind && typeof v.behind.count === 'number' && v.behind.count > 0) return 'да';
   return 'нет';
 }

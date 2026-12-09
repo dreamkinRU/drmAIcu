@@ -1,9 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy, ProviderQuotaAudit, ProvidersProfileSnapshotWithAudit, QuotaSummaryResponse, QuotaResetResponse, ProvidersAvailability } from '../../types';
-import { t } from '../../i18n';
-import { fetchProvidersAvailability } from '../../services/api';
-import { usePoll } from '../../utils/poll';
-import { usePrefs } from '../../utils/prefs';
+import { Provider, TabId, ProvidersProfileSnapshot, LocalPolicy, ProviderQuotaAudit, ProvidersProfileSnapshotWithAudit, QuotaSummaryResponse, QuotaResetResponse } from '../../types';
 
 interface ProvidersTabProps {
   providers: Provider[];
@@ -193,8 +189,11 @@ export default function ProvidersTab(props: ProvidersTabProps) {
     } catch {}
   }, [forms]);
 
-  const prefs = usePrefs();
-  usePoll(() => { void pollStatuses(); }, prefs.providersPollSec * 1000);
+  useEffect(() => {
+    pollStatuses();
+    const id = setInterval(pollStatuses, 5000);
+    return () => clearInterval(id);
+  }, [pollStatuses]);
 
   const activeDef = PROVIDER_DEFS.find(d => d.id === selectedId) || PROVIDER_DEFS[0];
   const activeForm = forms[selectedId];
@@ -381,6 +380,14 @@ export default function ProvidersTab(props: ProvidersTabProps) {
 
   return (
     <div className="space-y-6">
+      <ProtocolsPanel
+        data={protocolsData}
+        open={showProtocols}
+        onToggle={() => setShowProtocols(v => !v)}
+        onRefresh={loadProtocols}
+      />
+      <LocalCorePanel />
+      <QuotaLedgerPanel />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <div className="lg:col-span-5 space-y-3">
         <div className="flex items-center justify-between px-1 mb-2">
@@ -711,14 +718,6 @@ export default function ProvidersTab(props: ProvidersTabProps) {
         </div>
       </div>
       </div>
-      <LocalCorePanel />
-      <ProtocolsPanel
-        data={protocolsData}
-        open={showProtocols}
-        onToggle={() => setShowProtocols(v => !v)}
-        onRefresh={loadProtocols}
-      />
-      <QuotaLedgerPanel />
     </div>
   );
 }
@@ -771,7 +770,7 @@ function ProtocolsPanel({
       <div className="flex items-center justify-between px-4 py-3">
         <button type="button" onClick={onToggle} className="flex items-center gap-2 text-sm font-bold text-white">
           <span>{open ? '▾' : '▸'}</span>
-          🧭 Протоколы провайдеров · fallback-цепочка · TTFT
+          🧭 Протоколы провайдеров (AI-02) + fallback-цепочка + TTFT
         </button>
         {open && (
           <button
@@ -886,10 +885,6 @@ function LocalCorePanel() {
   const [policy, setPolicy] = useState<LocalPolicy | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const [diagAll, setDiagAll] = useState(false);
-  const [diagOpen, setDiagOpen] = useState<Record<string, boolean>>({});
-  const [scan, setScan] = useState<any>(null);
-  const [scanBusy, setScanBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -902,17 +897,11 @@ function LocalCorePanel() {
     } catch { /* панель остаётся пустой */ }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void load(); }, prefs.providersPollSec * 1000);
-
-  // R-183: остаток free-tier квоты облачных провайдеров (x-ratelimit-* headers + локальные счётчики)
-  const [avail, setAvail] = useState<ProvidersAvailability | null>(null);
-  const pollAvail = useCallback(async () => {
-    setAvail(await fetchProvidersAvailability());
-  }, []);
-  usePoll(() => { void pollAvail(); }, prefs.providersPollSec * 1000);
-  useEffect(() => { void pollAvail(); }, [pollAvail]);
-  const availById = new Map((avail?.cloud || []).map(c => [c.id, c]));
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 15000);
+    return () => clearInterval(id);
+  }, [load]);
 
   const postJson = async (url: string, body: unknown) => {
     const r = await fetch(url, {
@@ -930,7 +919,7 @@ function LocalCorePanel() {
     try {
       const { r, j } = await postJson('/api/providers/config', { config: { allow_cloud: !policy.allow_cloud } });
       if (j?.success) {
-        setMsg(!policy.allow_cloud ? '☁️ Cloud opt-in включён: облако доступно явно' : '🔒 Cloud выключен: local-first, облако — только по лимитам');
+        setMsg(!policy.allow_cloud ? 'CLOUD OPT-IN включён (ADR-09): облако доступно явно' : 'CLOUD OFF: local-first, облако только по quota 429 (ADR-12)');
         await load();
       } else {
         setMsg('⚠ ' + (j?.error || ('HTTP ' + r.status)));
@@ -959,19 +948,6 @@ function LocalCorePanel() {
       setTimeout(() => setMsg(''), 6000);
     }
   };
-  const runScan = async () => {
-    if (scanBusy) return;
-    setScanBusy(true);
-    try {
-      const r = await fetch('/api/providers/local-scan', { cache: 'no-store' });
-      const j = await r.json();
-      setScan(j?.success ? j : { success: false, error: j?.error || 'HTTP ' + r.status });
-    } catch (e: any) {
-      setScan({ success: false, error: String(e?.message || e) });
-    } finally {
-      setScanBusy(false);
-    }
-  };
 
   const localRows = (snap?.providers || []).filter(p => p.kind === 'local');
   const cloudRows = (snap?.providers || []).filter(p => p.kind === 'cloud');
@@ -986,26 +962,16 @@ function LocalCorePanel() {
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-bold text-white">
           <span>🧭</span>
-          <span>Локальные провайдеры и политика доступа</span>
+          <span>LOCAL-CORE (R-069..R-071): профиль локальных провайдеров + политика {policy?.adr || 'ADR-09'}</span>
           <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${policy?.allow_cloud ? 'border-amber-500/50 text-amber-300 bg-amber-500/10' : 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10'}`}>
             {policy?.marker || 'LOCAL-FIRST'}
           </span>
           <span className="px-2 py-0.5 rounded border text-[11px] font-mono border-cyan-500/50 text-cyan-300 bg-cyan-500/10"
             title="R-090 QUOTA-AUDIT: аудит лимитов/ошибок провайдеров (429/401/402/quota/rate-limit; fail-closed: unknown != quota)">
-            Аудит лимитов
+            R-090 QUOTA-AUDIT
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" data-testid="providers-diag-toggle" onClick={() => setDiagAll(v => !v)}
-            title="Диагностические строки (endpoint/timeout/TTFT) в карточках провайдеров"
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${diagAll ? 'bg-cyan-600/30 border-cyan-500/60 text-cyan-200 hover:bg-cyan-600/50' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'}`}>
-            {t('providers.diagToggle')}: {diagAll ? t('providers.diagOn') : t('providers.diagOff')}
-          </button>
-          <button type="button" data-testid="providers-local-scan" onClick={() => void runScan()} disabled={scanBusy}
-            title="Скан известных каталогов моделей на диске + проба локальных серверов"
-            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
-            {scanBusy ? '…' : `🔎 ${t('providers.scanBtn')}`}
-          </button>
           <button type="button" onClick={probeNow} disabled={busy}
             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
             🔍 Probe локальных
@@ -1040,20 +1006,11 @@ function LocalCorePanel() {
                   </span>
                 </span>
               </div>
-              {diagAll || diagOpen[p.id] ? (
-                <>
-                <div className="text-[11px] font-mono text-gray-400 truncate" title={p.base_url}>{p.protocol} · {p.streaming} · {p.health_path} · timeout {p.timeout_sec}s · {p.base_url}</div>
-                <div className="text-[11px] text-gray-500">
-                  ctx: {snap?.context_limits?.[p.id]?.context_tokens ?? '—'}
-                  {ttft ? ` · TTFT avg ${ttft.avg_ttft_sec ?? '—'}s · last ${ttft.last_ttft_sec ?? '—'}s · ${ttft.runs} runs` : ' · TTFT пока нет'}
-                </div>
-                </>
-              ) : (
-                <button type="button" data-testid={`provider-diag-${p.id}`} onClick={() => setDiagOpen(m => ({ ...m, [p.id]: true }))}
-                  className="text-[11px] text-gray-500 hover:text-cyan-300">
-                  ▸ {t('providers.diagCard')}
-                </button>
-              )}
+              <div className="text-[11px] font-mono text-gray-400 truncate" title={p.base_url}>{p.protocol} · {p.streaming} · {p.health_path} · timeout {p.timeout_sec}s · {p.base_url}</div>
+              <div className="text-[11px] text-gray-500">
+                ctx: {snap?.context_limits?.[p.id]?.context_tokens ?? '—'}
+                {ttft ? ` · TTFT avg ${ttft.avg_ttft_sec ?? '—'}s · last ${ttft.last_ttft_sec ?? '—'}s · ${ttft.runs} runs` : ' · TTFT пока нет'}
+              </div>
               {p.degradation && p.status !== 'ok' && (
                 <div className="text-[11px] text-amber-400/90 bg-amber-500/5 border border-amber-500/20 rounded px-2 py-1">{p.degradation}</div>
               )}
@@ -1062,16 +1019,10 @@ function LocalCorePanel() {
         })}
         {cloudRows.length > 0 && (
           <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3">
-            <div className="font-bold text-white text-sm mb-1">☁️ Cloud (только opt-in)</div>
+            <div className="font-bold text-white text-sm mb-1">☁️ Cloud (только opt-in, ADR-09)</div>
             <div className="flex flex-wrap gap-1.5">
               {cloudRows.map(p => {
                 const qa = quotaAuditBadge(auditOf(p.id));
-                const rem = availById.get(p.id)?.remaining || null;
-                const quotaBadge = rem
-                  ? rem.hard_stopped
-                    ? { text: `QUOTA STOP · ${rem.reason || '?'}`, cls: 'border-red-500/60 text-red-300 bg-red-500/15' }
-                    : { text: `↓${rem.tokens_hour != null ? rem.tokens_hour + ' tok/h' : ''}${rem.tokens_hour != null && rem.req_day != null ? ' · ' : ''}${rem.req_day != null ? rem.req_day + ' req/d' : ''}`, cls: 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10' }
-                  : null;
                 return (
                   <span key={p.id} className="inline-flex items-center gap-1">
                     <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${p.enabled ? 'border-amber-500/40 text-amber-300 bg-amber-500/10' : 'border-gray-700 text-gray-500 bg-gray-900/60'}`}
@@ -1079,11 +1030,6 @@ function LocalCorePanel() {
                       {p.id}: {p.enabled ? 'opt-in on' : 'off'}{p.api_key_configured ? ' · key ✓' : ' · нет key'}
                     </span>
                     {qa && <span className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${qa.cls}`} title={qa.title}>{qa.text}</span>}
-                    {quotaBadge && (
-                      <span data-testid={`pa-quota-${p.id}`} className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${quotaBadge.cls}`} title={t('pa.quotaTitle')}>
-                        {quotaBadge.text}
-                      </span>
-                    )}
                   </span>
                 );
               })}
@@ -1092,7 +1038,7 @@ function LocalCorePanel() {
         )}
         {snap?.resources && (
           <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3">
-            <div className="font-bold text-white text-sm mb-1">🧠 VRAM</div>
+            <div className="font-bold text-white text-sm mb-1">🧠 VRAM (R-071)</div>
             {snap.resources.vram.supported ? (
               <div className="text-[11px] font-mono text-gray-300">
                 {snap.resources.vram.used_gb} / {snap.resources.vram.total_gb} GB занято · free {snap.resources.vram.free_gb} GB
@@ -1107,40 +1053,6 @@ function LocalCorePanel() {
             </div>
           </div>
         )}
-      {scan && (
-        <div data-testid="providers-local-scan-results" className="px-4 pb-4">
-          <div className="rounded-lg border border-gray-800 bg-gray-950/60 p-3 space-y-2">
-            <div className="text-xs font-bold text-gray-200">
-              🔎 {t('providers.scanTitle')}: {scan.success ? `${scan.scan?.total_models ?? 0} · ~${scan.scan?.total_size_gb ?? 0} ГБ` : `⚠ ${scan.error || 'error'}`}
-            </div>
-            {scan.success && (
-              <>
-                <div className="text-[11px] text-gray-500 font-bold">{t('providers.scanServers')}:</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(scan.servers || []).map((s: any) => (
-                    <span key={s.id} className={`px-2 py-0.5 rounded border text-[11px] font-mono ${s.online ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10' : 'border-red-500/40 text-red-300 bg-red-500/10'}`}>
-                      {s.id} {s.online ? '●' : '○'} {s.url}
-                    </span>
-                  ))}
-                </div>
-                <div className="text-[11px] text-gray-500 font-bold">{t('providers.scanDirs')}:</div>
-                <div className="space-y-0.5">
-                  {(scan.scan?.dirs || []).filter((d: any) => d.exists).map((d: any) => (
-                    <div key={d.kind + d.path} className="text-[11px] font-mono text-gray-400 truncate" title={d.path}>
-                      {d.kind} · {d.models?.length ?? 0} мод. · ~{d.size_gb} ГБ · {d.path}
-                    </div>
-                  ))}
-                </div>
-                <div className="space-y-0.5">
-                  {(scan.hints || []).map((h: string, i: number) => (
-                    <div key={i} className="text-[11px] text-amber-300/90">💡 {h}</div>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
       </div>
     </div>
   );
@@ -1154,7 +1066,6 @@ function QuotaLedgerPanel() {
   const [sum, setSum] = useState<QuotaSummaryResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const [ledgerOpen, setLedgerOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -1164,8 +1075,11 @@ function QuotaLedgerPanel() {
     } catch { /* панель остаётся пустой */ }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void load(); }, prefs.providersPollSec * 1000);
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 15000);
+    return () => clearInterval(id);
+  }, [load]);
 
   const resetLedger = async () => {
     setBusy(true);
@@ -1202,16 +1116,14 @@ function QuotaLedgerPanel() {
   return (
     <div className="rounded-xl border border-cyan-800/60 bg-gray-900/50 mb-6">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-        <button type="button" data-testid="quota-ledger-toggle" onClick={() => setLedgerOpen(v => !v)}
-          className="flex items-center gap-2 text-sm font-bold text-white">
-          <span>{ledgerOpen ? '▾' : '▸'}</span>
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
           <span>🧾</span>
-          <span>Журнал лимитов (SQLite data/quota/ledger.db)</span>
+          <span>R-171 QUOTA-LEDGER (SQLite data/quota/ledger.db)</span>
           <span className={`px-2 py-0.5 rounded border text-[11px] font-mono ${sum?.status === 'OK' ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10' : 'border-red-500/60 text-red-300 bg-red-500/15'}`}
             title="GET /api/quota/summary — read-only; при corrupt БД status=UNAVAILABLE (fail-closed)">
             {sum?.status ?? '…'}
           </span>
-        </button>
+        </div>
         <button type="button" onClick={resetLedger} disabled={busy}
           title="POST /api/quota/reset — WRITE: origin-guard + single-use confirmation token (TTL 15 мин, params-hash)"
           className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 disabled:opacity-50">
@@ -1219,7 +1131,7 @@ function QuotaLedgerPanel() {
         </button>
       </div>
       {msg && <div className="px-4 pb-2 text-[11px] text-cyan-300 font-mono">{msg}</div>}
-      {ledgerOpen && <div className="px-4 pb-4 overflow-x-auto">
+      <div className="px-4 pb-4 overflow-x-auto">
         {sum && sum.providers.length > 0 ? (
           <table className="w-full text-[11px] font-mono">
             <thead>
@@ -1266,7 +1178,7 @@ function QuotaLedgerPanel() {
             }).join(' · ')}
           </div>
         )}
-      </div>}
+      </div>
     </div>
   );
 }

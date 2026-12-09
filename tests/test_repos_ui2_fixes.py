@@ -184,8 +184,7 @@ def test_md_tab_font_controls_and_layout_v3_19_21():
     assert 'A−' in src and 'A+' in src, 'нет кнопок A-/A+'
     assert 'style={fontStyle}' in src, 'fontSize должен применяться inline (к .prose и редактору)'
     assert "name === 'README.md'" in src, 'по умолчанию должен открываться README.md'
-    assert 'lg:grid-cols-[240px_minmax(0,1fr)]' in src, 'нет двухколоночной раскладки (список слева, просмотр справа)'
-    assert 'xl:grid-cols-[240px_minmax(0,1fr)_200px]' in src, 'нет трёхколоночной раскладки с колонкой «Содержание»'
+    assert 'md:grid-cols-[260px_1fr]' in src, 'нет двухколоночной раскладки (список слева, просмотр справа)'
 
 def test_md_tab_buttons_compact():
     src = _read(MD_TAB)

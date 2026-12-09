@@ -5,8 +5,6 @@
 from version import VERSION as _VER
 from nicegui import ui, app
 import json
-import os
-import threading
 from fastapi.middleware.cors import CORSMiddleware
 
 try:
@@ -130,22 +128,14 @@ def create_ui():
             # Автообновление списка моделей каждые 10 секунд
             ui.timer(10.0, load_models)
 
-            # Загрузка моделей при старте — таймером, чтобы окно/порт не ждали Ollama
-            ui.timer(0.1, load_models, once=True)
+            # Загрузка моделей при старте
+            load_models()
 
             # Обработка Enter
             prompt_input.on('keydown.enter', send_task)
 
 
-# NiceGUI 404-обработчик перезапускает main.py в ТОМ ЖЕ процессе через
-# runpy.run_path(sys.argv[0], run_name='__main__'). Без guard повторный запуск
-# падал на pre-bind (порт держит сам живой сервер) с SystemExit(2) внутри ASGI-задачи,
-# что валило весь core после рестарта. Sentinel процессный: реальный рестарт —
-# новый процесс, env там чистый.
-_reexec_guard = os.environ.get('DRMAICU_CORE_MAIN_ENTERED') == '1' and __name__ == '__main__'
-if __name__ in {'__main__', '__mp_main__'} and not _reexec_guard:
-    if __name__ == '__main__':
-        os.environ['DRMAICU_CORE_MAIN_ENTERED'] = '1'
+if __name__ in {'__main__', '__mp_main__'}:
     log('Starting drmAIcu Core v' + _VER + ' HARDENED...')
     # B51 FIX (P1-04): crash-восстановление незавершённой транзакции после перезапуска
     rec_j = _pe.recover_journal()
@@ -154,17 +144,6 @@ if __name__ in {'__main__', '__mp_main__'} and not _reexec_guard:
             log('CRASH RECOVERY: ' + json.dumps(rec_j, ensure_ascii=False), 'WARNING')
         except Exception:
             pass
-    # Прогрев движка не блокирует запуск: порт 8080 и `GET /api/version` поднимаются первыми,
-    # поэтому watchdog видит готовность через 2 s, а не после инициализации движка.
-    # Pre-bind check: занятый порт (зомби-экземпляр) раньше ронял ui.run с proactor AssertionError
-    # вместо понятной ошибки — core не поднимался, а прокси 5173 отвечал 503 «Core unavailable».
-    import socket as _socket
-    with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as _s:
-        try:
-            _s.bind(('127.0.0.1', 8080))  # без SO_REUSEADDR: на Windows он позволяет отбить занятый порт
-        except OSError as exc:
-            log('PORT 8080 BUSY (%s) — другой экземпляр core держит порт; выход, watchdog зачистит.' % exc, 'ERROR')
-            raise SystemExit(2)
-    threading.Thread(target=get_engine, name='core-warmup', daemon=True).start()
+    get_engine()
     create_ui()
     ui.run(title='drmAIcu Core', host='127.0.0.1', port=8080, reload=False, show=False, access_log=False, use_colors=False)

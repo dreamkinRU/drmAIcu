@@ -37,9 +37,6 @@ import {
   voiceTurnApi,
   voiceVoicesApi,
 } from '../../services/voice';
-import { callWithConfirmation } from '../../services/api';
-import { usePoll } from '../../utils/poll';
-import { usePrefs } from '../../utils/prefs';
 
 interface MicCapture {
   ctx: AudioContext;
@@ -143,8 +140,11 @@ export default function VoiceTab() {
     }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void refresh(); }, prefs.panelsPollSec * 1000);
+  useEffect(() => {
+    void refresh();
+    const t = window.setInterval(() => void refresh(), 5000);
+    return () => window.clearInterval(t);
+  }, [refresh]);
 
   useEffect(() => {
     if (ttsStatus) {
@@ -262,8 +262,8 @@ export default function VoiceTab() {
       }
     }
     setMicOn(false);
-    void callWithConfirmation(async (tok) => (await voiceChannelResetApi(tok)) ?? { success: false }, 'Сбросить голосовой канал?').then((r) => {
-      if (r && (r as any).success) setChannel((r as any).channel);
+    void voiceChannelResetApi().then((r) => {
+      if (r && r.success) setChannel(r.channel);
     });
   };
 
@@ -314,9 +314,9 @@ export default function VoiceTab() {
   };
 
   const toggleConsent = async (enabled: boolean) => {
-    const r = await callWithConfirmation(
-      async (tok) => (await voiceCloudConsentApi(enabled, enabled ? 'Включено из UI (R-037 opt-in)' : 'Выключено из UI', tok)) ?? { success: false },
-      enabled ? 'Включить cloud ASR fallback (opt-in)?' : 'Выключить cloud ASR fallback?'
+    const r = await voiceCloudConsentApi(
+      enabled,
+      enabled ? 'Включено из UI (R-037 opt-in)' : 'Выключено из UI'
     );
     setNotice(r && r.success ? `Cloud ASR fallback: ${enabled ? 'ВКЛ (opt-in)' : 'ВЫКЛ'}` : 'Не удалось сменить согласие');
     void refresh();

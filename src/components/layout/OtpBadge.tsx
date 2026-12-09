@@ -24,7 +24,7 @@ export default function OtpBadge() {
       } catch {
         // backend недоступен — бейдж скрыт
       }
-      if (!stopped && !document.hidden) timer = window.setTimeout(poll, 5000);
+      if (!stopped) timer = window.setTimeout(poll, 5000);
     }
     void poll();
     return () => { stopped = true; window.clearTimeout(timer); };

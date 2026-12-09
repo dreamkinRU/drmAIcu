@@ -14,8 +14,6 @@ import type {
 } from '../../types';
 import { operationActivityLabel, updateAvailableLabel, updateSteps } from '../tabs/updatePresentation';
 import type { UpdateStepView } from '../tabs/updatePresentation';
-import { getPrefs } from '../../utils/prefs';
-import { session } from '../../utils/storage';
 
 async function callUpdate(path: string, operationId?: string, manualConfirmation = false): Promise<UpdateStateResponse> {
   const response = await fetch(path, {
@@ -34,18 +32,6 @@ export interface UseUpdateWizardProps {
   visible: boolean;
   incomingRequest: number;
   onBusyChange: (busy: boolean) => void;
-  externalVersions?: UpdateVersions | null;
-}
-
-export interface LastRun {
-  path: string;
-  operationId?: string;
-  manualConfirmation?: boolean;
-}
-
-function isNetworkFailure(e: any): boolean {
-  const msg = String(e?.message || e || '');
-  return e instanceof TypeError || /failed to fetch|networkerror|network error|load failed|fetch failed/i.test(msg);
 }
 
 export interface UseUpdateWizard {
@@ -55,15 +41,11 @@ export interface UseUpdateWizard {
   diagnostics: UpdateDiagnostics | null;
   patchesOverview: UpdatePatchesOverview | null;
   versionError: boolean;
-  versionErrorDetail: string;
   busy: boolean;
   history: UpdateHistoryRecord[];
   progress: UpdateProgress | null;
   activity: string;
   error: string;
-  networkError: boolean;
-  canRetry: boolean;
-  retry: () => Promise<void>;
   confirmed: boolean;
   setConfirmed: (value: boolean) => void;
   restarting: boolean;
@@ -78,7 +60,6 @@ export interface UseUpdateWizard {
   environmentRepair: boolean;
   canPrepare: boolean;
   canRecover: boolean;
-  recover: () => Promise<void>;
   steps: UpdateStepView[];
   latestReport: UpdateHistoryRecord | null;
   refresh: () => Promise<void>;
@@ -89,89 +70,50 @@ export interface UseUpdateWizard {
 
 const NO_INCOMING_BLOCKER = 'Нет входящих коммитов для обновления.';
 
-//Кеш последних актуальных данных в sessionStorage: переживает перезагрузку страницы,
-//поэтому таблицы мастера не пустые, пока грузятся свежие данные с сервера.
-const OVERVIEW_CACHE_KEY = 'drmUpdateOverviewCache';
-const JOURNAL_CACHE_KEY = 'drmUpdateJournalCache';
-const HISTORY_CACHE_KEY = 'drmUpdateHistoryCache';
-
-interface OverviewCache {
-  versions: UpdateVersions;
-  diagnostics: UpdateDiagnostics | null;
-  patches: UpdatePatchesOverview | null;
-  updateAvailable: boolean;
-  savedAt: number;
-}
-
-function readCache<T>(key: string): T | null {
-  try {
-    const raw = session.get(key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function useUpdateWizard({ visible, incomingRequest, onBusyChange, externalVersions }: UseUpdateWizardProps): UseUpdateWizard {
-  const [journal, setJournal] = useState<UpdateJournal | null>(() => readCache<UpdateJournal | null>(JOURNAL_CACHE_KEY) ?? null);
-  const [versions, setVersions] = useState<UpdateVersions | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.versions ?? null);
-  const [updateAvailable, setUpdateAvailable] = useState<boolean | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.updateAvailable ?? null);
-  const [diagnostics, setDiagnostics] = useState<UpdateDiagnostics | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.diagnostics ?? null);
-  const [patchesOverview, setPatchesOverview] = useState<UpdatePatchesOverview | null>(() => readCache<OverviewCache>(OVERVIEW_CACHE_KEY)?.patches ?? null);
+export function useUpdateWizard({ visible, incomingRequest, onBusyChange }: UseUpdateWizardProps): UseUpdateWizard {
+  const [journal, setJournal] = useState<UpdateJournal | null>(null);
+  const [versions, setVersions] = useState<UpdateVersions | null>(null);
+  const [updateAvailable, setUpdateAvailable] = useState<boolean | null>(null);
+  const [diagnostics, setDiagnostics] = useState<UpdateDiagnostics | null>(null);
+  const [patchesOverview, setPatchesOverview] = useState<UpdatePatchesOverview | null>(null);
   const [versionError, setVersionError] = useState(false);
-  const [versionErrorDetail, setVersionErrorDetail] = useState('');
   const versionFailRef = useRef(0);
-  // versions come from the shared version store (useVersionWatch); overview is fetched
-  // only on demand: when the tab becomes visible and after each mutating run().
   useEffect(() => {
-    if (externalVersions) setVersions(externalVersions);
-  }, [externalVersions]);
-  const refreshOverview = useCallback(async () => {
-    try {
-      const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(getPrefs().updatesOverviewPollTimeoutSec * 1000) });
-      const data = (await response.json()) as UpdateOverviewResponse;
-      const overview: UpdateOverview | undefined = data?.overview;
-      if (!response.ok || !data.success || !overview?.versions) {
-        throw new Error((data as { error?: string })?.error || `HTTP ${response.status}`);
+    if (!visible) return;
+    let stopped = false;
+    let timer: number;
+    async function poll() {
+      try {
+        const response = await fetch('/api/updates/overview', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        const data = (await response.json()) as UpdateOverviewResponse;
+        const overview: UpdateOverview | undefined = data?.overview;
+        if (!response.ok || !data.success || !overview?.versions) throw new Error('overview unavailable');
+        if (!stopped) {
+          setVersions(overview.versions);
+          setDiagnostics(overview.diagnostics || null);
+          setPatchesOverview(overview.patches || null);
+          setUpdateAvailable(
+            typeof overview.update_available === 'boolean'
+              ? overview.update_available
+              : updateAvailableLabel(overview.versions) === 'да',
+          );
+          versionFailRef.current = 0;
+          setVersionError(false);
+        }
+      } catch {
+        versionFailRef.current += 1;
+        if (!stopped && versionFailRef.current >= 2) setVersionError(true);
       }
-      const ua = typeof overview.update_available === 'boolean'
-        ? overview.update_available
-        : updateAvailableLabel(overview.versions) === 'да';
-      setVersions(overview.versions);
-      setDiagnostics(overview.diagnostics || null);
-      setPatchesOverview(overview.patches || null);
-      setUpdateAvailable(ua);
-      session.set(OVERVIEW_CACHE_KEY, JSON.stringify({
-        versions: overview.versions,
-        diagnostics: overview.diagnostics || null,
-        patches: overview.patches || null,
-        updateAvailable: ua,
-        savedAt: Date.now(),
-      } satisfies OverviewCache));
-      versionFailRef.current = 0;
-      setVersionError(false);
-      setVersionErrorDetail('');
-    } catch (err) {
-      versionFailRef.current += 1;
-      if (versionFailRef.current >= 2) {
-        setVersionError(true);
-        setVersionErrorDetail(err instanceof Error ? err.message : 'overview unavailable');
-      }
+      if (!stopped) timer = window.setTimeout(poll, 5000);
     }
-  }, []);
-  useEffect(() => {
-    if (visible) void refreshOverview();
-  }, [visible, refreshOverview]);
+    void poll();
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [visible]);
   const [busy, setBusy] = useState(false);
-  const [history, setHistory] = useState<UpdateHistoryRecord[]>(() => {
-    const h = readCache<UpdateHistoryRecord[]>(HISTORY_CACHE_KEY);
-    return Array.isArray(h) ? h : [];
-  });
+  const [history, setHistory] = useState<UpdateHistoryRecord[]>([]);
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [activity, setActivity] = useState('');
   const [error, setError] = useState('');
-  const [networkError, setNetworkError] = useState(false);
-  const [lastRun, setLastRun] = useState<LastRun | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -185,10 +127,8 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
     try {
       const result = await callUpdate('/api/updates/state');
       setJournal(result.journal || null);
-      session.set(JOURNAL_CACHE_KEY, JSON.stringify(result.journal || null));
       setLoaded(true);
     } catch (e: any) {
-      setNetworkError(isNetworkFailure(e));
       setError(e?.message || 'Не удалось получить состояние Update Manager');
     }
   }, []);
@@ -197,10 +137,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
     try {
       const r = await fetch('/api/updates/history');
       const data = (await r.json()) as UpdateHistoryResponse;
-      if (r.ok && Array.isArray(data.history)) {
-        setHistory(data.history);
-        session.set(HISTORY_CACHE_KEY, JSON.stringify(data.history));
-      }
+      if (r.ok && Array.isArray(data.history)) setHistory(data.history);
     } catch { /* old server or restart; keep existing records */ }
   }, []);
   useEffect(() => { if (visible && !running.current && !restarting && incomingRequest === consumedRequest.current) { void refresh(); void refreshHistory(); } }, [visible, refresh, refreshHistory]);
@@ -221,7 +158,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
       } catch { /* restart or old server */ }
     };
     void poll();
-    const timer = window.setInterval(poll, 800);
+    const timer = window.setInterval(poll, 1200);
     return () => { active = false; window.clearInterval(timer); };
   }, [busy, restarting, journal?.state, refresh]);
 
@@ -233,8 +170,6 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
     setProgress(null);
     setActivity(operationActivityLabel(path));
     setError('');
-    setNetworkError(false);
-    setLastRun({ path, operationId, manualConfirmation });
     try {
       const result = await callUpdate(path, operationId, manualConfirmation);
       setJournal(result.plan || result.journal || null);
@@ -246,13 +181,11 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
       }
     } catch (e: any) {
       await refresh();
-      setNetworkError(isNetworkFailure(e));
       setError(e?.message || 'Операция обновления завершилась ошибкой');
     } finally {
       running.current = false;
       setBusy(false);
       void refreshHistory();
-      void refreshOverview();
     }
   };
 
@@ -262,16 +195,9 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
     if (!running.current && !restarting) void run('/api/updates/incoming');
   }, [incomingRequest]);
 
-  const retry = async () => {
-    if (!lastRun || running.current || restarting) return;
-    await run(lastRun.path, lastRun.operationId, lastRun.manualConfirmation);
-  };
-  const canRetry = !!lastRun;
-
   const live = busy ? (progress?.id ? progress : null) : restarting ? (progress?.id ? progress : journal) : journal;
   const state = live?.state || 'IDLE';
-  const restartStuck = state === 'RESTART_REQUIRED' && !!live?.error;
-  const canCheck = loaded && (['IDLE', 'CHECKED', 'COMPLETED', 'FAILED'].includes(state) || restartStuck);
+  const canCheck = loaded && ['IDLE', 'CHECKED', 'COMPLETED', 'FAILED'].includes(state);
   const restart = async () => {
     if (running.current || restarting) return;
     restartId.current = journal?.id || null;
@@ -295,14 +221,6 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
         const data = (await response.json()) as UpdateStateResponse;
         if (cancelled) return;
         if (response.ok && restartId.current && data.journal?.id === restartId.current && data.journal?.state === 'COMPLETED') {
-          // автопроверка после рестарта: перезагружаем только если запущенная версия совпала с установленной
-          const rv = (data.journal as { running_version?: string; installed_version?: string })?.running_version;
-          const iv = (data.journal as { running_version?: string; installed_version?: string })?.installed_version;
-          if (rv && iv && rv !== iv) {
-            setRestarting(false);
-            setError(`после перезапуска запущено v${rv}, а установлено v${iv} — обновление не завершилось, проверьте watchdog`);
-            return;
-          }
           window.location.reload();
           return;
         }
@@ -313,9 +231,9 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
         setError('Перезапуск не подтверждён. Проверьте окно watchdog и обновите страницу.');
         return;
       }
-      timer = window.setTimeout(poll, 1000);
+      timer = window.setTimeout(poll, 1500);
     };
-    timer = window.setTimeout(poll, 1000);
+    timer = window.setTimeout(poll, 1500);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [restarting]);
   const latestReport = journal?.state === 'COMPLETED' ? journal : history.find(item => item.state === 'COMPLETED') || null;
@@ -325,11 +243,7 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
   const canApply = state === 'CHECKED' && (journal?.behind ?? 0) > 0 && !(journal?.blockers || []).length;
   const environmentRepair = state === 'UPDATE_NEEDS_REPAIR' && journal?.local_changes_restored === true;
   const canPrepare = state === 'CODE_UPDATED' || environmentRepair;
-  const canRecover = !environmentRepair && (['APPLYING', 'RECOVERY_REQUIRED', 'UPDATE_NEEDS_REPAIR', 'RESTORING', 'PREPARING'].includes(state) || restartStuck);
-  const recover = async () => {
-    if (!journal?.id) return;
-    await run('/api/updates/recover', journal.id);
-  };
+  const canRecover = !environmentRepair && ['APPLYING', 'RECOVERY_REQUIRED', 'UPDATE_NEEDS_REPAIR', 'RESTORING', 'PREPARING'].includes(state);
   // R-170/UPD-08: CHECKED + behind=0 (входящих обновлений нет) — шаг 2/3 не active, а pending
   const nothingToApply = state === 'CHECKED' && (journal?.behind ?? 0) === 0;
   const steps = updateSteps(state, nothingToApply);
@@ -344,10 +258,9 @@ export function useUpdateWizard({ visible, incomingRequest, onBusyChange, extern
   }, []);
 
   return {
-    journal, versions, updateAvailable, diagnostics, patchesOverview, versionError, versionErrorDetail,
-    busy, history, progress, activity, error, networkError, canRetry, retry, confirmed, setConfirmed, restarting, loaded, copyStatus,
+    journal, versions, updateAvailable, diagnostics, patchesOverview, versionError,
+    busy, history, progress, activity, error, confirmed, setConfirmed, restarting, loaded, copyStatus,
     live, state, canCheck, upToDate, localOnly, canApply, environmentRepair, canPrepare, canRecover,
-    recover,
     steps, latestReport, refresh, run, restart, copyReport,
   };
 }

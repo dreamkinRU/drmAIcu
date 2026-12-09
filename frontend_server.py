@@ -8,7 +8,7 @@ from pathlib import Path
 
 import requests
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, StreamingResponse, Response
+from fastapi.responses import StreamingResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
@@ -24,13 +24,6 @@ class SnapshotStaticFiles(StaticFiles):
 
     async def get_response(self, path: str, scope):
         response = await super().get_response(path, scope)
-        # SPA fallback: unknown GET route without file extension -> index.html (text/html),
-        # never a raw 404/XML page. /api/* and missing assets keep real 404.
-        if (response.status_code == 404 and scope.get("method") == "GET"
-                and not path.startswith("api/") and not Path(path).suffix):
-            index = Path(self.directory) / "index.html"
-            if index.is_file():
-                response = FileResponse(str(index), media_type="text/html")
         if response.headers.get("content-type", "").startswith("text/html"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -138,15 +131,7 @@ def create_app(directory, resync_source=None):
 
 
 if __name__ == "__main__":
-    import socket as _socket
     import uvicorn
-    # Pre-bind check: занятый 5173 (зомби) раньше ронял uvicorn с нечитаемой ошибкой проктора.
-    with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as _s:
-        try:
-            _s.bind(('127.0.0.1', 5173))
-        except OSError as exc:
-            logging.getLogger(__name__).error("PORT 5173 BUSY (%s) — другой экземпляр UI держит порт; выход." % exc)
-            raise SystemExit(2)
     # Per-process snapshot keeps the active UI available during rebuild; ResyncStaticFiles
     # hot-swaps to the freshly built dist/ once it is stable, so the panel picks up a new
     # UI after an update even if only the backend process was restarted.

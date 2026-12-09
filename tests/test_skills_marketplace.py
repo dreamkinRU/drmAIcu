@@ -291,9 +291,6 @@ def test_revoke_by_plain_name_and_not_found(env):
     import types as _t
     mod = _t.ModuleType('core.sandbox')
     mod.verify_package = lambda p: {'ok': True, 'reason': 'ok', 'hash': s['hash']}
-    # НЕ del sys.modules: повторный import пере-exec'ит пакет в новый объект модуля,
-    # и чужие monkeypatch.setattr(sb, 'POLICY_PATH', ...) перестают доставать load_policy.
-    old_sb = sys.modules.get('core.sandbox')
     sys.modules['core.sandbox'] = mod
     try:
         assert env.mp.install_package(src)['success'] is True
@@ -301,10 +298,7 @@ def test_revoke_by_plain_name_and_not_found(env):
         assert rv2['success'] is True and rv2['revoked'] == ['beta@1.0.0']
         assert env.mgr.get('beta') is None
     finally:
-        if old_sb is not None:
-            sys.modules['core.sandbox'] = old_sb
-        else:
-            del sys.modules['core.sandbox']
+        del sys.modules['core.sandbox']
 
 
 # --------------------------------------------------------------- e2e REST /api/skills/marketplace/*

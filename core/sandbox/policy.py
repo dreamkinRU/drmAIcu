@@ -15,8 +15,6 @@ DEFAULT_DATA = {
     'trusted_signers': [],
     'enforce': False,
     'workers': {},
-    'require_signature': False,
-    'signing_keys_path': '',
 }
 
 _LOOPBACK = {'localhost', '127.0.0.1', '::1', '0.0.0.0'}
@@ -51,9 +49,6 @@ class SandboxPolicy:
         self.network = sorted({str(x) for x in data.get('network') or []})
         self.files = sorted({str(x) for x in data.get('files') or []})
         self.trusted_signers = sorted({str(x) for x in data.get('trusted_signers') or []})
-        # 5.1 Stage 2 (SEC-007): require_signature=True — пакет без криптографической подписи отклоняется
-        self.require_signature = bool(data.get('require_signature'))
-        self.signing_keys_path = str(data.get('signing_keys_path') or '')
         self.enforce = bool(data.get('enforce'))
         workers = data.get('workers') or {}
         self.workers = {str(k): dict(v) for k, v in workers.items() if isinstance(v, dict)}
@@ -128,8 +123,6 @@ class SandboxPolicy:
             'network': list(self.network),
             'files': list(self.files),
             'trusted_signers': list(self.trusted_signers),
-            'require_signature': self.require_signature,
-            'signing_keys_path': self.signing_keys_path,
             'enforce': self.enforce,
             'workers': {k: dict(v) for k, v in self.workers.items()},
         }

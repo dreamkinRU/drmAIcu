@@ -2,7 +2,7 @@
 
 **Обязательная первая точка входа:** [ROADMAP_CONSOLIDATED.md](ROADMAP_CONSOLIDATED.md) (выполненные фазы — в [ROADMAP_ARCHIVE.md](ROADMAP_ARCHIVE.md)) — единый актуальный план разработки для каждого AI-агента и человека. Сначала прочитать ROADMAP_CONSOLIDATED и выбрать следующий ID задачи, затем этот HANDOFF и профильные контракты. Обновлять ROADMAP_CONSOLIDATED после каждого рабочего инкремента. Исторические заметки ниже не заменяют актуальную очередь.
 
-**Актуально для:** v5.0.0 Vision · 03.12.2026 · PR #10–#282 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
+**Актуально для:** v4.1.16 Vision · 03.12.2026 · PR #10–#282 (включая draft PR #99 — lane2, issue #96) смержены · исторические правила и ограничения передачи работы.
 
 **Изменение политики (решение заказчика, 26.11.2026):** repos.sync — auto, Sync выполняется одной кнопкой без подтверждения WRITE (allowlist AUTO_CONFIRMED_CAPABILITIES в core/plugins/api.py); остальные WRITE — по-прежнему confirm.
 
@@ -55,7 +55,7 @@
 
 - Полный запуск: `launcher.bat` (watchdog: Python Core на :8080 + Vite dev на :5173 + браузер). Только бэкенд: `python main.py`.
 - Тесты бэкенда: `python -m pytest tests -q` (на 3.17.0 — 335 passed, 1 skipped).
-- Фронтенд: `npx tsc --noEmit` (typecheck), `npm run build` (сборка). CI гоняет pytest на windows-latest (ubuntu-раннеры отключены) + typecheck/build — см. `.github/workflows/ci.yml`.
+- Фронтенд: `npx tsc --noEmit` (typecheck), `npm run build` (сборка). CI гоняет pytest на ubuntu-latest **и** windows-latest + typecheck/build — см. `.github/workflows/ci.yml`.
 - Версия в шапке UI приходит из `GET /api/version` (значение `version.py`); после обновления у заказчика **обязателен** `npm run build`, иначе он видит старую сборку.
 
 ## 3. Замороженные правила (НЕ НАРУШАТЬ)
@@ -182,9 +182,3 @@
 ```
 
 **Зачем это нужно:** при смене агента контекст теряется, и новый старт с нуля стоит wasted токенов и времени; пакет из 6 полей восстанавливает контекст за одно чтение.
-
-## P10 — специализация журналов (утверждено)
-
-- `docs/CHANGELOG.md` — изменения продукта для пользователя (по версиям);
-- `data/roadmap/journal.jsonl` (+ `docs/ROADMAP_JOURNAL.md`) — процесс: release/lane/decision, refs (issue/PR/R-ID);
-- `docs/HANDOFF.md` — только правила передачи работы между агентами.

@@ -738,101 +738,23 @@ export interface OpenPr {
   draft?: boolean;
 }
 
-export interface PrConflictHunk {
-  id: number;
-  /** Сторона main («ours» / current change). */
-  ours: string[];
-  /** Сторона PR («theirs» / incoming change). */
-  theirs: string[];
-}
-
-export interface PrConflictFile {
-  path: string;
-  hunks: PrConflictHunk[];
-}
-
-export interface PrConflictsResult {
-  success: boolean;
-  number?: number;
-  title?: string;
-  head?: string;
-  head_ref?: string;
-  base?: string;
-  files?: PrConflictFile[];
-  error?: string;
-  code?: string;
-}
-
-export type PrHunkChoice = 'ours' | 'theirs' | 'both';
-
-export interface PrHunkResolution {
-  id: number;
-  choice: PrHunkChoice;
-  text?: string;
-}
-
-export interface PrFileResolution {
-  path: string;
-  resolved: boolean;
-  hunks: PrHunkResolution[];
-}
-
-export interface ResolvePrResult {
-  success: boolean;
-  number?: number;
-  head?: string;
-  old_head?: string;
-  head_ref?: string;
-  pushed?: boolean;
-  files?: string[];
-  message?: string;
-  error?: string;
-  code?: string;
-}
-
 export interface MergedPr {
   number?: number;
   sha?: string;
   subject?: string;
-  /** merge-коммит является предком локального HEAD (реально применён локально, а не только на GitHub); null при ошибке проверки. */
-  applied?: boolean | null;
-  /** Дата merge-коммита (ISO), если удалось прочитать из git log. */
-  date?: string | null;
-}
-
-export interface BranchRow {
-  branch: string;
-  /** Коммитов в ветке вне origin/main. */
-  ahead?: number;
-  pr?: number | null;
-  pr_title?: string | null;
-  /** open | draft | merged | none */
-  status?: string;
 }
 
 export interface UpdateVersions {
   running?: string;
   installed?: string | null;
   cached_remote?: string | null;
-  /** Последний влитый PR по каждому ref (merge/squash); null — ручные коммиты, UI покажет #manual. */
-  last_pr?: { installed?: number | null; remote?: number | null } | null;
   frontend?: UpdateFrontendFacts;
   unpushed?: UnpushedCommits | null;
   /** Коммиты на origin/main, которых нет в локальном HEAD (HEAD..origin/main); null при ошибке. */
   behind?: UnpushedCommits | null;
   open_prs?: OpenPr[] | null;
-  /** Ошибка последнего получения open_prs (gh/API); null — ок. Показываем вместо молчаливого пустого списка. */
-  open_prs_error?: string | null;
-  /** Возраст кэша open_prs в секундах; null — кэша ещё нет. */
-  open_prs_age_sec?: number | null;
   merged_prs?: MergedPr[] | null;
-  /** Ветки origin (кроме main) со счётом коммитов вне main и привязкой к PR — «PR на ветках». */
-  branches?: BranchRow[] | null;
   dates?: UpdateVersionDates;
-  /** Некомиченные изменения (git status --porcelain); null при ошибке. */
-  dirty_count?: number | null;
-  /** Запущенный процесс backend. */
-  process?: { pid?: number } | null;
 }
 
 export interface UpdateJournalEvent {
@@ -854,7 +776,6 @@ export interface UpdateEnvStep {
 
 export interface UpdateChangeSummary {
   files?: string[];
-  diff_stat?: string;
   requirements_changed?: boolean;
   npm_lock_changed?: boolean;
   frontend_changed?: boolean;
@@ -3043,40 +2964,6 @@ export interface ProviderQuotaAudit {
   load_error?: string;
 }
 
-export interface ProviderQuotaRemaining {
-  provider: string;
-  tokens_hour?: number | null;
-  req_day?: number | null;
-  daily_cost_cap_usd?: number | null;
-  used_tokens_hour?: number;
-  used_req_day?: number;
-  used_cost_day_usd?: number;
-  free?: boolean;
-  hard_stopped?: boolean;
-  reason?: string;
-  limits?: { tokens_hour?: number | null; req_day?: number | null };
-  load_error?: string;
-}
-
-export interface ProviderAvailability {
-  id: string;
-  kind: string;
-  base_url?: string;
-  enabled?: boolean;
-  api_key_configured?: boolean;
-  quota?: { tokens_hour?: number | null; req_day?: number | null; free?: boolean } | null;
-  status?: string;
-  remaining?: ProviderQuotaRemaining | null;
-}
-
-export interface ProvidersAvailability {
-  success: boolean;
-  policy?: { allow_cloud?: boolean; no_cloud?: boolean | null };
-  cloud?: ProviderAvailability[];
-  local_engines?: { id: string; kind: string; binary?: boolean; base_url?: string }[];
-  error?: string;
-}
-
 export interface ProvidersQuotaAuditResponse {
   success: boolean;
   audit: ProviderQuotaAudit[];
@@ -3718,25 +3605,6 @@ export interface QuotaResetResponse {
 
 // lane51 R-179 (issue #200, §9.4): OBS-DASHBOARD — read-only GET /api/obs/summary (append-only)
 export type ObsSummaryStatus = 'OK' | 'DEGRADED' | 'UNAVAILABLE';
-
-export interface ObsAlert {
-  name: string;
-  metric: string;
-  op: string;
-  threshold: number;
-  value: number;
-  severity: 'info' | 'warn' | 'critical';
-}
-
-export interface ObsAlertsResponse {
-  success: boolean;
-  ok?: boolean;
-  active?: ObsAlert[];
-  checked?: number;
-  at?: number;
-  rules?: unknown[];
-  error?: string;
-}
 
 export interface ObsSummaryMetric {
   metric: string;

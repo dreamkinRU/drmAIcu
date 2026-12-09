@@ -8,7 +8,6 @@ DELETE /api/mcp/servers/{sid}/secrets/{key}, POST /api/mcp/tools/call (WRITE/CRI
 PUT /api/mcp/permissions, POST /api/mcp/rpc (streamable HTTP JSON-RPC, read-only tools). Все ответы {'success': ...}; секреты маскируются (SEC-02).
 """
 import json
-import os
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -20,34 +19,6 @@ from core.mcp.external import ExternalServerOps
 from core.mcp.server import McpServerCore
 from core.mcp.transports import MCP_PROTOCOL_VERSION
 from .shared import BASE, log
-from core.plugins.confirmations import ConfirmationManager, ConfirmationError
-
-_MCP_CM = None
-
-
-def _mcp_cm():
-    """Wave 18 (R-198): single-use confirmation tokens для деструктивного MCP restart (TTL 15 мин)."""
-    global _MCP_CM
-    if _MCP_CM is None:
-        _MCP_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'mcp', 'confirmations.json'))
-    return _MCP_CM
-
-
-def _require_token(body, operation, params):
-    if not isinstance(body, dict):
-        body = {}
-    token = body.get('confirmation_token')
-    cm = _mcp_cm()
-    if not token:
-        item = cm.create('api', operation, params, 'WRITE', 'default')
-        return None, JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': operation,
-                                    'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in'),
-                                    'params': params}, status_code=409)
-    try:
-        cm.consume(token, 'api', operation, 'WRITE', 'default', params)
-    except ConfirmationError as e:
-        return None, JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
-    return True, None
 
 router = APIRouter()
 
@@ -159,12 +130,8 @@ def s_mcp_server_delete(sid: str):
 
 
 @router.post('/api/mcp/servers/{sid}/restart')
-def s_mcp_server_restart(sid: str, payload: dict = {}):
-    """Lane13 MCP2 (R-078): restart соединения (перечитывает конфиг и секреты).
-    Wave 18 (R-198): деструктивно — single-use confirmation token."""
-    ok, err = _require_token(payload, 'mcp.server.restart', {'sid': str(sid)})
-    if err is not None:
-        return err
+def s_mcp_server_restart(sid: str):
+    """Lane13 MCP2 (R-078): restart соединения (перечитывает конфиг и секреты)."""
     try:
         r = get_mcp_manager().restart_server(sid)
     except McpTransportError as e:

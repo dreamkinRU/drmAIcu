@@ -17,37 +17,8 @@ from patch_engine import (
     preview_patch, read_text, rollback, safe_path, stats, test_apply,
 )
 from .shared import BASE, PATCH_DIR, ARCHIVE_DIR, RESTART_FLAG, log
-from core.plugins.confirmations import ConfirmationManager, ConfirmationError
 
 router = APIRouter()
-
-_PATCH_CM = None
-
-
-def _patch_cm():
-    """Wave 16 (R-194): single-use confirmation tokens для деструктивных patch-операций (TTL 15 мин)."""
-    global _PATCH_CM
-    if _PATCH_CM is None:
-        _PATCH_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'patches', 'confirmations.json'))
-    return _PATCH_CM
-
-
-def _require_token(body, operation, params):
-    """Без token → (None, 409 confirmation_required); валидный → (True, None); повтор/невалидный → (None, 403)."""
-    if not isinstance(body, dict):
-        body = {}
-    token = body.get('confirmation_token')
-    cm = _patch_cm()
-    if not token:
-        item = cm.create('api', operation, params, 'WRITE', 'default')
-        return None, JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': operation,
-                                    'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in'),
-                                    'params': params}, status_code=409)
-    try:
-        cm.consume(token, 'api', operation, 'WRITE', 'default', params)
-    except ConfirmationError as e:
-        return None, JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
-    return True, None
 
 
 @router.get('/api/patches/dump')
@@ -165,10 +136,6 @@ def s_ptest(payload: dict):
 
 @router.post('/api/patches/apply')
 def s_papply(payload: dict):
-    # Wave 16 (R-194): деструктивная операция — single-use confirmation token
-    ok, err = _require_token(payload, 'patches.apply', {'patch_id': str((payload or {}).get('patch_id', ''))})
-    if err is not None:
-        return err
     log('API apply: ' + str(payload.get('patch_id', 'unknown')), 'INFO')
     r = apply_patch(payload)
     # B72 FIX (P3-25): авто-рестарт после .py-патча — создаём restart.flag для launcher.bat
@@ -220,10 +187,7 @@ def s_verify_108():
 
 
 @router.post('/api/patches/rollback')
-def s_pback(payload: dict = {}):
-    ok, err = _require_token(payload, 'patches.rollback', {})
-    if err is not None:
-        return err
+def s_pback():
     return JSONResponse(rollback())
 
 
@@ -260,9 +224,6 @@ def s_parch(payload: dict):
 
 @router.post('/api/patches/delete')
 def s_pdel(payload: dict):
-    ok, err = _require_token(payload, 'patches.delete', {'filename': str((payload or {}).get('filename', ''))})
-    if err is not None:
-        return err
     f = payload.get('filename', '')
     if not _pe.is_patch_filename(f):
         return JSONResponse({'success': False, 'error': 'Подозрительное имя файла'})
@@ -278,9 +239,6 @@ def s_pdel(payload: dict):
 
 @router.post('/api/patches/apply-all')
 def s_pall(payload: dict = {}):
-    ok, err = _require_token(payload, 'patches.apply-all', {})
-    if err is not None:
-        return err
     res = []
     for p in list_patches():
         if p['is_applied'] or not p['has_content']:

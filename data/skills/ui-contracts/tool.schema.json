@@ -1,5 +1,0 @@
-{
-  "type": "object",
-  "additionalProperties": false,
-  "description": "Doc-only скилл: инструменты не требуются, правила — в skill.md"
-}
