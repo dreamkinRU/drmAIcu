@@ -147,24 +147,3 @@ REST: `POST /api/skills/import/preview`, `POST /api/skills/import`, `GET /api/sk
 Фиксы аудита R-067 в своих файлах (`core/skills/**` только; `core/plugins/**` и gateway в `agent_engine.py` не тронуты — туда только репорт): `GET /api/skills/capabilities` отдает нормализованный `level` (read/write/critical через `core.plugins.permissions.permission_level`), а не полную строку permission — см. §2.
 
 Тесты: `tests/test_skills_import_guard.py` (18): scan dir/zip + injection (extra/symlink/traversal/oversize/bad zip), manifest signed ok + tamper fail closed, sandbox unavailable → fail closed, review_token single-use/replay/mismatch, rev/revs в index.json, validate_installed ok + tamper, default READ для импортированных, e2e REST (origin-guard 403, preview→import→verify flow).
-
-## 9. Исполняемые гейты (gate: во frontmatter)
-
-Помимо инструкций для агента, скилл может объявить **исполняемый гейт** — машиночитаемые правила, которые раннер `scripts/skill_gate.py` исполняет над изменёнными файлами в pre-push и CI (fail-closed, exit 1):
-
-```
----
-name: ui-contracts
-gate:
-  - scope: [src/**/*.tsx]                        # glob изменённых файлов (поддерживается **)
-    checks: [i18n-only, testid-on-interactive, version-sync]
-    ci: frontend                                   # docs-only | frontend | full | all
----
-```
-
-- Валидация при load fail-closed (`core/skills/models.py::validate_gate`): невалидный `gate:` → скилл `valid: false`.
-- Раннер stdlib-only: `python scripts/skill_gate.py [--base origin/main...HEAD] [--skills a,b] [--report gate-report.json] [--all] [--json]`. Вывод: `GATE FAIL <skill> <check> <file>:<line>: <msg>` + JSON-отчёт.
-- Allowlist legacy-нарушений: `data/skills/<name>/gate-allowlist.txt`, строки `<check> <file>` (`*` — любой файл). Удаляй записи по мере рефакторинга.
-- Зарегистрированные checks: `i18n-only`, `testid-on-interactive`, `version-sync` (ui-contracts); `branch-not-main`, `clean-worktree`, `no-divergence` (repo-status, repo-level); `md-app-served-images` (images-inline).
-- pre-push (opt-in): `git config core.hooksPath .githooks` → `.githooks/pre-push` гоняет раннер перед push. CI: шаг `Skill gates` в job `engine` (`.github/workflows/ci.yml`) + артефакт `skill-gate-report-<mode>`.
-- Тесты: `tests/test_skill_gate.py` (временный git-репо в tmp_path).

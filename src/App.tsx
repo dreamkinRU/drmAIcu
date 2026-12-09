@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef } from 'react';
-import WarningIcon from './components/ui/WarningIcon';
 import { TabId } from './types';
 import { agentStore } from './utils/constants';
 import { storage, STORAGE_KEYS } from './utils/storage';
@@ -15,16 +14,12 @@ import { useProject } from './hooks/useProject';
 import Header from './components/layout/Header';
 import SideRail from './components/layout/SideRail';
 import SettingsModal from './components/layout/SettingsModal';
-import BuildToast from './components/ui/BuildToast';
 import Footer from './components/layout/Footer';
 import TabLayout from './components/layout/TabLayout';
 import { usePrefs } from './utils/prefs';
 import { footerHeightPx } from './utils/layout';
-import { canMergePr } from './components/tabs/updatePresentation';
-import { useVersionWatch, type VersionWatch } from './hooks/useVersionWatch';
-import { useNow } from './hooks/useNow';
+import { useVersionWatch } from './hooks/useVersionWatch';
 import { t } from './i18n';
-import { mergePrError } from './components/updates/mergeError';
 import ConsoleTab from './components/tabs/ConsoleTab';
 import PanelTab from './components/tabs/PanelTab';
 import ProjectTab from './components/tabs/ProjectTab';
@@ -49,51 +44,18 @@ import VibeTab from './components/tabs/VibeTab';
 import SandboxTab from './components/tabs/SandboxTab';
 import { usePlugins } from './hooks/usePlugins';
 import { useSkills } from './hooks/useSkills';
-import { restartSystem as restartSystemApi, loadAppVersionApi, callWithConfirmation } from './services/api';
-
-function UpdateAvailableToast({ watch, footerH, versionTag }: { watch: VersionWatch; footerH: number; versionTag: string | null }) {
-  const now = useNow(1000);
-  const checkFrac = watch.lastCheckAt ? Math.min(1, Math.max(0, (now - watch.lastCheckAt) / watch.pollIntervalMs)) : 0;
-  return (
-    <div className="fixed right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 }}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="text-sm font-bold text-amber-300">⬇ {t('toast.newVersion')}: v{watch.toastVersion}#{watch.versions?.last_pr?.remote ?? 'manual'}</div>
-        <button type="button" onClick={watch.dismissToast} className="text-gray-500 hover:text-white text-sm leading-none">✕</button>
-      </div>
-      <p className="text-xs text-gray-400">GitHub origin/main · {t('shell.actual')}: v{versionTag ?? '…'}. Обновление применяется только по вашей команде.</p>
-      <div className="flex justify-end gap-2">
-        <button type="button" onClick={watch.dismissToast} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
-          {t('toast.close')}
-        </button>
-        <button type="button" onClick={watch.openUpdates} data-testid="toast-open-updates" className="relative px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
-          <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" className="absolute -inset-[2px] w-[calc(100%+4px)] h-[calc(100%+4px)] pointer-events-none">
-            <rect x="1" y="1" width="98" height="98" rx="9" stroke="#fbbf24" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.round(checkFrac * 100)} 100`} />
-          </svg>
-          <span className="relative">{t('toast.openUpdates')}</span>
-        </button>
-      </div>
-    </div>
-  );
-}
+import { restartSystem as restartSystemApi, loadAppVersionApi } from './services/api';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    const saved = storage.get(STORAGE_KEYS.ACTIVE_TAB) as TabId | null;
-    if (!saved || saved === 'models') return 'console';
-    return saved;
-  });
   // === Хуки состояния ===
   const { logs, addLog, clearIssues } = useLogs();
   // Версия оболочки — из /api/version (единый источник version.py), без хардкода в UI.
   const [appVersion, setAppVersion] = useState<string | null>(null);
-  const [appVersionPr, setAppVersionPr] = useState<number | null>(null);
   const [incomingRequest, setIncomingRequest] = useState(0);
   const [incomingBusy, setIncomingBusy] = useState(false);
-  useEffect(() => { void loadAppVersionApi().then(r => { setAppVersion(r.version); setAppVersionPr(r.lastPr); }); }, []);
-  // v4.1.120#353 — версия + последний влитый PR; #manual если PR-номер не определился (ручные коммиты)
-  const versionTag = appVersion ? `${appVersion} #${appVersionPr ?? 'manual'}` : null;
-  const pluginCtl = usePlugins(activeTab === 'plugins');
-  const skillsCtl = useSkills(activeTab === 'skills');
+  useEffect(() => { void loadAppVersionApi().then(v => setAppVersion(v)); }, []);
+  const pluginCtl = usePlugins();
+  const skillsCtl = useSkills();
   const { codeIssues, fixCodeIssue, fixAll } = useCodeIssues();
   const {
     taskList, newTaskText, setNewTaskText,
@@ -129,14 +91,14 @@ export default function App() {
     ollamaUrl, setOllamaUrl, providers, setProviders,
     ollamaStatus, ollamaModels, ollamaProcesses,
     installedModels, newModelName, setNewModelName, isPulling, pullModel,
-  } = useOllama(activeTab === 'models');
+  } = useOllama();
   const {
     patches, patchStats, selectedPatch, patchPreview, applyingPatch,
     patchFilter, setPatchFilter, patchLog,
     previewPatch, applyPatch, rollbackLastPatch,
     archivePatch, deletePatch, applyAllPending,
     setSelectedPatch, setPatchPreview,
-  } = usePatches(addLog, activeTab === 'patches');
+  } = usePatches(addLog);
   const {
     projectFiles, projectStats, projectLoading,
     projectSearch, setProjectSearch,
@@ -159,6 +121,11 @@ export default function App() {
   } = useProject();
 
   // === Локальное состояние ===
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    const saved = storage.get(STORAGE_KEYS.ACTIVE_TAB) as TabId | null;
+    if (!saved || saved === 'models') return 'console';
+    return saved;
+  });
   const [restarting, setRestarting] = useState(false);
   const [restartError, setRestartError] = useState<string | null>(null);
   const [providerFilter, setProviderFilter] = useState<'all' | 'online' | 'offline'>('all');
@@ -166,12 +133,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const seenPatchFilesRef = useRef<Set<string>>(new Set());
   const returnTabRef = useRef<TabId | null>(null);
-  const versionWatch = useVersionWatch(setActiveTab, activeTab);
-  const prMergeFailed = !!(versionWatch.mergeResult && !versionWatch.mergeResult.success);
+  const versionWatch = useVersionWatch(setActiveTab);
   const prefs = usePrefs();
   const footerH = footerHeightPx(prefs.blocks);
   const activeAgentsCount = agents.filter(a => a.enabled).length;
-  const actionsCount = (patchStats?.pending || 0) + (versionWatch.updateAvailable ? 1 : 0) + (versionWatch.frontendStale ? 1 : 0);
+  const actionsCount = (patchStats?.pending || 0) + (versionWatch.updateAvailable ? 1 : 0);
 
   // === Эффекты ===
   useEffect(() => {
@@ -220,7 +186,7 @@ export default function App() {
     setRestarting(true);
     setRestartError(null);
     try {
-      const r = await callWithConfirmation((tok) => restartSystemApi(tok), 'Перезапустить систему?');
+      const r = await restartSystemApi();
       if (r && r.success === false) {
         setRestarting(false);
         setRestartError(r.error || 'Рестарт не выполнен');
@@ -264,21 +230,13 @@ export default function App() {
     <div className="min-h-screen bg-gray-950 text-white flex flex-col text-base">
       <Header
         activeTab={activeTab}
-        version={versionTag}
+        version={appVersion}
         remoteVersion={versionWatch.remoteVersion}
-        remotePr={versionWatch.versions?.last_pr?.remote ?? null}
-        openPrs={versionWatch.openPrs}
         updateAvailable={versionWatch.updateAvailable}
-        frontendStale={versionWatch.frontendStale}
-        onRebuildFrontend={() => void versionWatch.doRebuildFrontend()}
-        rebuildingFrontend={versionWatch.rebuildingFrontend}
-        rebuildResult={versionWatch.rebuildResult}
-        onSkipVersion={versionWatch.skipVersion}
         actionsCount={actionsCount}
         incomingBusy={incomingBusy}
         applyingPatch={applyingPatch}
         lastCheckAt={versionWatch.lastCheckAt}
-        checkIntervalMs={versionWatch.pollIntervalMs}
         setActiveTab={setActiveTab}
         onIncomingUpdate={() => { setActiveTab('updates'); setIncomingRequest(n => n + 1); }}
       />
@@ -519,7 +477,7 @@ export default function App() {
         )}
 
         <div hidden={activeTab !== 'updates'}>
-          <UpdateWizardTab appVersion={versionTag} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} skippedVersions={versionWatch.skippedVersions} onUnskipVersion={versionWatch.unskipVersion} sharedVersions={versionWatch.versions} onRefreshVersions={versionWatch.refreshNow} />
+          <UpdateWizardTab appVersion={appVersion} visible={activeTab === 'updates'} incomingRequest={incomingRequest} onBusyChange={setIncomingBusy} onOpenRepositories={() => setActiveTab('repositories')} patchLog={patchLog} lastVersionCheckAt={versionWatch.lastCheckAt} />
         </div>
 
         {activeTab === 'tasks' && (
@@ -597,14 +555,8 @@ export default function App() {
       {versionWatch.prToast && (
         <div className="fixed right-5 z-50 w-80 rounded-xl border border-emerald-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 + (versionWatch.toastVersion ? 190 : 0) }}>
           <div className="flex items-start justify-between gap-2">
-            <div className={`text-sm font-bold ${versionWatch.prToast.checks === 'green' ? 'text-emerald-300' : versionWatch.prToast.checks === 'red' ? 'text-red-300' : 'text-amber-300'}`}>
-              🔀 {versionWatch.prToast.checks === 'green' ? t('toast.prGreen') : versionWatch.prToast.checks === 'red' ? t('shell.prRed') : t('shell.prPending')} ·{' '}
-              <a
-                href={`https://github.com/dreamkinRU/drmAIcu/pull/${versionWatch.prToast.number}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:underline"
-              >#{versionWatch.prToast.number}</a>
+            <div className="text-sm font-bold text-emerald-300">
+              🔀 {t('toast.prGreen')} · #{versionWatch.prToast.number}
             </div>
             <button type="button" onClick={versionWatch.dismissPr} className="text-gray-500 hover:text-white text-sm leading-none">
               ✕
@@ -612,24 +564,11 @@ export default function App() {
           </div>
           <p className="text-xs text-gray-400 font-mono truncate" title={versionWatch.prToast.title}>{versionWatch.prToast.title}</p>
           {versionWatch.mergeResult && (
-            <p className={`text-xs font-mono break-all ${versionWatch.mergeResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
+            <p className={`text-xs font-mono ${versionWatch.mergeResult.success ? 'text-emerald-300' : 'text-red-300'}`}>
               {versionWatch.mergeResult.success
                 ? `✓ ${t('shell.mergedOk')} #${versionWatch.mergeResult.number} (${String(versionWatch.mergeResult.head || '').slice(0, 7)})`
-                : `✗ ${mergePrError(versionWatch.mergeResult)}`}
+                : `✗ ${versionWatch.mergeResult.error || t('shell.mergeFailed')}`}
             </p>
-          )}
-          {prMergeFailed && (
-            <div role="alert" data-testid="pr-merge-failed-box" className="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-amber-500/50 bg-amber-500/10 px-2.5 py-2">
-              <span className="text-[11px] font-bold text-amber-300"><WarningIcon /> {t('shell.mergeFailed')}</span>
-              <span className="flex items-center gap-1.5">
-                <button type="button" data-testid="pr-merge-later" onClick={versionWatch.dismissPr} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
-                  {t('toast.close')}
-                </button>
-                <button type="button" data-testid="pr-merge-fix" onClick={() => { versionWatch.dismissPr(); setActiveTab('repositories'); }} className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
-                  {t('toast.fix')}
-                </button>
-              </span>
-            </div>
           )}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={versionWatch.dismissPr} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
@@ -638,24 +577,30 @@ export default function App() {
             <button type="button" onClick={versionWatch.openUpdates} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
               {t('toast.details')}
             </button>
-            {prMergeFailed ? (
-              <button type="button" data-testid="pr-merge-retry" onClick={() => void versionWatch.doMergePr(versionWatch.prToast!.number)} disabled={versionWatch.merging} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30 disabled:opacity-50">
-                {versionWatch.merging ? '…' : t('updates.retry')}
-              </button>
-            ) : (
-              <button type="button" data-testid="pr-merge-btn" onClick={() => void versionWatch.doMergePr(versionWatch.prToast!.number)} disabled={versionWatch.merging || !canMergePr(versionWatch.prToast!.checks)} title={canMergePr(versionWatch.prToast!.checks) ? undefined : t('shell.prRed')} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50">
-                {versionWatch.merging ? '…' : `🔀 ${t('toast.mergePr')}`}
-              </button>
-            )}
+            <button type="button" onClick={() => void versionWatch.doMergePr(versionWatch.prToast!.number)} disabled={versionWatch.merging} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50">
+              {versionWatch.merging ? '…' : `🔀 ${t('toast.mergePr')}`}
+            </button>
           </div>
         </div>
       )}
 
       {versionWatch.toastVersion && (
-        <UpdateAvailableToast watch={versionWatch} footerH={footerH} versionTag={versionTag} />
+        <div className="fixed right-5 z-50 w-80 rounded-xl border border-amber-500/50 bg-gray-900/95 backdrop-blur-md p-4 shadow-2xl space-y-3" style={{ bottom: footerH + 24 }}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-sm font-bold text-amber-300">⬇ {t('toast.newVersion')}: v{versionWatch.toastVersion}</div>
+            <button type="button" onClick={versionWatch.dismissToast} className="text-gray-500 hover:text-white text-sm leading-none">✕</button>
+          </div>
+          <p className="text-xs text-gray-400">GitHub origin/main · {t('shell.actual')}: v{appVersion ?? '…'}. Обновление применяется только по вашей команде.</p>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={versionWatch.dismissToast} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-500">
+              {t('toast.close')}
+            </button>
+            <button type="button" onClick={versionWatch.openUpdates} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30">
+              {t('toast.openUpdates')}
+            </button>
+          </div>
+        </div>
       )}
-
-      <BuildToast />
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 

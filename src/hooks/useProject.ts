@@ -10,7 +10,6 @@ import {
   loadArchiveList,
   cleanupV2Scan,
   cleanupV2Apply,
-  callWithConfirmation,
   ProjectHistoryEntry,
   ArchiveFile,
 } from '../services/api';
@@ -82,7 +81,7 @@ export function useProject() {
     setCleanupV2Loading(true);
     setCleanupV2Notice(null);
     try {
-      const res = await callWithConfirmation((tok) => cleanupV2Apply(Array.from(cleanupV2Selected), tok), 'Очистить выбранные файлы (в архив)?');
+      const res = await cleanupV2Apply(Array.from(cleanupV2Selected));
       if (res.success) {
         setCleanupV2Notice(`🧹 Очищено: ${res.processed} файлов → ${res.archive_dir} (восстановимо из архива)${res.skipped.length ? `, пропущено: ${res.skipped.length}` : ''}`);
         await scanProject();
@@ -196,7 +195,7 @@ export function useProject() {
   };
 
   const rollbackLast = async () => {
-    const data = await callWithConfirmation((tok) => rollbackProjectAction(tok), 'Откатить последнее действие с проектом?');
+    const data = await rollbackProjectAction();
     if (data.success) {
       await scanProject();
       await loadHistory();

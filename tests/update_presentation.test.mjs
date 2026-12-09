@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel, canMergePr, formatMsk, formatDurationSec, stepTimings, checkCountdown, fmtVerPr } from '../src/components/tabs/updatePresentation.ts';
+import { cleanCommandOutput, updateStateLabel, hasNpmWarnings, formatFingerprint, frontendFactsLabel, patchesSummaryText, updateSteps, activeStepLabel, operationActivityLabel, blockerHint, formatBytes, formatDate, updateAvailableLabel, canMergePr, formatMsk, formatDurationSec, stepTimings, checkCountdown } from '../src/components/tabs/updatePresentation.ts';
 
 assert.equal(cleanCommandOutput('\x1b[32mPASS\x1b[0m\r\nnext'), 'PASS\nnext');
 assert.equal(cleanCommandOutput('\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\'), 'link');
@@ -21,8 +21,8 @@ assert.equal(formatFingerprint('xyz'), '—');
 assert.equal(formatFingerprint(null), '—');
 assert.equal(frontendFactsLabel(null), '—');
 assert.equal(frontendFactsLabel({built: false}), 'не собран');
-assert.equal(frontendFactsLabel({built: true, assets: 7, fingerprint: 'cd'.repeat(32)}), '7 ассетов · отпечаток sha256:' + 'cd'.repeat(6) + ' · сборка —');
-assert.equal(frontendFactsLabel({built: true, assets: 0, fingerprint: null}), '0 ассетов · отпечаток — · сборка —');
+assert.equal(frontendFactsLabel({built: true, assets: 7, fingerprint: 'cd'.repeat(32)}), '7 ассетов · отпечаток sha256:' + 'cd'.repeat(6) + ' · сборка — МСК');
+assert.equal(frontendFactsLabel({built: true, assets: 0, fingerprint: null}), '0 ассетов · отпечаток — · сборка — МСК');
 assert.equal(patchesSummaryText(null), 'PATCHMASTER недоступен');
 assert.equal(patchesSummaryText({available: false}), 'PATCHMASTER недоступен');
 assert.equal(patchesSummaryText({available: true, total: 5, applied: 2, pending: 3, locked: false, journal_pending: false}), 'всего 5 · применено 2 · ожидают 3 · блокировка: нет');
@@ -145,47 +145,3 @@ assert.equal(isUpdateAvailable({ installed: '4.1.15', cached_remote: '4.1.15', b
 assert.equal(isUpdateAvailable({ installed: '4.1.15', cached_remote: '4.1.15', behind: { count: 2, commits: [{ sha: 'abc' }] } }), true);
 assert.equal(isUpdateAvailable({ installed: '4.1.14', cached_remote: '4.1.15', behind: { count: 0 } }), true);
 console.log('isUpdateAvailable assertions passed');
-
-// семвер-сравнение: локально впереди (installed > cached_remote) — НЕ апдейт, никакого «даунгрейда»
-import { compareVersions, versionTuple } from '../src/components/tabs/updatePresentation.ts';
-import { isUpdateAvailable as isUpd } from '../src/components/tabs/updatePresentation.ts';
-assert.equal(compareVersions('4.1.24', '4.1.22'), 1);
-assert.equal(compareVersions('4.1.22', '4.1.24'), -1);
-assert.equal(compareVersions('4.1.24', '4.1.24'), 0);
-assert.equal(compareVersions('4.10.0', '4.9.9'), 1);
-assert.deepEqual(versionTuple('4.1.24'), [4, 1, 24]);
-assert.equal(versionTuple('4.1'), null);
-assert.equal(updateAvailableLabel({installed: '4.1.24', cached_remote: '4.1.22'}), 'нет');
-assert.equal(isUpd({installed: '4.1.24', cached_remote: '4.1.22'}), false);
-assert.equal(isUpd({installed: '4.1.22', cached_remote: '4.1.24'}), true);
-
-// journalStepLabel / mergedPrsFromCommits: понятные действия и влитые PR в журнале обновлений
-import { journalStepLabel, mergedPrsFromCommits } from '../src/components/tabs/updatePresentation.ts';
-assert.equal(journalStepLabel('merge'), 'Вливка изменений: fast-forward до origin/main');
-assert.equal(journalStepLabel('backup:stash'), 'Stash локальных изменений (git stash)');
-assert.equal(journalStepLabel('smoke:py_compile'), 'Smoke-проверка Python (py_compile)');
-assert.equal(journalStepLabel('frontend_build'), 'Сборка фронтенда (npm run build)');
-assert.equal(journalStepLabel('some_new_step'), 'some_new_step');
-assert.equal(journalStepLabel(undefined), '—');
-assert.equal(journalStepLabel(''), '—');
-assert.deepEqual(mergedPrsFromCommits(undefined), []);
-assert.deepEqual(mergedPrsFromCommits([{ sha: 'abc123', subject: 'fix: minor tweak' }]), []);
-assert.deepEqual(
-  mergedPrsFromCommits([
-    { sha: 'a8d8b0f1234567890', subject: 'Merge PR #307: perf(updates): ускорены опросы мастера' },
-    { sha: 'deadbeef', subject: 'chore(release): auto version 4.1.36' },
-  ]),
-  [{ number: 307, title: 'perf(updates): ускорены опросы мастера', sha: 'a8d8b0f12345' }],
-);
-assert.deepEqual(
-  mergedPrsFromCommits([{ subject: 'Merge pull request #42 from branch' }]),
-  [{ number: 42, title: 'from branch', sha: undefined }],
-);
-console.log('journalStepLabel/mergedPrsFromCommits assertions passed');
-
-assert.equal(fmtVerPr('4.1.120', 353), 'v4.1.120 #353');
-assert.equal(fmtVerPr('4.1.120', null), 'v4.1.120 #manual');
-assert.equal(fmtVerPr('4.1.120', undefined), 'v4.1.120 #manual');
-assert.equal(fmtVerPr(null, 353), '—');
-assert.equal(fmtVerPr(undefined, null), '—');
-console.log('fmtVerPr assertions passed');

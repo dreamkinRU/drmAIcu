@@ -1,12 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { Provider } from '../types';
-import { initialProviders } from '../utils/constants';
-import { getPrefs } from '../utils/prefs';
-import { usePoll } from '../utils/poll';
+import { initialProviders, POLL_INTERVALS } from '../utils/constants';
 import { checkOllama as checkOllamaApi, loadInstalledModels as loadInstalledModelsApi, pullModel as pullModelApi } from '../services/api';
 import { OllamaModel } from '../types';
 
-export function useOllama(enabled = true) {
+export function useOllama() {
   const [ollamaUrl, setOllamaUrl] = useState('http://localhost:11434');
   const [providers, setProviders] = useState<Provider[]>(initialProviders);
   const [ollamaStatus, setOllamaStatus] = useState<'checking' | 'online' | 'offline'>('checking');
@@ -20,11 +18,7 @@ export function useOllama(enabled = true) {
   // опрос создаёт новый массив и перерисовывает страницу без причины.
   const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-  const providersRef = useRef(providers);
-  providersRef.current = providers;
   const checkOllama = async () => {
-    // Poll only when the Ollama provider is enabled in settings.
-    if (providersRef.current.find(p => p.name === 'Ollama')?.enabled === false) return;
     const result = await checkOllamaApi(ollamaUrl);
     if (result.online) {
       setOllamaStatus(prev => (prev === 'online' ? prev : 'online'));
@@ -75,9 +69,13 @@ export function useOllama(enabled = true) {
   useEffect(() => {
     checkOllama();
     loadInstalledModels();
+    const ollamaInterval = setInterval(checkOllama, POLL_INTERVALS.OLLAMA);
+    const modelsInterval = setInterval(loadInstalledModels, POLL_INTERVALS.MODELS);
+    return () => {
+      clearInterval(ollamaInterval);
+      clearInterval(modelsInterval);
+    };
   }, [ollamaUrl]);
-  usePoll(() => { void checkOllama(); }, getPrefs().ollamaPollSec * 1000, enabled);
-  usePoll(() => { void loadInstalledModels(); }, getPrefs().modelsPollSec * 1000, enabled);
 
   const totalRam = ollamaProcesses.reduce((s, m) => s + m.size, 0);
   const totalVram = ollamaProcesses.reduce((s, m) => s + m.vram, 0);

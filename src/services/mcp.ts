@@ -208,13 +208,9 @@ export async function deleteMcpServer(id: string): Promise<{ success: boolean; e
   }
 }
 
-export async function restartMcpServer(id: string, confirmationToken?: string): Promise<{ success: boolean; state?: string; error?: string }> {
+export async function restartMcpServer(id: string): Promise<{ success: boolean; state?: string; error?: string }> {
   try {
-    const res = await fetch(`/api/mcp/servers/${encodeURIComponent(id)}/restart`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
-    });
+    const res = await fetch(`/api/mcp/servers/${encodeURIComponent(id)}/restart`, { method: 'POST' });
     return (await j(res)) ?? { success: false, error: 'no response' };
   } catch {
     return { success: false, error: 'network error' };

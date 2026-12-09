@@ -9,7 +9,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # CI-03 (R-029): nightly полный gate (full pytest suite + integration) на windows (ubuntu-раннеры отключены)
+    # CI-03 (R-029): nightly полный gate (full pytest suite + integration) на обеих OS
     - cron: '17 3 * * *'
   workflow_dispatch:
 
@@ -17,32 +17,20 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Windows-раннеры: консоль cp1252, любой print() с кириллицей падает (issue #368).
-# UTF-8 режим для всех python-шагов всех джобов (вместе с фиксом skill_gate.py в PR #370).
-env:
-  PYTHONUTF8: "1"
-  PYTHONIOENCODING: "utf-8"
-
 jobs:
   # CI-03 (R-029): path-filter. PR, меняющий только docs/**/*.md, не гоняет полный pytest-suite;
   # полный suite — в nightly (schedule выше) или по label `full-ci` на PR.
   change-scope:
     name: Change scope (CI-03 path-filter)
-    # Phase 2.3 (main-green): на прямом push в main тяжёлые джобы не нужны — там только main-health smoke
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.scope.outputs.mode }}
       docs_only: ${{ steps.scope.outputs.docs_only }}
       engine_matrix: ${{ steps.scope.outputs.engine_matrix }}
-      shard_total: ${{ steps.scope.outputs.shard_total }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - id: scope
         shell: bash
         run: |
@@ -72,161 +60,60 @@ jobs:
             fi
           fi
           if [[ "$LABELS" == *",full-ci,"* ]]; then MODE=full; fi
-          # 5.2 вариант C: changed-file селекция — если изменено мало файлов и подобраны тесты, режим targeted
-          if [ "$MODE" = "full" ] && [ -n "$FILES" ]; then
-            NFILES=$(echo "$FILES" | grep -c . || true)
-            if [ "$NFILES" -le 10 ]; then
-              SELECTED=$(echo "$FILES" | xargs python scripts/select_tests_for_files.py 2>/dev/null || true)
-              if [ -n "$SELECTED" ]; then
-                MODE=targeted
-                echo "targeted files: $SELECTED"
-              fi
-            fi
-          fi
-          if [ "$MODE" = "targeted" ]; then
-            echo "mode=targeted" >> "$GITHUB_OUTPUT"
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1],\"files\":[\"$SELECTED\"]}" >> "$GITHUB_OUTPUT"
-            echo "shard_total=1" >> "$GITHUB_OUTPUT"
-          elif [ "$MODE" = "full" ]; then
+          if [ "$MODE" = "full" ]; then
             echo "mode=full" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            # Шардинг по предвычисленным спискам файлов: каждый шард гоняет только свои
-            # test_*.py и не платит за full collection всего tests/ (было: --splits/--group).
-            python scripts/ci_shard_matrix.py >> "$GITHUB_OUTPUT"  # печатает engine_matrix + shard_total
+            echo "engine_matrix={\"os\":[\"ubuntu-latest\",\"windows-latest\"],\"shard\":[1,2,3,4,5,6,7,8,9,10]}" >> "$GITHUB_OUTPUT"
           elif [ "$MODE" = "frontend" ]; then
             echo "mode=frontend" >> "$GITHUB_OUTPUT"
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
-            echo "shard_total=1" >> "$GITHUB_OUTPUT"
+            echo "engine_matrix={\"os\":[\"ubuntu-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
           else
             echo "mode=docs-only" >> "$GITHUB_OUTPUT"
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
-            echo "engine_matrix={\"os\":[\"windows-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
-            echo "shard_total=1" >> "$GITHUB_OUTPUT"
+            echo "engine_matrix={\"os\":[\"ubuntu-latest\"],\"shard\":[1]}" >> "$GITHUB_OUTPUT"
           fi
           echo "CI-03 gate mode: $(grep '^mode=' "$GITHUB_OUTPUT" | cut -d= -f2)"
-
-  # CI-04: "площадка один раз" — deps ставятся один раз в .ci-pydeps и сохраняются в cache;
-  # все 10 шардов engine восстанавливают готовое дерево (cache-hit) вместо pip install (~30-60s на шард).
-  # Ключ кэша = hash(requirements.txt + ci-constraints.txt); фолбэк в шардах — обычный pip install при miss.
-  # 5.0.0 Stage 0: единый источник версии (version.py) — проверка синхронизации на каждом PR/push
-  version-sync:
-    name: Version sync (sync_version --check)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python scripts/sync_version.py --check
-      # 5.0.0 Stage 1: дрейф имен CI-джобов vs ruleset (провал = PR не мержить)
-      - run: python scripts/ci_ruleset_drift_audit.py --check
-      # Wave 14 (R-189): gate — новый mutating роут без confirmation token = fail (ratchet allowlist)
-      - run: python scripts/api_write_audit.py
-
-  # 5.1 Stage 5: честный статус реального OS-sandbox (UNAVAILABLE != PASS)
-  sandbox-runtime:
-    name: Sandbox runtime probe (platform status)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Probe sandbox runtime
-        shell: bash
-        run: python scripts/sandbox_runtime_probe.py
-      - name: Platform tests (real sandbox on Windows)
-        shell: bash
-        run: python -m pytest tests/test_5_1_stage5_platform.py tests/test_sandbox_windows.py -q
-
-  engine-env:
-    name: Prepare python deps (shared shard env)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/cache@v4
-        id: pydeps
-        with:
-          path: .ci-pydeps
-          key: pydeps-v1-${{ hashFiles('requirements.txt', 'ci-constraints.txt') }}-py312-win
-      - name: Install dependencies into .ci-pydeps (cache miss only)
-        if: steps.pydeps.outputs.cache-hit != 'true'
-        run: |
-          python -m pip install --only-binary=:all: --target .ci-pydeps -r requirements.txt -c ci-constraints.txt
-          python -m pip install --only-binary=:all: --target .ci-pydeps -c ci-constraints.txt pytest pyflakes
 
   engine:
     # Full suite разбит на 10 равномерных шарда (issue #241): windows-раннер присылает SIGINT ~через 5 минут,
     # целый suite не успевает — каждый шард (~148 из 1480 тестов) укладывается в лимит по времени.
-    name: Patch engine (pytest) — ${{ matrix.os }} — shard ${{ matrix.shard }}/${{ needs.change-scope.outputs.shard_total }} — ${{ needs.change-scope.outputs.mode }}
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-    needs: [change-scope, engine-env]
+    name: Patch engine (pytest) — ${{ matrix.os }} — shard ${{ matrix.shard }}/10 — ${{ needs.change-scope.outputs.mode }}
+    needs: change-scope
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.change-scope.outputs.engine_matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
-      # fetch-depth: 0 — иначе shallow HEAD и skill_gate no-divergence (origin/main...HEAD)
-      # считает всю историю main "чужой" и every shard падает с divergence.
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/cache/restore@v4
-        id: pydeps
-        with:
-          path: .ci-pydeps
-          key: pydeps-v1-${{ hashFiles('requirements.txt', 'ci-constraints.txt') }}-py312-win
-      - name: Point PYTHONPATH at prepared deps
-        shell: bash
-        run: echo "PYTHONPATH=${{ github.workspace }}/.ci-pydeps" >> "$GITHUB_ENV"
-      - name: Install dependencies (fallback on cache miss)
-        if: steps.pydeps.outputs.cache-hit != 'true'
+      - name: Install dependencies
         run: |
-          python -m pip install --only-binary=:all: --target .ci-pydeps -r requirements.txt -c ci-constraints.txt
-          python -m pip install --only-binary=:all: --target .ci-pydeps -c ci-constraints.txt pytest pyflakes
-      # Исполняемые гейты из data/skills/*/skill.md (gate: во frontmatter), fail-closed.
-      # base origin/main...HEAD; для push в main раннер сам fallback на HEAD~1 (пустой diff).
-      - name: Skill gates (scripts/skill_gate.py)
-        shell: bash
-        run: |
-          git fetch --no-tags origin main 2>/dev/null || true
-          python scripts/skill_gate.py --report gate-report.json
-      - name: Upload skill-gate report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: skill-gate-report-${{ needs.change-scope.outputs.mode }}
-          path: gate-report.json
-          if-no-files-found: ignore
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pyflakes pytest-split
       - name: Docs-only gate (docs/md-only PR, CI-03 path-filter)
         if: needs.change-scope.outputs.mode == 'docs-only'
         run: python -m pytest tests/test_docs_hygiene.py tests/test_docs_api.py -v
       - name: Frontend-only gate (src/-only PR, CI-03 path-filter)
         if: needs.change-scope.outputs.mode == 'frontend'
         run: python -m pytest tests/test_shell_layout_ui.py tests/test_agents_ui.py tests/test_failover_ui.py tests/test_sandbox_ui.py tests/test_docs_hygiene.py tests/test_docs_api.py tests/test_docs_version_sync.py tests/test_dod_audit.py -v
-      - name: Run tests (shard ${{ matrix.shard }}/${{ needs.change-scope.outputs.shard_total }} — precomputed file list)
-        if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && (needs.change-scope.outputs.mode == 'full' || needs.change-scope.outputs.mode == 'targeted')
-        run: python -m pytest ${{ matrix.files }} -v
+      - name: Run tests (full suite, shard ${{ matrix.shard }}/10)
+        if: needs.change-scope.outputs.mode == 'full'
+        run: python -m pytest tests -v --splits 10 --group ${{ matrix.shard }}
 
   # CI-02 (R-028): интеграционные/e2e API-тесты. Slim-deps без nicegui: сам тест собирает
   # FastAPI-приложение в fixtures и не импортирует main.py (см. tests/test_e2e_api.py).
   integration:
     name: Integration (pytest) — ${{ matrix.os }}
     needs: change-scope
-    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.change-scope.outputs.mode == 'full'
+    if: needs.change-scope.outputs.mode == 'full'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -236,18 +123,18 @@ jobs:
       - name: Install minimal API deps (no nicegui)
         run: |
           python -m pip install --upgrade pip
-          pip install -c ci-constraints.txt fastapi httpx pytest pyflakes ollama openai requests aiohttp
+          pip install fastapi httpx pytest pyflakes ollama openai requests aiohttp
       - name: Run integration/e2e tests
         run: python -m pytest tests/test_e2e_api.py tests/test_ci_gate.py -v
 
   # R-174 (lane54, issue #203): единый e2e-regression pack по всем доменам (tests/test_e2e_regression.py).
   # Slim-deps как у integration (без nicegui); fake-бэкенды внутри pack'а (mcp_fake_server, fake-UIA, tmp DRMAICU_BASE);
-  # fail-closed — без skip. Одна OS (windows), чтобы не удваивать время CI.
+  # fail-closed — без skip. Одна OS (ubuntu), чтобы не удваивать время CI.
   e2e-regression:
     name: E2E regression pack (R-174)
     needs: change-scope
-    if: (github.event_name != 'push' || github.ref != 'refs/heads/main') && needs.change-scope.outputs.mode == 'full'
-    runs-on: windows-latest
+    if: needs.change-scope.outputs.mode == 'full'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -256,60 +143,53 @@ jobs:
       - name: Install minimal API deps (no nicegui)
         run: |
           python -m pip install --upgrade pip
-          pip install -c ci-constraints.txt fastapi httpx pytest pyflakes ollama openai requests aiohttp
+          pip install fastapi httpx pytest pyflakes ollama openai requests aiohttp
       - name: Run e2e regression pack
         run: python -m pytest tests/test_e2e_regression.py -v
 
   # OPS-01 (R-030): smoke-скрипт на реальной Windows-машине. CI только парсит его (dry), без запуска.
   ops-smoke-parse:
     name: OPS-01 smoke script parse (no run)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - name: ASCII-only + no BOM check
         shell: pwsh
         run: |
-          $paths = Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'scripts') -Filter '*.ps1'
-          foreach ($path in $paths) {
-            $bytes = [System.IO.File]::ReadAllBytes($path.FullName)
-            if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
-              Write-Error "$($path.Name) must not have a BOM"
-              exit 1
-            }
-            $bad = @($bytes | Where-Object { $_ -gt 0x7F })
-            if ($bad.Count -gt 0) {
-              Write-Error ("$($path.Name) must be ASCII-only, found {0} non-ASCII bytes" -f $bad.Count)
-              exit 1
-            }
-            Write-Host ("ASCII-only, no BOM: OK ({0} bytes) - {1}" -f $bytes.Length, $path.Name)
+          $path = Join-Path $env:GITHUB_WORKSPACE 'scripts\smoke_windows.ps1'
+          $bytes = [System.IO.File]::ReadAllBytes($path)
+          if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            Write-Error 'smoke_windows.ps1 must not have a BOM'
+            exit 1
           }
+          $bad = @($bytes | Where-Object { $_ -gt 0x7F })
+          if ($bad.Count -gt 0) {
+            Write-Error ("smoke_windows.ps1 must be ASCII-only, found {0} non-ASCII bytes" -f $bad.Count)
+            exit 1
+          }
+          Write-Host ("ASCII-only, no BOM: OK ({0} bytes)" -f $bytes.Length)
       - name: Dry parse only (Parser::ParseFile, no execution)
         shell: pwsh
         run: |
-          $paths = Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE 'scripts') -Filter '*.ps1'
-          foreach ($path in $paths) {
-            $tokens = $null
-            $errors = $null
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile($path.FullName, [ref]$tokens, [ref]$errors)
-            if ($errors -and $errors.Count -gt 0) {
-              $errors | ForEach-Object { Write-Error ("{0} line {1}: {2}" -f $path.Name, $_.Extent.StartLineNumber, $_.Message) }
-              exit 1
-            }
-            Write-Host ("Parsed OK: {0} top-level statements - {1}" -f $ast.EndBlock.Statements.Count, $path.Name)
+          $path = Join-Path $env:GITHUB_WORKSPACE 'scripts\smoke_windows.ps1'
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error ("line {0}: {1}" -f $_.Extent.StartLineNumber, $_.Message) }
+            exit 1
           }
+          Write-Host ("Parsed OK: {0} top-level statements" -f $ast.EndBlock.Statements.Count)
 
   frontend:
     name: Frontend (typecheck + build)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22.18.0'
           cache: npm
-          cache-dependency-path: package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Frontend regression tests
@@ -318,40 +198,3 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
-
-  pr-anchor-audit:
-    name: PR anchor audit (data-testid / i18n keys)
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Fetch base
-        run: git fetch origin ${{ github.base_ref }} --depth=1
-      - name: Check anchors
-        run: python scripts/check_pr_anchors.py origin/${{ github.base_ref }}
-
-  # Phase 2.3 (main-green signal): прямой push в main — лёгкий smoke вместо полных шардов.
-  # Раньше все тяжёлые джобы падали на гейте branch-not-main (прямой push запрещён by design),
-  # сжигая минуты раннера и делая красный badge на main бессмысленным. Теперь push в main = зелёный smoke.
-  main-health:
-    name: Main health (push smoke)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Deps (smoke only)
-        run: python -m pip install "--only-binary=:all:" -c ci-constraints.txt pytest pyflakes
-      - name: Skill gates (file-only; repo-status/branch-not-main на main-push by design)
-        run: python scripts/skill_gate.py --skills ui-contracts
-      - name: Smoke tests
-        run: python -m pytest tests/test_docs_hygiene.py tests/test_shell_layout_ui.py tests/test_docs_version_sync.py tests/test_ci_gate.py -v

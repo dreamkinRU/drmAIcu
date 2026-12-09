@@ -18,12 +18,9 @@ correlation ID — из X-Correlation-ID.
 import base64
 import binascii
 
-import os
-
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from .shared import BASE
 from core import obs as _obs
 from core.voice import asr as _asr
 from core.voice import channel as _channel
@@ -36,36 +33,6 @@ from core.voice import vad as _vad
 from .shared import GuardRejected, check_local_browser_request
 
 router = APIRouter()
-
-_VOICE_CM = None
-
-
-def _voice_cm():
-    """Wave 19: single-use confirmation tokens (TTL 15 мин)."""
-    global _VOICE_CM
-    if _VOICE_CM is None:
-        from core.plugins.confirmations import ConfirmationManager
-        _VOICE_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'voice', 'confirmations.json'))
-    return _VOICE_CM
-
-
-def _require_token(body, operation, params):
-    from core.plugins.confirmations import ConfirmationError
-    if not isinstance(body, dict):
-        body = {}
-    token = body.get('confirmation_token')
-    cm = _voice_cm()
-    if not token:
-        item = cm.create('api', operation, params, 'WRITE', 'default')
-        return None, JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': operation,
-                                    'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in'),
-                                    'params': params}, status_code=409)
-    try:
-        cm.consume(token, 'api', operation, 'WRITE', 'default', params)
-    except ConfirmationError as e:
-        return None, JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
-    return True, None
-
 
 
 def _guard(request):
@@ -380,9 +347,6 @@ def s_voice_channel_reset(payload: dict, request: Request = None):
     blocked = _guard(request)
     if blocked is not None:
         return blocked
-    ok, err = _require_token(payload, 'voice.channel.reset', {})
-    if err is not None:
-        return err
     cid = _cid(request)
     st = _channel.get_channel().reset()
     _obs.emit('api.voice.channel_reset', 'channel reset via api', correlation_id=cid)
@@ -395,9 +359,6 @@ def s_voice_cloud_consent(payload: dict, request: Request = None):
     blocked = _guard(request)
     if blocked is not None:
         return blocked
-    ok, err = _require_token(payload, 'voice.cloud-consent', {'enabled': bool((payload or {}).get('enabled'))})
-    if err is not None:
-        return err
     cid = _cid(request)
     enabled = bool(payload.get('enabled'))
     note = str(payload.get('note') or '')[:500]

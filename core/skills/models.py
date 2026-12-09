@@ -31,29 +31,15 @@ CAPABILITY_ID_RE = re.compile(r'^[a-z][a-z0-9_-]*\.[a-z0-9_.]+$')
 
 # SKILL-02 contract v2 (R-074, lane12, issue #127): доп. ключи contract/access; capabilities —
 # список строк (v1) И/ИЛИ mapping-entries {target, access} (v2, block-список).
-FRONTMATTER_KEYS = ('name', 'version', 'description', 'author', 'contract', 'access', 'capabilities', 'gate')
+FRONTMATTER_KEYS = ('name', 'version', 'description', 'author', 'contract', 'access', 'capabilities')
 
 CAP_ENTRY_KEYS = ('target', 'access')
-
-# Исполняемые гейты (gate:) — map-entries вида `- scope: [...]` / `- checks: [...]` / `- ci: frontend`.
-GATE_ENTRY_KEYS = ('scope', 'checks', 'ci')
-GATE_CI_MODES = ('docs-only', 'frontend', 'full', 'all')
-RP_GATE_CHECK = re.compile(r'^[a-z][a-z0-9-]*$')
-RP_GLOB = re.compile(r'^[A-Za-z0-9_./*?\[\]-]+$')
 
 MAX_DESCRIPTION_LEN = 2000
 MAX_AUTHOR_LEN = 200
 MAX_CAPABILITIES = 32
 
 _KV_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*):(.*)$')
-
-
-def _parse_inline_list(rest):
-    """'[a, b]' -> ['a','b']; иначе None."""
-    if rest.startswith('[') and rest.endswith(']'):
-        inner = rest[1:-1].strip()
-        return [v.strip().strip('"\'') for v in inner.split(',')] if inner else []
-    return None
 
 
 def parse_frontmatter(text):
@@ -112,8 +98,7 @@ def parse_frontmatter(text):
         if rest == '':
             vals = []
             cur_map = None
-            allow_map = key in ('capabilities', 'gate')
-            entry_keys = CAP_ENTRY_KEYS if key == 'capabilities' else (GATE_ENTRY_KEYS if key == 'gate' else ())
+            allow_map = (key == 'capabilities')
             j = i + 1
             while j < n:
                 l2 = lines[j]
@@ -129,10 +114,8 @@ def parse_frontmatter(text):
                 if s2.startswith('- '):
                     item = s2[2:].strip()
                     m2 = _KV_RE.match(item) if allow_map else None
-                    if m2 and m2.group(1) in entry_keys:
-                        v2 = m2.group(2).strip().strip('"\'')
-                        lst = _parse_inline_list(v2)
-                        cur_map = {m2.group(1): lst if lst is not None else v2}
+                    if m2 and m2.group(1) in CAP_ENTRY_KEYS:
+                        cur_map = {m2.group(1): m2.group(2).strip().strip('"\'')}
                         vals.append(cur_map)
                     else:
                         cur_map = None
@@ -141,10 +124,8 @@ def parse_frontmatter(text):
                     continue
                 if l2[0] in (' ', '\t'):
                     m2 = _KV_RE.match(s2) if (allow_map and cur_map is not None) else None
-                    if m2 and m2.group(1) in entry_keys and m2.group(1) not in cur_map:
-                        v2 = m2.group(2).strip().strip('"\'')
-                        lst = _parse_inline_list(v2)
-                        cur_map[m2.group(1)] = lst if lst is not None else v2
+                    if m2 and m2.group(1) in CAP_ENTRY_KEYS and m2.group(1) not in cur_map:
+                        cur_map[m2.group(1)] = m2.group(2).strip().strip('"\'')
                         j += 1
                         continue
                     errors.append('frontmatter line %d: unexpected indentation in list: %r' % (j + 1, l2))
@@ -183,47 +164,17 @@ def dump_frontmatter(meta):
                     if isinstance(item, dict):
                         first = True
                         for k2, v2 in item.items():
-                            v2s = ('[%s]' % ', '.join(str(x) for x in v2)) if isinstance(v2, list) else str(v2)
                             if first:
-                                lines.append('  - %s: %s' % (k2, v2s))
+                                lines.append('  - %s: %s' % (k2, v2))
                                 first = False
                             else:
-                                lines.append('    %s: %s' % (k2, v2s))
+                                lines.append('    %s: %s' % (k2, v2))
                     else:
                         lines.append('  - %s' % item)
         else:
             lines.append('%s: %s' % (key, v))
     lines.append('---')
     return '\n'.join(lines)
-
-
-def validate_gate(gate):
-    """
-    Валидация секции gate: -> errors:list[str]. Fail-closed: невалидный gate роняет скилл при load.
-
-    gate — block-список map-entries: scope (непустой список glob), checks (непустой список id),
-    ci (опционально, один из GATE_CI_MODES).
-    """
-    errors = []
-    if not isinstance(gate, list) or not gate:
-        return ['gate must be a non-empty list of entries (scope/checks/ci)']
-    for idx, entry in enumerate(gate):
-        if not isinstance(entry, dict):
-            errors.append('gate entry %d: must be a mapping (scope/checks/ci)' % idx)
-            continue
-        for k in entry:
-            if k not in GATE_ENTRY_KEYS:
-                errors.append('gate entry %d: unknown key %r (allowed: %s)' % (idx, k, ', '.join(GATE_ENTRY_KEYS)))
-        scope = entry.get('scope')
-        if not isinstance(scope, list) or not scope or not all(isinstance(s, str) and RP_GLOB.match(s) for s in scope):
-            errors.append('gate entry %d: scope must be a non-empty list of glob patterns' % idx)
-        checks = entry.get('checks')
-        if not isinstance(checks, list) or not checks or not all(isinstance(c, str) and RP_GATE_CHECK.match(c) for c in checks):
-            errors.append('gate entry %d: checks must be a non-empty list of check ids ([a-z0-9-]+)' % idx)
-        ci = entry.get('ci')
-        if ci is not None and (not isinstance(ci, str) or ci not in GATE_CI_MODES):
-            errors.append('gate entry %d: ci must be one of %s' % (idx, ', '.join(GATE_CI_MODES)))
-    return errors
 
 
 def validate_meta(meta, dir_name=None):
@@ -295,7 +246,6 @@ class SkillRecord:
     loaded_at: str = ''
     contract_version: str = SKILL_FORMAT_VERSION
     access: str = ''
-    gate: list = field(default_factory=list)
     # R-076 (lane14): True, если навык попал в data/skills через импорт пакета (запись в index.json) —
     # тогда default access минимальный (READ), а не резолвится из permission level gateway.
     imported: bool = False
@@ -313,7 +263,6 @@ class SkillRecord:
             'format_version': SKILL_FORMAT_VERSION,
             'contract_version': self.contract_version,
             'access': self.access or None,
-            'gate': list(self.gate),
             'valid': self.valid,
             'errors': list(self.errors),
             'capabilities': [c.public(self.name) for c in self.capabilities],

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Tooltip from '../ui/Tooltip';
 import { t } from '../../i18n';
-import { fetchMicPower, fetchMicLevel, setMicLevel } from '../../services/api';
+import { setMicPowerMuted, fetchMicPower } from '../../services/api';
 import { isMicMuted, setMicMuted, onMicMuteChange } from '../../utils/micMute';
-import { saveMicDiag } from '../../utils/micDiag';
 
 interface LiveMic {
   stream: MediaStream;
@@ -50,15 +49,8 @@ export default function MicBadge() {
   const [denied, setDenied] = useState<true | 'nodevice' | false>(false);
   const [level, setLevel] = useState(0);
   const [muted, setMuted] = useState(() => isMicMuted());
-  const [micLevel, setMicLevelState] = useState(100);
-  const lastLevelRef = useRef(100);
   const [sysErr, setSysErr] = useState('');
-  const [admin, setAdmin] = useState<boolean | null>(null);
-  const [lastCode, setLastCode] = useState('');
-  const [hover, setHover] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const liveRef = useRef<LiveMic | null>(null);
-  const barRef = useRef<HTMLSpanElement>(null);
 
   const stopAll = useCallback(() => {
     const live = liveRef.current;
@@ -145,15 +137,6 @@ export default function MicBadge() {
     };
   }, [start, stopAll]);
 
-  useEffect(() => {
-    void fetchMicLevel().then(v => {
-      if (v !== null) {
-        setMicLevelState(v);
-        if (v > 0) lastLevelRef.current = v;
-      }
-    });
-  }, []);
-
   useEffect(() => onMicMuteChange((m) => {
     setMuted(m);
     if (m) stopAll();
@@ -163,10 +146,7 @@ export default function MicBadge() {
     let cancelled = false;
     const poll = async () => {
       const st = await fetchMicPower();
-      if (cancelled || !st || !st.supported) return;
-      if (typeof st.admin === 'boolean') setAdmin(st.admin);
-      saveMicDiag({ power: st as unknown as Record<string, unknown> });
-      if (typeof st.muted !== 'boolean') return;
+      if (cancelled || !st || !st.supported || typeof st.muted !== 'boolean') return;
       const local = isMicMuted();
       if (st.muted && !local) {
         setMicMuted(true);
@@ -178,7 +158,7 @@ export default function MicBadge() {
       }
     };
     void poll();
-    const id = window.setInterval(() => { if (!document.hidden) void poll(); }, 5000);
+    const id = window.setInterval(() => { void poll(); }, 5000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -186,55 +166,25 @@ export default function MicBadge() {
   }, [stopAll]);
 
   const pct = Math.round(level * 100);
-  const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : micLevel === 0 ? t('shell.micMuted') : t('shell.micOff');
-  const adminLabel = admin === null ? t('shell.micAdminUnknown') : admin ? t('shell.micAdminYes') : t('shell.micAdminNo');
-  const statusLine = `${adminLabel} · ${t('shell.micLastCode')}: ${lastCode || '—'}`;
-  const applyLevel = async (lv: number) => {
-    const v = Math.max(0, Math.min(100, Math.round(lv)));
-    setMicLevelState(v);
-    if (v > 0) lastLevelRef.current = v;
-    setLastCode('level=' + v);
-    void setMicLevel(v);
-    if (v === 0) {
+  const tooltip = denied === 'nodevice' ? t('shell.micNoDevice') : denied ? t('shell.micDenied') : on ? t('shell.micOn') : muted ? t('shell.micMuted') : t('shell.micOff');
+  const onToggle = async () => {
+    const willMute = !!liveRef.current;
+    const r = await setMicPowerMuted(willMute);
+    if (r && r.reboot_required) setSysErr(t('shell.micReboot'));
+    else if (r && !r.success) setSysErr(r.code || 'sys');
+    else if (r && r.code === 'privacy_only' && r.admin === false && willMute === false) setSysErr(t('shell.micNeedsAdmin'));
+    else setSysErr('');
+    setMicMuted(willMute);
+    if (willMute) {
       stopAll();
-    } else if (!liveRef.current) {
+    } else {
       void start();
     }
   };
-
-  // Клик по иконке — НЕ системный mute (диспетчер устройств не трогаем), а уровень = 0.
-  const onToggle = () => {
-    void applyLevel(0);
-  };
-  // Вне hover полоса показывает реальный уровень, который слышит микрофон прямо сейчас;
-  // при hover полоса становится регулятором Уровня (заполнение 0..текущий уровень, можно тянуть).
-  const liveFill = on && micLevel > 0 ? Math.max(8, pct) : 0;
-  const fillW = hover ? micLevel : liveFill;
-  const barLevelFromEvent = (e: React.PointerEvent): number => {
-    const el = barRef.current;
-    if (!el) return micLevel;
-    const r = el.getBoundingClientRect();
-    if (r.width <= 0) return micLevel;
-    return Math.max(0, Math.min(100, Math.round(((e.clientX - r.left) / r.width) * 100)));
-  };
-  const onBarPointerDown = (e: React.PointerEvent) => {
-    if (!hover) return;
-    setDragging(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
-    void applyLevel(barLevelFromEvent(e));
-  };
-  const onBarPointerMove = (e: React.PointerEvent) => {
-    if (!dragging) return;
-    void applyLevel(barLevelFromEvent(e));
-  };
-  const onBarPointerUp = (e: React.PointerEvent) => {
-    setDragging(false);
-    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { void 0; }
-  };
+  const fillW = on ? Math.max(8, pct) : 0;
 
   return (
-    <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => { setHover(false); setDragging(false); }}>
-    <Tooltip text={`${tooltip} · ${hover ? t('shell.micLevel').replace('{p}', String(micLevel)) : t('shell.micLive').replace('{p}', String(pct))}${sysErr ? ` [${sysErr}]` : ''} · ${statusLine}`} position="bottom">
+    <Tooltip text={`${tooltip} · ${pct}%${sysErr ? ` [${sysErr}]` : ''}`} position="bottom">
       <button
         type="button"
         onClick={onToggle}
@@ -242,7 +192,7 @@ export default function MicBadge() {
         aria-label={t('shell.mic')}
         className="flex items-center gap-1.5 w-[120px] h-6 px-2 rounded-md bg-[#0b0f19] select-none"
       >
-        {on && micLevel > 0 ? (
+        {on ? (
           <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
             <rect x="9" y="2.5" width="6" height="11" rx="3" />
             <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" />
@@ -253,27 +203,19 @@ export default function MicBadge() {
             <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M3.5 3.5l17 17" />
           </svg>
         )}
-        <span
-          ref={barRef}
-          className={`relative flex-1 h-1.5 rounded-full overflow-visible ${hover ? 'cursor-pointer' : ''}`}
-          data-testid="mic-level-slider"
-          role={hover ? 'slider' : undefined}
-          aria-hidden={!hover}
-          aria-label={t('shell.micSliderLabel')}
-          aria-valuemin={hover ? 0 : undefined}
-          aria-valuemax={hover ? 100 : undefined}
-          aria-valuenow={hover ? micLevel : undefined}
-          onPointerDown={onBarPointerDown}
-          onPointerMove={onBarPointerMove}
-          onPointerUp={onBarPointerUp}
-        >
+        <span className="relative flex-1 h-1.5 rounded-full overflow-visible" aria-hidden="true">
           <span
-            className={`absolute inset-y-0 left-0 rounded-full ${fillW === 0 ? 'bg-gray-600' : 'bg-[#22c55e]'}`}
+            className="absolute inset-y-0 left-0 rounded-full bg-[#22c55e]"
             style={{ width: `${fillW}%` }}
           />
+          {on && fillW > 0 && (
+            <span
+              className="absolute top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#4ade80]"
+              style={{ left: `calc(${fillW}% - 3px)` }}
+            />
+          )}
         </span>
       </button>
     </Tooltip>
-    </div>
   );
 }

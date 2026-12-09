@@ -9,37 +9,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from guards import validate_url
-from .shared import BASE, CONFIG, GuardRejected, check_local_browser_request, load_cfg, rebuild_engine, get_engine
-from core.plugins.confirmations import ConfirmationManager, ConfirmationError
+from .shared import CONFIG, GuardRejected, check_local_browser_request, load_cfg, rebuild_engine, get_engine
 
 router = APIRouter()
-
-_MODELS_CM = None
-
-
-def _models_cm():
-    """Wave 18 (R-197): single-use confirmation tokens для деструктивных models-операций (TTL 15 мин)."""
-    global _MODELS_CM
-    if _MODELS_CM is None:
-        _MODELS_CM = ConfirmationManager(path=os.path.join(BASE, 'data', 'models', 'confirmations.json'))
-    return _MODELS_CM
-
-
-def _require_token(body, operation, params):
-    if not isinstance(body, dict):
-        body = {}
-    token = body.get('confirmation_token')
-    cm = _models_cm()
-    if not token:
-        item = cm.create('api', operation, params, 'WRITE', 'default')
-        return None, JSONResponse({'success': False, 'code': 'confirmation_required', 'operation': operation,
-                                    'confirmation_id': item.get('id'), 'ttl_sec': item.get('expires_in'),
-                                    'params': params}, status_code=409)
-    try:
-        cm.consume(token, 'api', operation, 'WRITE', 'default', params)
-    except ConfirmationError as e:
-        return None, JSONResponse({'success': False, 'code': 'confirmation_invalid', 'error': str(e)}, status_code=403)
-    return True, None
 
 
 def _record_provider_error(pid, status_code=None, headers=None, body=None, error=None, source='ping'):
@@ -328,8 +300,6 @@ def s_providers_availability():
             'id': pid, 'kind': 'cloud', 'base_url': p.get('base_url', ''),
             'enabled': enabled, 'api_key_configured': configured,
             'quota': rq.PROVIDER_LIMITS.get(pid), 'status': status,
-            # R-183: dynamic остаток free-tier (учтены x-ratelimit-* headers + локальные счётчики)
-            'remaining': rq.remaining(pid),
         })
     local = []
     binary_map = {'ollama': 'ollama', 'lmstudio': 'lmstudio', 'llamacpp': 'llama-server'}
@@ -478,10 +448,6 @@ def s_models_registry_upsert(payload: dict):
 
 @router.post('/api/models/registry/remove')
 def s_models_registry_remove(payload: dict):
-    ok, err = _require_token(payload, 'models.registry.remove',
-                             {'provider': str((payload or {}).get('provider') or ''), 'model': str((payload or {}).get('model') or '')})
-    if err is not None:
-        return err
     from core import model_registry as mr
     body = payload or {}
     res = mr.get_registry().remove(str(body.get('provider') or ''), str(body.get('model') or ''))
@@ -644,9 +610,6 @@ def s_models_manager_cancel(request: Request, payload: dict):
     g = _guard(request)
     if g:
         return g
-    ok, err = _require_token(payload, 'models.manager.cancel', {'job_id': str((payload or {}).get('job_id') or '')})
-    if err is not None:
-        return err
     from core.models import manager as mm
     res = mm.get_manager().cancel((payload or {}).get('job_id'))
     return JSONResponse({'success': bool(res.get('ok')), **res}, status_code=200 if res.get('ok') else 404)
@@ -658,10 +621,6 @@ def s_models_manager_delete(request: Request, payload: dict):
     g = _guard(request)
     if g:
         return g
-    ok, err = _require_token(payload, 'models.manager.delete',
-                             {'repo_id': str((payload or {}).get('repo_id') or ''), 'filename': str((payload or {}).get('filename') or '')})
-    if err is not None:
-        return err
     from core.models import manager as mm
     body = payload or {}
     res = mm.get_manager().delete(str(body.get('repo_id') or ''), str(body.get('filename') or ''))
@@ -716,17 +675,3 @@ def s_models_advisor_recommend(request: Request, payload: dict):
                        context_tokens=body.get('context_tokens') or va.DEFAULT_CONTEXT_TOKENS,
                        reserve_gb=body.get('reserve_gb'))
     return JSONResponse({'success': True, 'recommendation': res})
-
-
-@router.get('/api/providers/local-scan')
-def s_local_scan():
-    """Read-only: scan well-known local model dirs + probe local provider ports.
-
-    Диагностика «модели на диске есть, а панель их не видит»: панель опрашивает
-    только запущенные серверы, диск не сканировался. Этот эндпоинт возвращает
-    размеры/имена моделей по каталогам, env-переменные и статусы портов."""
-    try:
-        from core.providers.local_scan import diagnose
-        return JSONResponse(diagnose())
-    except Exception as e:
-        return JSONResponse({'success': False, 'error': str(e)[:300]})

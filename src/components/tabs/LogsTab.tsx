@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import { LogEntry } from '../../types';
-import MicDiagPanel from '../ui/MicDiagPanel';
-import WarningIcon from '../ui/WarningIcon';
 
 type LogFilter = 'all' | 'issues';
 
@@ -63,8 +61,6 @@ export default function LogsTab({ logs, onClearIssues }: LogsTabProps) {
         </div>
       </div>
 
-      <MicDiagPanel />
-
       <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-4 max-h-[70vh] overflow-y-auto">
         {shown.length === 0 ? (
           <div className="text-sm text-gray-500 py-6 text-center">
@@ -88,7 +84,7 @@ export default function LogsTab({ logs, onClearIssues }: LogsTabProps) {
                     : 'text-emerald-400'
                 }
               >
-                {entry.level === 'info' ? 'ℹ' : entry.level === 'warn' ? <WarningIcon /> : entry.level === 'error' ? '✕' : '✓'}
+                {entry.level === 'info' ? 'ℹ' : entry.level === 'warn' ? '⚠' : entry.level === 'error' ? '✕' : '✓'}
               </span>
               <div className="flex-1">
                 <span className="text-gray-300">{entry.message}</span>

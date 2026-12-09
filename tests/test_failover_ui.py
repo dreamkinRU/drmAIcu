@@ -76,10 +76,9 @@ def test_roadmap_consolidated_marks_r052_r053_done_and_journal_row():
         row = next((ln for ln in text.split('\n') if ln.startswith(f'#### {rid} ')), '')
         assert row, f'нет строки {rid} в архиве §5.2'
         assert 'DONE (lane4 FAILOVER, issue #109)' in row, f'{rid} не DONE: {row[:120]}'
-    text = _read('docs/ROADMAP_JOURNAL.md')  # P4 cutover: журнал (бывший §13) — в ROADMAP_JOURNAL.md
+    text = _read('docs/ROADMAP_CONSOLIDATED.md')
     assert '| LANE4-FAILOVER |' in text, '§13: нет строки LANE4-FAILOVER'
-    lane_row = next(l for l in text.split('\n') if l.startswith('| LANE4-FAILOVER |'))
-    assert 'DONE' in lane_row and 'issue #109' in lane_row.lower(), 'journal: LANE4-FAILOVER not DONE'
+    assert 'Реализация (lane4 FAILOVER, issue #109' in text, '§12.1: нет примечания о реализации'
 
 
 def test_changelog_has_lane4_section_crlf():

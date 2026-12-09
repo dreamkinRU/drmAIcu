@@ -1,5 +1,4 @@
-import { session } from '../utils/storage';
-import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult, UpdateVersions, MemoryExportResponse, MemoryForgetResponse, MemoryImportResponse, MemoryProfileWriteResponse, MemoryProfilesResponse, PrConflictsResult, PrFileResolution, ResolvePrResult, ProvidersAvailability } from '../types';
+import { Agent, AgentPipeline, CleanupV2ApplyResult, CleanupV2ScanResult, LogEntry, MDFile, OllamaModel, PatchInfo, ProjectFile, ProjectStats, ScreenFixBackendsResult, UpdateVersions, MemoryExportResponse, MemoryForgetResponse, MemoryImportResponse, MemoryProfileWriteResponse, MemoryProfilesResponse } from '../types';
 
 // ============================================================================
 // Агенты
@@ -16,101 +15,14 @@ export async function loadAgentsApi(): Promise<Agent[] | null> {
   }
 }
 
-export interface AppVersionInfo {
-  version: string | null;
-  lastPr: number | null;
-}
-
-export interface WaveStage {
-  id: number;
-  name: string;
-  status: 'done' | 'doing' | 'pending';
-}
-
-export interface WaveInfo {
-  wave: string;
-  branch: string;
-  pr: number | null;
-  stages: WaveStage[];
-  progress: { done: number; total: number };
-}
-
-export async function loadWavesApi(): Promise<WaveInfo[]> {
-  try {
-    const res = await fetch('/api/system/waves');
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data.waves) ? data.waves : [];
-  } catch {
-    return [];
-  }
-}
-
-export interface RunMetric {
-  mode: string;
-  provider: string;
-  model: string;
-  elapsed_sec: number;
-  ttft_sec: number;
-  tokens: number;
-  tps: number;
-  provenance: Record<string, unknown>;
-}
-
-export async function loadRunsApi(limit = 5): Promise<RunMetric[]> {
-  try {
-    const res = await fetch(`/api/agents/runs?limit=${limit}`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data.runs) ? data.runs : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function loadRunActiveApi(): Promise<boolean> {
-  try {
-    const res = await fetch('/api/agents/run/active');
-    if (!res.ok) return false;
-    const data = await res.json();
-    return data.active === true;
-  } catch {
-    return false;
-  }
-}
-
-export interface CancelRunResponse {
-  success: boolean;
-  code?: string;
-  cancelled?: boolean;
-  confirmation_id?: string;
-  error?: string;
-}
-
-export async function cancelRunApi(confirmationToken?: string): Promise<CancelRunResponse | null> {
-  try {
-    const res = await fetch('/api/agents/cancel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
-    });
-    const data = await res.json().catch(() => ({}));
-    return { success: res.ok && data.success === true, ...data };
-  } catch {
-    return null;
-  }
-}
-
-export async function loadAppVersionApi(): Promise<AppVersionInfo> {
+export async function loadAppVersionApi(): Promise<string | null> {
   try {
     const res = await fetch('/api/version');
-    if (!res.ok) return { version: null, lastPr: null };
+    if (!res.ok) return null;
     const data = await res.json();
-    const version = typeof data.version === 'string' && data.version ? data.version : null;
-    const lastPr = typeof data.last_pr === 'number' ? data.last_pr : null;
-    return { version, lastPr };
+    return typeof data.version === 'string' && data.version ? data.version : null;
   } catch {
-    return { version: null, lastPr: null };
+    return null;
   }
 }
 
@@ -529,8 +441,7 @@ export async function runAiTaskStream(
 
 export async function fetchBackendLogs(): Promise<LogEntry[]> {
   try {
-    const { getPrefs } = await import('../utils/prefs');
-    const res = await fetch('/api/logs?lines=' + getPrefs().logsTailLines);
+    const res = await fetch('/api/logs');
     if (!res.ok) return [];
     const data = await res.json();
     if (!data.logs) return [];
@@ -697,27 +608,7 @@ export async function previewPatch(patch: PatchInfo): Promise<any> {
   }
 }
 
-export interface ConfirmableResponse {
-  success: boolean;
-  code?: string;
-  confirmation_id?: string;
-  message?: string;
-  error?: string;
-}
-
-/** Wave 16 (R-194): confirmation flow — 409 confirmation_required → window.confirm → повтор с single-use token. */
-export async function callWithConfirmation<T extends ConfirmableResponse>(
-  fn: (token?: string) => Promise<T>,
-  confirmText: string,
-): Promise<T> {
-  let r = await fn();
-  if (!r.success && r.code === 'confirmation_required' && r.confirmation_id && window.confirm(confirmText)) {
-    r = await fn(r.confirmation_id);
-  }
-  return r;
-}
-
-export async function applyPatchApi(patch: PatchInfo, confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function applyPatchApi(patch: PatchInfo): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const rawOps = (patch as any).operations;
     const isMulti = patch.patch_type === 'multi' || (Array.isArray(rawOps) && rawOps.length > 0);
@@ -743,7 +634,7 @@ export async function applyPatchApi(patch: PatchInfo, confirmationToken?: string
     const res = await fetch('/api/patches/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, confirmation_token: confirmationToken || undefined }),
+      body: JSON.stringify(payload),
     });
     return await res.json();
   } catch {
@@ -751,13 +642,9 @@ export async function applyPatchApi(patch: PatchInfo, confirmationToken?: string
   }
 }
 
-export async function rollbackLastPatch(confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function rollbackLastPatch(): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
-    const res = await fetch('/api/patches/rollback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
-    });
+    const res = await fetch('/api/patches/rollback', { method: 'POST' });
     return await res.json();
   } catch {
     return { success: false, error: 'Ошибка сети' };
@@ -777,12 +664,12 @@ export async function archivePatchApi(filename: string): Promise<{ success: bool
   }
 }
 
-export async function deletePatchApi(filename: string, confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function deletePatchApi(filename: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const res = await fetch('/api/patches/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filename, confirmation_token: confirmationToken || undefined }),
+      body: JSON.stringify({ filename }),
     });
     return await res.json();
   } catch {
@@ -790,13 +677,9 @@ export async function deletePatchApi(filename: string, confirmationToken?: strin
   }
 }
 
-export async function applyAllPendingApi(confirmationToken?: string): Promise<{ success: boolean; results: Array<{ patch_id: string; success: boolean; error?: string }> }> {
+export async function applyAllPendingApi(): Promise<{ success: boolean; results: Array<{ patch_id: string; success: boolean; error?: string }> }> {
   try {
-    const res = await fetch('/api/patches/apply-all', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
-    });
+    const res = await fetch('/api/patches/apply-all', { method: 'POST' });
     return await res.json();
   } catch {
     return { success: false, results: [] };
@@ -821,21 +704,6 @@ export interface NetUsage {
   sent: number;
 }
 
-export interface DrmProcess {
-  pid: number;
-  name: string;
-  port: number | null;
-  uptime_seconds: number;
-  cpu_percent: number | null;
-  ram_mb: number | null;
-}
-
-export interface UiBuildState {
-  state: 'idle' | 'building' | 'done' | string;
-  started?: number | null;
-  finished?: number | null;
-}
-
 export interface SystemResources {
   ram_used_gb: number;
   ram_total_gb: number;
@@ -845,8 +713,6 @@ export interface SystemResources {
   disks?: DiskUsage[];
   net?: NetUsage | null;
   uptime_seconds?: number | null;
-  processes?: DrmProcess[];
-  ui_build?: UiBuildState | null;
 }
 
 export async function fetchSystemResources(): Promise<SystemResources | null> {
@@ -880,90 +746,17 @@ export async function pushMain(): Promise<PushMainResult | null> {
 export interface MergePrResult {
   success: boolean;
   merged?: boolean;
-  already_merged?: boolean;
-  applied?: boolean | null;
-  note?: string;
   pushed?: boolean;
   number?: number;
   head?: string;
   title?: string;
   error?: string;
   code?: string;
-  frontend_rebuilt?: boolean | null;
-  frontend_fingerprint?: string | null;
-  frontend_build_error?: string;
-  restart_required?: boolean;
-  change_summary?: {
-    python_changed?: boolean;
-    requirements_changed?: boolean;
-    npm_lock_changed?: boolean;
-    frontend_changed?: boolean;
-  } | null;
-  postmerge_error?: string;
 }
 
 export async function mergePr(number: number): Promise<MergePrResult | null> {
   try {
     const res = await fetch('/api/updates/merge-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchPrConflicts(number: number): Promise<PrConflictsResult | null> {
-  try {
-    const res = await fetch('/api/updates/pr-conflicts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-export async function resolvePrConflict(number: number, resolutions: PrFileResolution[], message?: string): Promise<ResolvePrResult | null> {
-  try {
-    const res = await fetch('/api/updates/resolve-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, resolutions, message }) });
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-export interface RetestPrResult {
-  success: boolean;
-  number?: number;
-  branch?: string;
-  rerun?: number;
-  runs_found?: number;
-  note?: string;
-  error?: string;
-  code?: string;
-}
-
-export async function retestPr(number: number): Promise<RetestPrResult | null> {
-  try {
-    const res = await fetch('/api/updates/retest-pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-export interface UpdatePrBranchResult {
-  success: boolean;
-  number?: number;
-  branch?: string;
-  rebased?: boolean;
-  rerun?: number;
-  runs_found?: number;
-  note?: string;
-  error?: string;
-  code?: string;
-}
-
-export async function updatePrBranch(number: number): Promise<UpdatePrBranchResult | null> {
-  try {
-    const res = await fetch('/api/updates/pr-update-branch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }) });
     return await res.json();
   } catch {
     return null;
@@ -1006,98 +799,25 @@ export async function setMicPowerMuted(muted: boolean): Promise<MicPowerState | 
   }
 }
 
-export async function fetchMicLevel(): Promise<number | null> {
-  try {
-    const res = await fetch('/api/system/mic-level', { cache: 'no-store' });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return typeof data?.level === 'number' ? data.level : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function setMicLevel(level: number): Promise<boolean> {
-  try {
-    const res = await fetch('/api/system/mic-level', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ level: Math.max(0, Math.min(100, Math.round(level))) }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
 export interface UpdateVersionsPayload {
   success: boolean;
   versions?: UpdateVersions;
 }
 
-export async function fetchProvidersAvailability(): Promise<ProvidersAvailability | null> {
+export async function fetchUpdateVersions(): Promise<UpdateVersions | null> {
   try {
-    const res = await fetch('/api/providers/availability', { cache: 'no-store' });
-    if (!res.ok) return null;
-    return (await res.json()) as ProvidersAvailability;
-  } catch {
-    return null;
-  }
-}
-
-const VERSIONS_ETAG_KEY = 'drmUpdateVersionsEtag';
-
-export async function fetchUpdateVersions(forcePrs = false): Promise<UpdateVersions | null> {
-  try {
-    const { getPrefs } = await import('../utils/prefs');
-    const url = forcePrs ? '/api/updates/versions?force_prs=1' : '/api/updates/versions';
-    const etag = forcePrs ? null : session.get(VERSIONS_ETAG_KEY);
-    const res = await fetch(url, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(getPrefs().versionsFetchTimeoutSec * 1000),
-      headers: etag ? { 'If-None-Match': etag } : {},
-    });
-    if (res.status === 304) {
-      const cached = session.get(VERSIONS_ETAG_KEY + ':data');
-      return cached ? (JSON.parse(cached) as UpdateVersions) : null;
-    }
+    const res = await fetch('/api/updates/versions', { cache: 'no-store' });
     if (!res.ok) return null;
     const data = (await res.json()) as UpdateVersionsPayload;
-    const freshEtag = res.headers.get('ETag');
-    if (data.versions && freshEtag) {
-      session.set(VERSIONS_ETAG_KEY, freshEtag);
-      session.set(VERSIONS_ETAG_KEY + ':data', JSON.stringify(data.versions));
-    }
     return data.versions ?? null;
   } catch {
     return null;
   }
 }
 
-export interface RebuildFrontendResult {
-  success: boolean;
-  rebuilt?: boolean;
-  frontend_stale?: boolean;
-  error?: string;
-  code?: string;
-}
-
-export async function rebuildFrontend(): Promise<RebuildFrontendResult | null> {
+export async function restartSystem(): Promise<{ success: boolean; message?: string; error?: string; elevated?: boolean }> {
   try {
-    const res = await fetch('/api/updates/rebuild-frontend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-export async function restartSystem(confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string; elevated?: boolean }> {
-  try {
-    const res = await fetch('/api/system/restart', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirmation_token: confirmationToken || undefined }),
-    });
+    const res = await fetch('/api/system/restart', { method: 'POST' });
     return await res.json();
   } catch {
     return { success: false, error: 'Ошибка сети. Система, возможно, перезапускается...' };
@@ -1165,12 +885,12 @@ export async function archiveProjectFile(path: string): Promise<{ success: boole
   }
 }
 
-export async function deleteProjectFile(path: string, confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function deleteProjectFile(path: string): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const res = await fetch('/api/project/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, confirmation_token: confirmationToken || undefined }),
+      body: JSON.stringify({ path }),
     });
     return await res.json();
   } catch {
@@ -1217,9 +937,9 @@ export async function restoreProjectFile(archivePath: string): Promise<{ success
   }
 }
 
-export async function rollbackProjectAction(confirmationToken?: string): Promise<{ success: boolean; message?: string; error?: string }> {
+export async function rollbackProjectAction(): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
-    const res = await fetch('/api/project/rollback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmation_token: confirmationToken || undefined }) });
+    const res = await fetch('/api/project/rollback', { method: 'POST' });
     return await res.json();
   } catch {
     return { success: false, error: 'Ошибка сети' };
@@ -1273,12 +993,12 @@ export async function cleanupV2Scan(): Promise<CleanupV2ScanResult> {
   }
 }
 
-export async function cleanupV2Apply(paths: string[], confirmationToken?: string): Promise<CleanupV2ApplyResult> {
+export async function cleanupV2Apply(paths: string[]): Promise<CleanupV2ApplyResult> {
   try {
     const res = await fetch('/api/project/cleanup-v2/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths, confirmation_token: confirmationToken || undefined }),
+      body: JSON.stringify({ paths }),
     });
     return await res.json();
   } catch {
@@ -1374,7 +1094,6 @@ export interface OtpPendingEntry {
   exp?: string;
   expired?: boolean;
   merged?: boolean;
-  approved?: boolean;
 }
 
 export interface OtpPendingDiag {
@@ -1416,25 +1135,6 @@ export interface OtpIssueResult {
 export async function issueOtp(action: string, ttl = 15): Promise<OtpIssueResult | null> {
   try {
     const res = await fetch('/api/otp/issue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ttl }) });
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-export interface OtpApproveResult {
-  success: boolean;
-  approved?: boolean;
-  action?: string;
-  pr?: number;
-  exp?: string;
-  error?: string;
-  code?: string;
-}
-
-export async function approveOtpAction(action: string, pr?: number): Promise<OtpApproveResult | null> {
-  try {
-    const res = await fetch('/api/otp/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, pr }) });
     return await res.json();
   } catch {
     return null;

@@ -1,37 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { OpenPr, TabId } from '../../types';
+import type { TabId } from '../../types';
 import Tooltip from '../ui/Tooltip';
-import WarningIcon from '../ui/WarningIcon';
 import PrivacyBadge from './PrivacyBadge';
 import OtpBadge from './OtpBadge';
 import MicBadge from './MicBadge';
 import OtpRequestsPopover from './OtpRequestsPopover';
-import { usePoll } from '../../utils/poll';
+import { POLL_INTERVALS } from '../../utils/constants';
 import { t } from '../../i18n';
 import { fetchOtpPending, type OtpPendingDiag, type OtpPendingEntry } from '../../services/api';
-import { usePrefs, updatePrefs } from '../../utils/prefs';
-import EditWrap from '../ui/EditWrap';
-import WaveStatus from './WaveStatus';
-import RunMetrics from './RunMetrics';
+import { usePrefs } from '../../utils/prefs';
 import { useSystemResources } from '../../hooks/useSystemResources';
 
 interface HeaderProps {
   activeTab: TabId;
   version: string | null;
   remoteVersion: string | null;
-  remotePr?: number | null;
-  openPrs: OpenPr[];
   updateAvailable: boolean;
-  frontendStale: boolean;
-  onRebuildFrontend: () => void;
-  rebuildingFrontend: boolean;
-  rebuildResult: { success: boolean; rebuilt?: boolean; error?: string } | null;
-  onSkipVersion: (v: string) => void;
   actionsCount: number;
   incomingBusy: boolean;
   applyingPatch: boolean;
   lastCheckAt: number | null;
-  checkIntervalMs: number;
   setActiveTab: (tab: TabId) => void;
   onIncomingUpdate: () => void;
 }
@@ -118,14 +106,14 @@ function DiskCluster() {
 
 export default function Header(props: HeaderProps) {
   const {
-    activeTab, version, remoteVersion, remotePr, openPrs, updateAvailable, frontendStale, onRebuildFrontend, rebuildingFrontend, rebuildResult, onSkipVersion, actionsCount,
-    incomingBusy, applyingPatch, lastCheckAt, checkIntervalMs, setActiveTab, onIncomingUpdate,
+    activeTab, version, remoteVersion, updateAvailable, actionsCount,
+    incomingBusy, applyingPatch, lastCheckAt, setActiveTab, onIncomingUpdate,
   } = props;
   const prefs = usePrefs();
   const tabLabel = t('tab.' + activeTab);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);  // было 200ms: лишние перерендеры шапки ради дуги
+    const id = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(id);
   }, []);
   const [otpPending, setOtpPending] = useState<OtpPendingEntry[]>([]);
@@ -133,22 +121,22 @@ export default function Header(props: HeaderProps) {
   const otpPendingCount = otpPending.filter(p => !p.expired && !p.merged).length;
   const loadOtpPending = useCallback(async () => {
     const { entries, diag } = await fetchOtpPending();
-    // Не очищаем список при ошибке опроса (diag null или listed=false): иначе запросы «исчезают» при rate-limit gh.
-    setOtpPending(prev => (entries.length > 0 || diag?.listed ? entries : prev));
+    setOtpPending(entries);
     setOtpDiag(diag);
   }, []);
-  // OTP-опрос — управляемый параметр prefs.otpPollSec (был хардкод 3333ms); usePoll паузит опрос на скрытой вкладке.
-  usePoll(() => { void loadOtpPending(); }, prefs.otpPollSec * 1000);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const { entries, diag } = await fetchOtpPending();
+      if (alive) { setOtpPending(entries); setOtpDiag(diag); }
+    };
+    void load();
+    const id = window.setInterval(() => void load(), POLL_INTERVALS.UPDATE_CHECK);
+    return () => { alive = false; window.clearInterval(id); };
+  }, []);
   const checkFrac = lastCheckAt
-    ? Math.min(1, Math.max(0, (now - lastCheckAt) / checkIntervalMs))
+    ? Math.min(1, Math.max(0, (now - lastCheckAt) / POLL_INTERVALS.UPDATE_CHECK))
     : 0;
-  const updateCase = Boolean(updateAvailable && remoteVersion);
-  const showUpdateBadge = prefs.blocks.headerUpdate && (updateCase || frontendStale);
-  const remoteTag = remoteVersion ? `v${remoteVersion} #${remotePr ?? 'manual'}` : '';
-  const badgeTooltip = [
-    frontendStale ? '⚠ ' + t('shell.frontendStale') : '',
-    updateCase ? '⬇ ' + remoteTag : '',
-  ].filter(Boolean).join(' • ');
 
   return (
     <header className="h-8 bg-gray-900/95 backdrop-blur-md border-b border-gray-800 sticky top-0 z-50">
@@ -168,83 +156,44 @@ export default function Header(props: HeaderProps) {
           <MicBadge />
           <PrivacyBadge />
           <OtpBadge />
-          <EditWrap group="header" k="headerDisks" className="inline-flex"><DiskCluster /></EditWrap>
-          <Tooltip text={t('settings.editMode')} position="bottom">
-            <button
-              type="button"
-              data-testid="header-editmode-toggle"
-              onClick={() => updatePrefs({ editMode: !prefs.editMode })}
-              aria-pressed={prefs.editMode}
-              className={`w-6 h-6 rounded-md border flex items-center justify-center text-[11px] ${
-                prefs.editMode
-                  ? 'border-amber-400/70 bg-amber-500/15 text-amber-300'
-                  : 'border-gray-700 bg-gray-800/60 text-gray-400 hover:text-gray-200'
-              }`}
-            >
-              ✎
-            </button>
-          </Tooltip>
-          <EditWrap group="header" k="headerBell" className="inline-flex"><OtpRequestsPopover
+          <DiskCluster />
+          {prefs.blocks.headerBell && (
+            <OtpRequestsPopover
               pending={otpPending}
               diag={otpDiag}
-              prs={openPrs}
               badgeCount={otpPendingCount}
               actionsCount={actionsCount}
               onRefresh={() => void loadOtpPending()}
-              frontendStale={frontendStale}
-              onRebuildFrontend={onRebuildFrontend}
-              rebuildingFrontend={rebuildingFrontend}
-              rebuildResult={rebuildResult}
-            /></EditWrap>
-          <EditWrap group="header" k="headerVersion" className="inline-flex"><span className="h-6 px-2 inline-flex items-center rounded-md border border-emerald-500/50 bg-emerald-500/10 text-[10px] font-mono font-bold text-emerald-300" title={version ?? ''}>
-              {version ? `v${version}` : '…'}
-            </span></EditWrap>
-          <EditWrap group="header" k="headerWaves" className="inline-flex"><WaveStatus /></EditWrap>
-          <EditWrap group="header" k="headerRunMetrics" className="inline-flex"><RunMetrics /></EditWrap>
-          {!updateCase && (
-            <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
-              <button
-                type="button"
-                onClick={onIncomingUpdate}
-                disabled={incomingBusy || applyingPatch}
-                aria-label={t('header.incomingUpdate')} data-testid="open-updates-btn"
-                className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center focus:outline-none"
-              >
-                <BorderArc frac={checkFrac} />
-                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
-              </button>
-            </Tooltip>
+            />
           )}
-          <EditWrap group="header" k="headerUpdate" className="inline-flex">{showUpdateBadge && (
-            <span className="flex items-center gap-1">
-              <Tooltip text={badgeTooltip} position="bottom">
-                <button
-                  type="button"
-                  // dist stale (без новой версии в GitHub) — локальная пересборка, без запроса на GitHub;
-                  // настоящий update (⬇ vX) — обычный incoming.
-                  onClick={() => (updateCase ? onIncomingUpdate() : onRebuildFrontend())}
-                  disabled={incomingBusy || applyingPatch || rebuildingFrontend}
-                  aria-label={badgeTooltip}
-                  data-testid="update-badge"
-                  className="relative h-6 px-2 rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
-                >
-                  <PillContour frac={checkFrac} />
-                  <span className="relative">
-                    {updateCase ? <>⬇ {remoteTag}</> : <><WarningIcon /> dist</>}
-                  </span>
-                </button>
-              </Tooltip>
-              {updateCase && remoteVersion && (
-                <button
-                  type="button"
-                  data-testid="skip-remote-version"
-                  title={t('shell.skipVersion').replace('{v}', remoteVersion)}
-                  onClick={() => onSkipVersion(remoteVersion)}
-                  className="h-6 w-6 rounded-md border border-gray-700 bg-gray-800/70 text-[10px] font-bold text-gray-400 hover:text-red-300 hover:border-red-500/50"
-                >✕</button>
-              )}
+          {prefs.blocks.headerVersion && (
+            <span className="h-6 px-2 inline-flex items-center rounded-md border border-emerald-500/50 bg-emerald-500/10 text-[10px] font-mono font-bold text-emerald-300" title={version ?? ''}>
+              {version ? `v${version}` : '…'}
             </span>
-          )}</EditWrap>
+          )}
+          <Tooltip text={t('toast.openUpdates') + ' (fetch + apply from GitHub)'} position="bottom">
+            <button
+              type="button"
+              onClick={onIncomingUpdate}
+              disabled={incomingBusy || applyingPatch}
+              aria-label="Входящая синхронизация из GitHub"
+              className="relative w-6 h-6 rounded-md bg-emerald-800/80 text-white hover:bg-emerald-700/80 disabled:opacity-40 flex items-center justify-center"
+            >
+              {!updateAvailable && <BorderArc frac={checkFrac} />}
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="relative"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+            </button>
+          </Tooltip>
+          {prefs.blocks.headerUpdate && updateAvailable && remoteVersion && (
+            <button
+              type="button"
+              onClick={onIncomingUpdate}
+              disabled={incomingBusy || applyingPatch}
+              className="relative h-6 px-2 rounded-md border border-amber-500/60 bg-amber-500/15 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
+            >
+              <PillContour frac={checkFrac} />
+              <span className="relative">⬇ {t('shell.updateTo')} v{remoteVersion}</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

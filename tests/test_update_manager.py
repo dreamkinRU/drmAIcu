@@ -119,51 +119,6 @@ def test_incoming_stops_on_blockers(git_fixture, monkeypatch):
     assert not (work / "remote.txt").exists()
 
 
-def test_incoming_rebuilds_stale_frontend_when_nothing_behind(monkeypatch):
-    m = updater.UpdateManager()
-    monkeypatch.setattr(m, "check", lambda: {"plan": {"id": "a" * 32, "behind": 0, "blockers": []}})
-    monkeypatch.setattr(updater, "_frontend_stale", lambda: True)
-    calls = []
-    monkeypatch.setattr(m, "rebuild_frontend", lambda: calls.append(1) or {"success": True, "rebuilt": True})
-    result = m.incoming()
-    assert result["success"] is True
-    assert result["frontend_stale"] is True
-    assert result["frontend_rebuilt"] is True
-    assert calls == [1]
-
-
-def test_incoming_skips_rebuild_when_frontend_fresh(monkeypatch):
-    m = updater.UpdateManager()
-    monkeypatch.setattr(m, "check", lambda: {"plan": {"id": "a" * 32, "behind": 0, "blockers": []}})
-    monkeypatch.setattr(updater, "_frontend_stale", lambda: False)
-    monkeypatch.setattr(m, "rebuild_frontend", lambda: pytest.fail("rebuild must not run when dist is fresh"))
-    result = m.incoming()
-    assert result["frontend_stale"] is False
-    assert result["frontend_rebuilt"] is None
-
-
-def test_rebuild_frontend_runs_npm_build_and_reports_failure(tmp_path, monkeypatch):
-    monkeypatch.setattr(updater, "_JOURNAL_DIR", str(tmp_path / "journal"))
-    monkeypatch.setattr(updater, "_frontend_facts", lambda: {
-        "built": True, "index_path": "dist/index.html", "fingerprint": "ab" * 32, "assets": 2,
-        "updated_at": "2026-12-05T10:00:00+00:00",
-    })
-    monkeypatch.setattr(updater, "_frontend_stale", lambda: False)
-    ok = SimpleNamespace(returncode=0, stdout="built", stderr="")
-    monkeypatch.setattr(updater, "_run_environment_step", lambda label, argv: ok)
-    res = updater.manager.rebuild_frontend()
-    assert res["success"] is True and res["rebuilt"] is True
-    assert res["frontend"]["fingerprint"] == "ab" * 32
-    assert res["frontend_stale"] is False
-
-    bad = SimpleNamespace(returncode=1, stdout="", stderr="boom")
-    monkeypatch.setattr(updater, "_run_environment_step", lambda label, argv: bad)
-    with pytest.raises(updater.UpdateError) as error:
-        updater.manager.rebuild_frontend()
-    assert error.value.code == "frontend_build_failed"
-    assert "boom" in error.value.details["stderr"]
-
-
 def test_incoming_does_not_prepare_after_apply_failure(monkeypatch):
     m = updater.UpdateManager()
     monkeypatch.setattr(m, "check", lambda: {"plan": {"id": "a" * 32, "behind": 1, "blockers": []}})
@@ -393,31 +348,6 @@ def test_failure_after_merge_requires_recovery(git_fixture, monkeypatch):
     assert recovered["new_head"] == plan["remote_head"]
 
 
-def test_recover_accepts_head_fast_forwarded_past_remote_head(git_fixture):
-    # crash after merge, then the user manually pulls/merges past the journal's remote_head:
-    # recover must treat HEAD as already-updated (CODE_UPDATED), not refuse with head_unknown
-    work = git_fixture
-    (work / "local-note.txt").write_text("keep me", encoding="utf-8")
-    plan = updater.manager.check()["plan"]
-    applied = updater.manager.apply(plan["id"])["journal"]
-    assert applied["state"] == "CODE_UPDATED"
-    remote_head = applied["new_head"]
-    j = updater._load_journal()
-    j["state"] = "RECOVERY_REQUIRED"
-    j["process_pid"] = -1
-    j["error_code"] = "operation_interrupted"
-    j["error"] = "simulated crash"
-    updater._save_journal(j)
-    (work / "manual.txt").write_text("manual\n", encoding="utf-8")
-    _commit(work, "manual ff past remote_head")
-    new_head = _git(work, "rev-parse", "HEAD")
-    assert new_head != remote_head
-    recovered = updater.manager.recover(plan["id"])["journal"]
-    assert recovered["state"] == "CODE_UPDATED"
-    assert recovered["new_head"] == new_head
-    assert (work / "local-note.txt").read_text(encoding="utf-8") == "keep me"
-
-
 @pytest.mark.parametrize("failure", ["stash", "update-ref", "bundle", "merge"])
 def test_recover_interrupted_backup_sequence(git_fixture, monkeypatch, failure):
     work = git_fixture
@@ -452,67 +382,6 @@ def test_restart_rejects_wrong_version(git_fixture, monkeypatch):
     journal = updater.manager.state()["journal"]
     assert journal["state"] == "RESTART_REQUIRED"
     assert journal["error"]
-    assert journal["error_code"] == "restart_version_mismatch"
-    assert journal["restart_health_error"] == "restart_version_mismatch"
-
-
-def test_failed_restart_verification_does_not_block_next_check(git_fixture):
-    """Провал проверки после перезапуска не должен запирать панель в 423 навсегда."""
-    updater._save_journal({"schema": 1, "id": "c" * 32, "state": "RESTART_REQUIRED",
-                           "process_pid": -1, "remote_head": _git(git_fixture, "rev-parse", "HEAD"),
-                           "target_version": "999.0.0"})
-    stuck = updater.manager.state()["journal"]
-    assert stuck["state"] == "RESTART_REQUIRED"
-    plan = updater.manager.check()["plan"]
-    assert plan["state"] == "CHECKED"
-    assert plan["id"] != "c" * 32
-    assert any(item["id"] == "c" * 32 and item["state"] == "FAILED"
-               for item in updater.manager.history()["history"])
-
-
-def test_restart_verification_keeps_waiting_when_git_is_unreadable(git_fixture, monkeypatch):
-    """MEGA/антивирус: нечитаемый HEAD — это транзиент, а не провал проверки."""
-    updater._save_journal({"schema": 1, "id": "d" * 32, "state": "RESTART_REQUIRED",
-                           "process_pid": -1, "remote_head": "0" * 40,
-                           "target_version": updater.RUNNING_VERSION})
-    original = updater._git_ok
-    monkeypatch.setattr(updater, "_git_ok", lambda args, timeout=30: "")
-    journal = updater.manager.state()["journal"]
-    assert journal["state"] == "RESTART_REQUIRED"
-    assert journal["error_code"] == "restart_head_mismatch"
-    assert "restart_health_error" not in journal
-    monkeypatch.setattr(updater, "_git_ok", original)
-    with pytest.raises(updater.UpdateError) as error:
-        updater.manager.check()
-    assert error.value.code == "operation_incomplete"
-
-
-def test_recover_closes_restart_required_operation(git_fixture):
-    head = _git(git_fixture, "rev-parse", "HEAD")
-    updater._save_journal({"schema": 1, "id": "e" * 32, "state": "RESTART_REQUIRED",
-                           "process_pid": -1, "old_head": head, "remote_head": head,
-                           "status_fingerprint": updater._status_fingerprint()})
-    journal = updater.manager.recover("e" * 32)["journal"]
-    assert journal["state"] in ("CODE_UPDATED", "FAILED")
-
-
-def test_incoming_rebuilds_frontend_after_failed_restart_verification(git_fixture):
-    subprocess.run(["git", "-C", str(git_fixture), "-c", "protocol.file.allow=always", "fetch", "origin"],
-                   check=True, capture_output=True)
-    _git(git_fixture, "merge", "--ff-only", "origin/main")
-    updater._save_journal({"schema": 1, "id": "f" * 32, "state": "RESTART_REQUIRED",
-                           "process_pid": -1, "restart_health_error": "restart_frontend_mismatch",
-                           "frontend_rebuild_required": True,
-                           "remote_head": _git(git_fixture, "rev-parse", "HEAD")})
-    calls = []
-    original = updater.manager.rebuild_frontend
-    updater.manager.rebuild_frontend = lambda: calls.append(1) or {"success": True, "rebuilt": True}
-    try:
-        result = updater.manager.incoming()
-    finally:
-        updater.manager.rebuild_frontend = original
-    assert calls, "провал проверки frontend после перезапуска должен лечиться пересборкой"
-    assert result["frontend_stale"] is True and result["frontend_rebuilt"] is True
 
 
 def test_journal_rejects_invalid_backup_ref(git_fixture):
@@ -653,76 +522,3 @@ def test_report_preserves_structured_diagnostic_not_raw_output(git_fixture):
     assert item["diagnostic"] == "EPERM"
     assert item["code"] == 1
     assert "stderr" not in item
-
-
-def test_apply_rejects_stale_plan_when_remote_moved(git_fixture):
-    work = git_fixture
-    seed = work.parent / "seed"
-    plan = updater.manager.check()["plan"]
-    head_before = _git(work, "rev-parse", "HEAD")
-    (seed / "late.txt").write_text("late incoming\n", encoding="utf-8")
-    _commit(seed, "late remote update")
-    _git(seed, "push", "origin", "main")
-    with pytest.raises(updater.UpdateError) as error:
-        updater.manager.apply(plan["id"])
-    assert error.value.code == "remote_moved"
-    assert error.value.details["plan_remote_head"] == plan["remote_head"]
-    assert error.value.details["actual_remote_head"] != plan["remote_head"]
-    assert _git(work, "rev-parse", "HEAD") == head_before
-    recheck = updater.manager.check()["plan"]
-    assert recheck["remote_head"] == error.value.details["actual_remote_head"]
-
-
-def test_check_marks_superseded_plan_from_other_agent(git_fixture):
-    first = updater.manager.check()["plan"]
-    assert "superseded_operation_id" not in first
-    second = updater.manager.check()["plan"]
-    assert second["superseded_operation_id"] == first["id"]
-
-
-def test_state_reports_lock_holder(git_fixture, monkeypatch):
-    monkeypatch.setattr(updater.os, "getpid", lambda: 424242)
-    updater._save_journal({"schema": 1, "state": "IDLE"})
-    assert updater.manager.state()["lock_holder"] is None
-    with updater._process_lock():
-        assert updater.manager.state()["lock_holder"]["pid"] == 424242
-    assert updater._lock_holder() is None
-
-
-def test_state_does_not_block_on_busy_process_lock(git_fixture):
-    import threading
-    import time as _time
-    updater._save_journal({"schema": 1, "state": "IDLE"})
-    entered = threading.Event()
-    release = threading.Event()
-
-    def holder():
-        with updater._process_lock():
-            entered.set()
-            release.wait(5)
-
-    thread = threading.Thread(target=holder, daemon=True)
-    thread.start()
-    assert entered.wait(5)
-    start = _time.monotonic()
-    result = updater.manager.state()
-    elapsed = _time.monotonic() - start
-    release.set()
-    thread.join(5)
-    assert elapsed < 1.0
-    assert result["success"] is True
-    assert result["lock_holder"] is not None
-
-
-def test_rebuild_frontend_second_call_gets_409_not_hang(tmp_path, monkeypatch):
-    """Регрессия: повторный клик по «пересобрать UI» во время сборки раньше вешал запрос в очередь (_LOCK).
-    Теперь сразу 409 rebuild_in_progress."""
-    monkeypatch.setattr(updater, "_JOURNAL_DIR", str(tmp_path / "journal"))
-    assert updater._REBUILD_LOCK.acquire(blocking=False)
-    try:
-        with pytest.raises(updater.UpdateError) as error:
-            updater.manager.rebuild_frontend()
-        assert error.value.code == "rebuild_in_progress"
-        assert error.value.status == 409
-    finally:
-        updater._REBUILD_LOCK.release()

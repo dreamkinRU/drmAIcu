@@ -38,22 +38,11 @@ _SECRET_KEY_RE = re.compile(r'(?i)(password|passwd|token|secret|api[_-]?key|auth
 _cid_var = contextvars.ContextVar('obs_correlation_id', default='')
 
 
-_redact_text_fn = None  # lazy singleton: повторный import модуля на каждый emit — узкое место hot path
-
-
 def _redact(value):
     """SEC-02 redaction через api.shared.redact_text (lazy, без cycle на import)."""
-    global _redact_text_fn
-    if _redact_text_fn is None:
-        try:
-            from api.shared import redact_text as _rt
-            _redact_text_fn = _rt
-        except Exception:
-            _redact_text_fn = False
-    if _redact_text_fn is False:
-        return str(value or '')
     try:
-        return _redact_text_fn(value)
+        from api.shared import redact_text
+        return redact_text(value)
     except Exception:
         return str(value or '')
 
@@ -289,19 +278,8 @@ def _sample_ram():
         return {'supported': False, 'used_gb': None, 'total_gb': None}
 
 
-_VRAM_SAMPLE_CACHE = {'value': None, 'ts': 0.0}
-_VRAM_SAMPLE_TTL = 10.0
-_VRAM_SAMPLE_UNSUPPORTED = {'supported': False, 'used_gb': None, 'total_gb': None, 'gpus': 0}
-
-
 def _sample_vram():
-    """VRAM used/total GB через nvidia-smi; unsupported → None (не 0).
-    nvidia-smi — subprocess на сэмпл: кэш на _VRAM_SAMPLE_TTL снимает
-    повторные спавны при частых obs-опросах (summary/dashboards/advisor)."""
-    now = time.time()
-    cached = _VRAM_SAMPLE_CACHE['value']
-    if cached is not None and (now - _VRAM_SAMPLE_CACHE['ts']) < _VRAM_SAMPLE_TTL:
-        return cached
+    """VRAM used/total GB через nvidia-smi; unsupported → None (не 0)."""
     try:
         r = subprocess.run(
             ['nvidia-smi', '--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits'],
@@ -318,17 +296,13 @@ def _sample_vram():
                     except ValueError:
                         continue
             if used_mb and total_mb:
-                value = {'supported': True,
-                         'used_gb': round(sum(used_mb) / 1024, 1),
-                         'total_gb': round(sum(total_mb) / 1024, 1),
-                         'gpus': len(used_mb)}
-                _VRAM_SAMPLE_CACHE.update({'value': value, 'ts': now})
-                return value
-        _VRAM_SAMPLE_CACHE.update({'value': dict(_VRAM_SAMPLE_UNSUPPORTED), 'ts': now})
-        return dict(_VRAM_SAMPLE_UNSUPPORTED)
+                return {'supported': True,
+                        'used_gb': round(sum(used_mb) / 1024, 1),
+                        'total_gb': round(sum(total_mb) / 1024, 1),
+                        'gpus': len(used_mb)}
+        return {'supported': False, 'used_gb': None, 'total_gb': None, 'gpus': 0}
     except Exception:
-        _VRAM_SAMPLE_CACHE.update({'value': dict(_VRAM_SAMPLE_UNSUPPORTED), 'ts': now})
-        return dict(_VRAM_SAMPLE_UNSUPPORTED)
+        return {'supported': False, 'used_gb': None, 'total_gb': None, 'gpus': 0}
 
 
 def sample_resources():

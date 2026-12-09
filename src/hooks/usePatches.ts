@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { PatchInfo } from '../types';
-import { usePanelsSnapshot } from './usePanelsSnapshot';
+import { POLL_INTERVALS } from '../utils/constants';
 import {
   loadPatchList,
   loadPatchStats,
@@ -10,11 +10,10 @@ import {
   archivePatchApi,
   deletePatchApi,
   applyAllPendingApi,
-  callWithConfirmation,
   PatchStats,
 } from '../services/api';
 
-export function usePatches(addLog: (entry: any) => void, enabled = true) {
+export function usePatches(addLog: (entry: any) => void) {
   const [patches, setPatches] = useState<PatchInfo[]>([]);
   const [patchStats, setPatchStats] = useState<PatchStats>({
     total: 0, applied: 0, pending: 0, errors: 0, backups_count: 0,
@@ -51,8 +50,7 @@ export function usePatches(addLog: (entry: any) => void, enabled = true) {
     setApplyingPatch(true);
     setPatchLog(prev => [...prev, 'Начато применение #' + patch.patch_id]);
     try {
-      // Wave 16 (R-194): single-use confirmation token (409 → confirm → token)
-      const data = await callWithConfirmation((tok) => applyPatchApi(patch, tok), 'Применить патч #' + patch.patch_id + '?');
+      const data = await applyPatchApi(patch);
       if (data.success) {
         setSelectedPatch(null);
         setPatchPreview(null);
@@ -74,7 +72,8 @@ export function usePatches(addLog: (entry: any) => void, enabled = true) {
   };
 
   const rollbackLastPatch = async () => {
-    const data = await callWithConfirmation((tok) => rollbackLastPatchApi(tok), 'Откатить последний патч?');
+    if (!confirm('Откатить последний патч?')) return;
+    const data = await rollbackLastPatchApi();
     if (data.success) {
       alert(data.message + '\nСписок патчей обновлен.');
       loadPatches();
@@ -94,7 +93,8 @@ export function usePatches(addLog: (entry: any) => void, enabled = true) {
   };
 
   const deletePatch = async (filename: string) => {
-    const data = await callWithConfirmation((tok) => deletePatchApi(filename, tok), 'Удалить ' + filename + '?');
+    if (!confirm('Удалить ' + filename + '?')) return;
+    const data = await deletePatchApi(filename);
     if (data.success) {
       loadPatches();
       setPatchLog(prev => [...prev, '[' + new Date().toLocaleTimeString() + '] 🗑 ' + data.message]);
@@ -102,11 +102,11 @@ export function usePatches(addLog: (entry: any) => void, enabled = true) {
   };
 
   const applyAllPending = async () => {
-    if (applyGuard.current) return;
+    if (applyGuard.current || !confirm('Применить все патчи (' + patchStats.pending + ' шт.)?')) return;
     applyGuard.current = true;
     setApplyingPatch(true);
     try {
-      const data = await callWithConfirmation((tok) => applyAllPendingApi(tok), 'Применить все патчи (' + patchStats.pending + ' шт.)?');
+      const data = await applyAllPendingApi();
       const count = data.results.filter(r => r.success).length;
       const message = 'Применено: ' + count + (data.success ? '' : '; пакет остановлен или результат неизвестен');
       setPatchLog(prev => [...prev, message]);
@@ -124,14 +124,9 @@ export function usePatches(addLog: (entry: any) => void, enabled = true) {
 
   useEffect(() => {
     loadPatches();
-  }, [loadPatches]);
-  const panels = usePanelsSnapshot(enabled);
-  useEffect(() => {
-    const list = panels.patches?.patches;
-    if (Array.isArray(list)) setPatches(prev => (sameJson(prev, list) ? prev : list as PatchInfo[]));
-    const stats = panels.patch_stats?.stats;
-    if (stats) setPatchStats(prev => (sameJson(prev, stats) ? prev : stats as PatchStats));
-  }, [panels]);
+    const interval = setInterval(loadPatches, POLL_INTERVALS.PATCHES);
+    return () => clearInterval(interval);
+  }, []);
 
   return {
     patches, patchStats, selectedPatch, patchPreview, applyingPatch,

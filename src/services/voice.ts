@@ -87,8 +87,8 @@ export function voiceTurnApi(text: string, synthesize = true): Promise<VoiceTurn
   return postJson<VoiceTurnResponse>('/api/voice/turn', { text, synthesize });
 }
 
-export function voiceCloudConsentApi(enabled: boolean, note: string, confirmationToken?: string): Promise<{ success: boolean; code?: string; confirmation_id?: string; consent?: { enabled: boolean } } | null> {
-  return postJson('/api/voice/cloud-consent', { enabled, note, confirmation_token: confirmationToken || undefined });
+export function voiceCloudConsentApi(enabled: boolean, note: string): Promise<{ success: boolean; consent?: { enabled: boolean } } | null> {
+  return postJson('/api/voice/cloud-consent', { enabled, note });
 }
 
 // --- lane16 §8.4 ---
@@ -134,8 +134,8 @@ export function voiceChannelPushApi(chunkB64: string, ptt: boolean | null, trans
   return postJson<VoiceChannelPushResponse>('/api/voice/channel/push', { chunk_b64: chunkB64, ptt, transcribe });
 }
 
-export function voiceChannelResetApi(confirmationToken?: string): Promise<VoiceChannelStateResponse | null> {
-  return postJson<VoiceChannelStateResponse>('/api/voice/channel/reset', { confirmation_token: confirmationToken || undefined });
+export function voiceChannelResetApi(): Promise<VoiceChannelStateResponse | null> {
+  return postJson<VoiceChannelStateResponse>('/api/voice/channel/reset', {});
 }
 
 // --- lane25 §8.4 (R-084): dialog / barge-in / wake word — /api/voice/session/* ---

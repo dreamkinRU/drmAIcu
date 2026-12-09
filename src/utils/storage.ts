@@ -33,28 +33,3 @@ export const storage = {
     }
   },
 };
-
-// sessionStorage: живёт до закрытия вкладки (переживает перезагрузку страницы).
-export const session = {
-  get(key: string): string | null {
-    try {
-      return sessionStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  set(key: string, value: string): void {
-    try {
-      sessionStorage.setItem(key, value);
-    } catch {
-      // Игнорируем ошибки хранилища.
-    }
-  },
-  remove(key: string): void {
-    try {
-      sessionStorage.removeItem(key);
-    } catch {
-      // Игнорируем ошибки хранилища.
-    }
-  },
-};

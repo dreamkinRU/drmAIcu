@@ -126,9 +126,7 @@ export default function SideRail({ activeTab, setActiveTab, badges, onOpenSettin
           <div key={group.key}>
             {gi > 0 && <div className="border-t border-gray-800/80 mx-1 my-1.5" aria-hidden="true" />}
             {!collapsed && (
-              <Tooltip position="right" text={t('desc.' + group.key)}>
-                <div className="px-2 pb-1 text-[9px] font-bold tracking-widest text-gray-500 uppercase">{t(group.key)}</div>
-              </Tooltip>
+              <div className="px-2 pb-1 text-[9px] font-bold tracking-widest text-gray-500 uppercase">{t(group.key)}</div>
             )}
             <div className="space-y-0">
               {group.items.map(item => {

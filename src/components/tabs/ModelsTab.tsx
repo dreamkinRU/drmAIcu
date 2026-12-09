@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { OllamaModel, TabId, ModelPurpose, RegistryMatrixRow, ResourceView, ManagerView, ManagerJob, BenchView, BenchHistoryEntry, AdvisorOverview, AdvisorRecommendation } from '../../types';
-import { usePoll } from '../../utils/poll';
-import { usePrefs } from '../../utils/prefs';
-import { callWithConfirmation } from '../../services/api';
 
 // AI-02 (R-019): read-only метрики запусков по моделям (/api/providers/protocols -> runs)
 interface ModelRunMetric {
@@ -45,8 +42,11 @@ export default function ModelsTab({
     }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void loadRunMetrics(); }, prefs.modelsPollSec * 1000);
+  useEffect(() => {
+    loadRunMetrics();
+    const t = setInterval(loadRunMetrics, 10000);
+    return () => clearInterval(t);
+  }, [loadRunMetrics]);
 
   // агрегация по модели: последний запуск (TTFT/elapsed/tps)
   const perModel = new Map<string, ModelRunMetric>();
@@ -218,8 +218,11 @@ function ResourcesPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 10000);
+    return () => clearInterval(id);
+  }, [load]);
 
   if (!res) return null;
   const prio = Object.entries(res.consumer_priority).sort((a, b) => a[1] - b[1]).map(([k]) => k).join(' > ');
@@ -287,8 +290,11 @@ function RegistryPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 15000);
+    return () => clearInterval(id);
+  }, [load]);
 
   const keyOf = (r: RegistryMatrixRow) => `${r.provider}/${r.model}`;
 
@@ -336,14 +342,11 @@ function RegistryPanel() {
   const removeRow = async (r: RegistryMatrixRow) => {
     setBusy(true);
     try {
-      await callWithConfirmation(async (tok) => {
-        const res = await fetch('/api/models/registry/remove', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ provider: r.provider, model: r.model, confirmation_token: tok || undefined }),
-        });
-        return await res.json();
-      }, `Удалить ${r.provider}/${r.model} из реестра?`);
+      await fetch('/api/models/registry/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: r.provider, model: r.model }),
+      });
       await load();
     } finally {
       setBusy(false);
@@ -455,8 +458,11 @@ function ManagerPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 5000);
+    return () => clearInterval(id);
+  }, [load]);
 
   const post = async (path: string, body: Record<string, unknown>) => {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -483,20 +489,14 @@ function ManagerPanel() {
   };
 
   const cancelJob = async (job: ManagerJob) => {
-    await callWithConfirmation(async (tok) => {
-      const r = await post('/api/models/manager/cancel', { job_id: job.id, confirmation_token: tok || undefined });
-      return r.json;
-    }, `Отменить job ${job.id}?`);
+    await post('/api/models/manager/cancel', { job_id: job.id });
     await load();
   };
 
   const deleteFile = async (f: ManagerView['cache']['files'][number]) => {
     setBusy(true);
     try {
-      const { json } = await callWithConfirmation(async (tok) => {
-        const r = await post('/api/models/manager/delete', { repo_id: f.repo_id, filename: f.filename, confirmation_token: tok || undefined });
-        return r.json ? { ...r.json, status: r.status } : { success: false };
-      }, `Удалить ${f.repo_id}/${f.filename} из кэша?`);
+      const { json } = await post('/api/models/manager/delete', { repo_id: f.repo_id, filename: f.filename });
       setMsg(json?.success ? `🗑 ${f.repo_id}/${f.filename} удалён` : '⚠ ' + (json?.error || 'failed'));
       await load();
     } finally {
@@ -634,8 +634,11 @@ function BenchPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 10000);
+    return () => clearInterval(id);
+  }, [load]);
 
   const run = async () => {
     setRunning(true);
@@ -727,8 +730,11 @@ function AdvisorPanel() {
     } catch { /* нет данных */ }
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void load(); }, prefs.modelsPollSec * 1000);
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 10000);
+    return () => clearInterval(id);
+  }, [load]);
 
   const recommend = async () => {
     setBusy(true);

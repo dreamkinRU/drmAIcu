@@ -4,10 +4,6 @@ version: 1.0.0
 description: Read-only сводка состояния git-репозитория через Capability Gateway (repos.status / repos.log / repos.sync_preview)
 author: drmAIcu
 capabilities: [repos.status, repos.log, repos.sync_preview]
-gate:
-  - scope: ['*']
-    checks: [branch-not-main, clean-worktree, no-divergence]
-    ci: full
 ---
 
 # repo-status

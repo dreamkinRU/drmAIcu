@@ -21,8 +21,6 @@ import type {
   ScreenShotsResponse,
   ScreenStatusResponse,
 } from '../../types';
-import { usePoll } from '../../utils/poll';
-import { usePrefs } from '../../utils/prefs';
 
 async function getJson<T>(url: string): Promise<T | null> {
   try {
@@ -115,8 +113,11 @@ export default function ScreenTab() {
     if (gr) setGuardrails(gr);
   }, []);
 
-  const prefs = usePrefs();
-  usePoll(() => { void refresh(); }, prefs.panelsPollSec * 1000);
+  useEffect(() => {
+    void refresh();
+    const t = window.setInterval(() => void refresh(), 5000);
+    return () => window.clearInterval(t);
+  }, [refresh]);
 
   const run = async (kind: 'capture' | 'describe' | 'ocr') => {
     setBusy(kind);
