@@ -128,3 +128,16 @@ def test_sync_overview_requires_preview_before_write_confirmation():
     assert 'syncPreview.complete' in src
     assert 'syncPreview.truncated' in src
     assert 'onClick={() => runSync()}' not in src
+
+
+def test_discard_button_wired():
+    """Кнопка «Сбросить изменения» в ChangesSection: repos.discard через write() с WRITE-подтверждением."""
+    src = _read(REPOS_TAB)
+    assert 'reposDiscard' in src, 'импорт reposDiscard из services/repos (RepositoriesTab.tsx).'
+    assert 'data-testid="repos-discard-btn"' in src, 'кнопка сброса в секции «Изменения».'
+    assert "reposDiscard(repoPath, t)" in src, 'кнопка вызывает repos.discard через write() (confirmation flow).'
+    svc = _read(os.path.join(os.path.dirname(__file__), '..', 'src', 'services', 'repos.ts'))
+    assert "'repos.discard'" in svc, 'reposDiscard дергает capability repos.discard (services/repos.ts).'
+    plugin = _read(os.path.join(os.path.dirname(__file__), '..', 'plugins', 'repos', 'plugin.py'))
+    assert "reg('repos.discard', 'repos.write', _discard, 'confirm'" in plugin, 'repos.discard зарегистрирована как WRITE+confirm (plugin.py).'
+    assert 'repo_discard' in _read(REPOS_SERVICE), 'repo_discard есть в repos_service.py.'

@@ -24,7 +24,7 @@ _REQUIRED_SERVICE_FUNCS = (
     'diagnostics', 'read_file', 'validate',
     'repo_status', 'repo_log', 'repo_branches', 'repo_remote', 'repo_diff',
     'repo_add', 'repo_commit', 'repo_push', 'repo_pull', 'repo_fetch',
-    'repo_checkout', 'repo_sync_preview', 'repo_sync',
+    'repo_checkout', 'repo_discard', 'repo_sync_preview', 'repo_sync',
     'repo_rebase_state', 'repo_rebase_continue', 'repo_rebase_abort',
     'repo_patch_status',
 )
@@ -95,6 +95,9 @@ def initialize(ctx):
     def _checkout(params):
         return repos_service.repo_checkout(_sc(params, 'path'), _sc(params, 'branch'),
                                            create=bool((params or {}).get('create')))
+
+    def _discard(params):
+        return repos_service.repo_discard(_sc(params, 'path'))
 
     def _sync_preview(params):
         return repos_service.repo_sync_preview(_sc(params, 'path'))
@@ -177,6 +180,8 @@ def initialize(ctx):
         'git fetch --all --prune (WRITE, подтверждение)')
     reg('repos.checkout', 'repos.write', _checkout, 'confirm',
         'Переключение/создание ветки (WRITE, подтверждение)')
+    reg('repos.discard', 'repos.write', _discard, 'confirm',
+        'отмена незакоммиченных изменений: git restore --staged . + git checkout -- . (WRITE, подтверждение; untracked не трогает; fail-closed при rebase/merge)')
     reg('repos.sync_preview', 'repos.read', _sync_preview, 'auto',
         'Полный предварительный diff Sync без изменения index/worktree')
     reg('repos.sync', 'repos.sync', _sync, 'auto',

@@ -116,6 +116,10 @@ export const reposFetch = (path: string, token?: string) =>
 export const reposCheckout = (path: string, branch: string, create: boolean, token?: string) =>
   execCapability<SimpleGitResult>('repos.checkout', { path, branch, create }, token);
 
+/** Отмена незакоммиченных изменений (WRITE, с подтверждением): restore --staged + checkout -- . Untracked не трогает. */
+export const reposDiscard = (path: string, token?: string) =>
+  execCapability<SimpleGitResult & { discarded?: string[] }>('repos.discard', { path }, token);
+
 export const reposSyncPreview = (path: string) =>
   execCapability<RepoSyncPreview>('repos.sync_preview', { path });
 
