@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="960" height="400" fill="#f8fafc" rx="12"/>
+
+  <!-- Card 1: AI Router -->
+  <g>
+    <rect x="16" y="16" width="456" height="112" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="16" y="16" width="6" height="112" rx="3" fill="#6366f1"/>
+    <text x="38" y="44" font-size="16" font-weight="700" fill="#4338ca">AI Router &amp; Providers</text>
+    <text x="38" y="68" font-size="12.5" fill="#475569">Local-first: Ollama, llama.cpp, LM Studio, Strata, Bionic.</text>
+    <text x="38" y="88" font-size="12.5" fill="#475569">Облако — только opt-in fallback (ADR-09/ADR-16)</text>
+    <text x="38" y="108" font-size="12.5" fill="#6366f1" font-weight="600">Fast / Judge · vibe-pipeline · SSE-стриминг</text>
+  </g>
+
+  <!-- Card 2: PatchMaster & Security -->
+  <g>
+    <rect x="488" y="16" width="456" height="112" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="488" y="16" width="6" height="112" rx="3" fill="#10b981"/>
+    <text x="510" y="44" font-size="16" font-weight="700" fill="#047857">PATCHMASTER и безопасность</text>
+    <text x="510" y="68" font-size="12.5" fill="#475569">Crash-recoverable патчи, deny-by-default, confirmation tokens,</text>
+    <text x="510" y="88" font-size="12.5" fill="#475569">песочница путей, SHA-256, screen guardrails</text>
+    <text x="510" y="108" font-size="12.5" fill="#10b981" font-weight="600">Fail-closed валидация · UIA-first</text>
+  </g>
+
+  <!-- Card 3: Voice & Screen -->
+  <g>
+    <rect x="16" y="144" width="456" height="112" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="16" y="144" width="6" height="112" rx="3" fill="#8b5cf6"/>
+    <text x="38" y="172" font-size="16" font-weight="700" fill="#6d28d9">Голос и экран</text>
+    <text x="38" y="196" font-size="12.5" fill="#475569">ASR faster-whisper + TTS Piper (RU-only),</text>
+    <text x="38" y="216" font-size="12.5" fill="#475569">системный mute микрофона, computer use: UIA-first,</text>
+    <text x="38" y="236" font-size="12.5" fill="#8b5cf6" font-weight="600">Guardrails · локальный VLM · VRAM-aware tier</text>
+  </g>
+
+  <!-- Card 4: Memory & RAG -->
+  <g>
+    <rect x="488" y="144" width="456" height="112" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="488" y="144" width="6" height="112" rx="3" fill="#f59e0b"/>
+    <text x="510" y="172" font-size="16" font-weight="700" fill="#b45309">Память и RAG</text>
+    <text x="510" y="196" font-size="12.5" fill="#475569">Долговременная память (jsonl), RAG по docs/, obs-алерты,</text>
+    <text x="510" y="216" font-size="12.5" fill="#475569">Quota Ledger (SQLite), memory personas, vibe-пресеты</text>
+    <text x="510" y="236" font-size="12.5" fill="#f59e0b" font-weight="600">REST /api/memory/* · /api/obs/alerts</text>
+  </g>
+
+  <!-- Card 5: Management -->
+  <g>
+    <rect x="16" y="272" width="456" height="112" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="16" y="272" width="6" height="112" rx="3" fill="#0ea5e9"/>
+    <text x="38" y="300" font-size="16" font-weight="700" fill="#0369a1">Управление и апдейты</text>
+    <text x="38" y="324" font-size="12.5" fill="#475569">Git-плагин с подтверждениями WRITE, Update Manager,</text>
+    <text x="38" y="344" font-size="12.5" fill="#475569">OTP merge-gate, автоочистка файлов, мониторинг RAM/VRAM</text>
+    <text x="38" y="364" font-size="12.5" fill="#0ea5e9" font-weight="600">Автообнаружение патчей · откат через project_archive</text>
+  </g>
+
+  <!-- Card 6: Quality -->
+  <g>
+    <rect x="488" y="272" width="456" height="112" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="488" y="272" width="6" height="112" rx="3" fill="#f43f5e"/>
+    <text x="510" y="300" font-size="16" font-weight="700" fill="#be123c">Качество и надёжность</text>
+    <text x="510" y="324" font-size="12.5" fill="#475569">2000+ тестов, CI Ubuntu + Windows, typecheck/build gate,</text>
+    <text x="510" y="344" font-size="12.5" fill="#475569">DoD-аудит, pyflakes-gate (LINT-01), docs version-sync</text>
+    <text x="510" y="364" font-size="12.5" fill="#f43f5e" font-weight="600">Регрессии security покрыты тестами</text>
+  </g>
+</svg>

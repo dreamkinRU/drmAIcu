@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="952" height="400" viewBox="0 0 952 400" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="952" height="400" fill="#f8fafc" rx="12"/>
+
+  <!-- Card 1: v4.x current (above axis) -->
+  <g>
+    <rect x="35" y="30" width="210" height="140" rx="10" fill="#ffffff" stroke="#a7f3d0" stroke-width="1.5"/>
+    <text x="50" y="56" font-size="16" font-weight="700" fill="#0f172a">v4.x Vision · main</text>
+    <rect x="50" y="66" width="86" height="20" rx="10" fill="#d1fae5"/>
+    <text x="62" y="80" font-size="11" font-weight="700" fill="#047857">CURRENT</text>
+    <text x="50" y="108" font-size="12" fill="#475569">Phase A–E + волны 5–9,</text>
+    <text x="50" y="126" font-size="12" fill="#475569">R-171..R-180 DONE</text>
+    <text x="50" y="148" font-size="12" font-weight="600" fill="#059669">релиз v4.1.16 (03.12.2026)</text>
+  </g>
+
+  <!-- Card 2: v5.x archived (below axis) -->
+  <g>
+    <rect x="265" y="230" width="210" height="140" rx="10" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5"/>
+    <text x="280" y="256" font-size="16" font-weight="700" fill="#0f172a">v5.0–5.2 · archive/5.x</text>
+    <rect x="280" y="266" width="92" height="20" rx="10" fill="#dbeafe"/>
+    <text x="292" y="280" font-size="11" font-weight="700" fill="#1d4ed8">ARCHIVED</text>
+    <text x="280" y="308" font-size="12" fill="#475569">Kernel, security, волны 11–20:</text>
+    <text x="280" y="326" font-size="12" fill="#475569">~410 коммитов, PR #411–#413</text>
+    <text x="280" y="348" font-size="12" font-weight="600" fill="#2563eb">откат из main: PR #415</text>
+  </g>
+
+  <!-- Card 3: v6.0 visual (above axis) -->
+  <g>
+    <rect x="495" y="30" width="210" height="140" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+    <text x="510" y="56" font-size="16" font-weight="700" fill="#0f172a">v6.0 Visual</text>
+    <rect x="510" y="66" width="80" height="20" rx="10" fill="#e2e8f0"/>
+    <text x="522" y="80" font-size="11" font-weight="700" fill="#475569">PAUSED</text>
+    <text x="510" y="108" font-size="12" fill="#475569">PR #414 закрыт: только docs,</text>
+    <text x="510" y="126" font-size="12" fill="#475569">React/TS/Rust/Tauri, Skin Engine,</text>
+    <text x="510" y="148" font-size="12" fill="#475569">реализация не начата</text>
+  </g>
+
+  <!-- Card 4: backlog (below axis) -->
+  <g>
+    <rect x="725" y="230" width="210" height="140" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="740" y="256" font-size="16" font-weight="700" fill="#0f172a">Backlog</text>
+    <rect x="740" y="266" width="150" height="20" rx="10" fill="#f1f5f9"/>
+    <text x="752" y="280" font-size="11" font-weight="700" fill="#64748b">DEFERRED / OPEN</text>
+    <text x="740" y="308" font-size="12" fill="#475569">R-182 edge-remote (ADR-08)</text>
+    <text x="740" y="326" font-size="12" fill="#475569">R-183 cloud quota failover</text>
+    <text x="740" y="348" font-size="12" font-weight="600" fill="#64748b">R-183 OPEN · issue #231</text>
+  </g>
+
+  <!-- Axis -->
+  <line x1="60" y1="200" x2="880" y2="200" stroke="#94a3b8" stroke-width="2"/>
+  <polygon points="880,194 896,200 880,206" fill="#94a3b8"/>
+
+  <!-- Connectors -->
+  <line x1="140" y1="170" x2="140" y2="200" stroke="#059669" stroke-width="2"/>
+  <line x1="370" y1="200" x2="370" y2="230" stroke="#2563eb" stroke-width="2"/>
+  <line x1="600" y1="170" x2="600" y2="200" stroke="#94a3b8" stroke-width="2"/>
+  <line x1="830" y1="200" x2="830" y2="230" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 3"/>
+
+  <!-- Nodes -->
+  <circle cx="140" cy="200" r="10" fill="#10b981" stroke="#ffffff" stroke-width="3"/>
+  <circle cx="370" cy="200" r="10" fill="#3b82f6" stroke="#ffffff" stroke-width="3"/>
+  <circle cx="600" cy="200" r="10" fill="#94a3b8" stroke="#ffffff" stroke-width="3"/>
+  <circle cx="830" cy="200" r="10" fill="#ffffff" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 2"/>
+
+  <!-- Axis captions -->
+  <text x="140" y="192" font-size="11" fill="#64748b" text-anchor="middle">сейчас</text>
+  <text x="370" y="222" font-size="11" fill="#64748b" text-anchor="middle">было реализовано</text>
+  <text x="600" y="192" font-size="11" fill="#64748b" text-anchor="middle">заморожено</text>
+  <text x="830" y="222" font-size="11" fill="#64748b" text-anchor="middle">не начато</text>
+</svg>
